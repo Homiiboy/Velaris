@@ -57,6 +57,50 @@ class MainActivity : Activity() {
     @Volatile private var destroyed = false
     private val backStack = java.util.ArrayDeque<()->Unit>()
     private var suppressHistory = false
+    private val playbackRequestCode = 701
+    private var playbackReturnSection: String? = null
+    private var playbackReturnCollection = ""
+    private var playbackReturnItem = ""
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        playbackReturnSection?.let {
+            outState.putString("playback_return_section", it)
+            outState.putString("playback_return_collection", playbackReturnCollection)
+            outState.putString("playback_return_item", playbackReturnItem)
+            outState.putString("playback_return_user", userId)
+        }
+    }
+
+    private fun restorePlaybackCategory(section: String, collection: String, item: String) {
+        backStack.clear()
+        restoreMediaFocusId = item
+        when(section) {
+            "Filme" -> showLibrary("Filme", "Movie")
+            "Serien" -> showLibrary("Serien", "Series")
+            "Anime" -> showMediaFolderLibrary("Anime", "Series")
+            "Anime Filme" -> showMediaFolderLibrary("Anime Filme", "Movie")
+            "Animation", "Cartoons" -> showMediaFolderLibrary(section, "Movie,Series")
+            "Meine Liste" -> showFavorites()
+            "Sammlungen" -> if(collection.isNotBlank()) showCollection(collection) else showLibrary(section, "BoxSet")
+            else -> showHome()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode != playbackRequestCode) return
+        val section = playbackReturnSection ?: return
+        val collection = playbackReturnCollection
+        val item = playbackReturnItem
+        playbackReturnSection = null
+        playbackReturnCollection = ""
+        playbackReturnItem = ""
+        if(server.isNotBlank() && token.isNotBlank() && userId.isNotBlank()) {
+            restorePlaybackCategory(section, collection, item)
+        }
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +116,13 @@ class MainActivity : Activity() {
         when {
             server.isBlank() -> showServer()
             token.isBlank() || userId.isBlank() -> showLogin()
+            savedInstanceState?.getString("playback_return_section") != null &&
+                savedInstanceState.getString("playback_return_user") == userId -> {
+                playbackReturnSection = savedInstanceState.getString("playback_return_section")
+                playbackReturnCollection = savedInstanceState.getString("playback_return_collection").orEmpty()
+                playbackReturnItem = savedInstanceState.getString("playback_return_item").orEmpty()
+                restorePlaybackCategory(playbackReturnSection ?: "Start", playbackReturnCollection, playbackReturnItem)
+            }
             else -> showProfiles(true)
         }
     }
@@ -2591,7 +2642,11 @@ class MainActivity : Activity() {
 
     private fun playNative(id:String, startTicks:Long=0L, nextId:String="") {
         if(id.isBlank() || server.isBlank() || token.isBlank() || destroyed) return toast("Wiedergabe kann nicht gestartet werden")
-        startActivity(android.content.Intent(this, PlayerActivity::class.java).apply {
+        if(playbackReturnSection != null) return
+        playbackReturnSection = activeSection
+        playbackReturnCollection = activeCollectionId
+        playbackReturnItem = id
+        startActivityForResult(android.content.Intent(this, PlayerActivity::class.java).apply {
             putExtra("server",server)
             putExtra("token",token)
             putExtra("userId",userId)
@@ -2599,7 +2654,7 @@ class MainActivity : Activity() {
             putExtra("startTicks",startTicks)
             putExtra("nextItemId",nextId)
             putExtra("autoNext",true)
-        })
+        }, playbackRequestCode)
     }
 
     private fun loadImage(view:ImageView,id:String,type:String,width:Int) {
