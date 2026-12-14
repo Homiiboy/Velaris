@@ -30,3 +30,9 @@ Smoke test before release:
 - Navigate with D-pad, play, back out, reopen and check resume.
 - Unplug while browsing/playing; refresh or select a different drive.
 - Confirm existing Jellyfin login, profiles, playback and navigation still work.
+
+## Phase 2: TV design
+
+The offline home features a local hero, horizontal category rails, resume row, shared Velaris theme colors and D-pad focus restoration. Add optional backdrop.jpg, backdrop.png, fanart.jpg or fanart.png next to posters; artwork is inherited by nested folders. Without a backdrop the hero uses a poster or gradient. No network artwork is requested.
+
+Additional smoke tests: check category scrolling, hero actions, poster loading, resume row and returning from playback on a real TV. Check large libraries and missing/corrupt artwork. Build and device verification are still pending.
