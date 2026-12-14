@@ -188,6 +188,10 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openPortable() {
+        startActivity(android.content.Intent(this, PortableActivity::class.java))
+    }
+
     private fun showServer() {
         val input = EditText(this).apply {
             hint = VelarisDesign.defaultServerUrl()
@@ -203,6 +207,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(connectButton, params(260, 64, 18))
+        root.addView(actionButton("USB / Offline",false){openPortable()},params(260,54,8))
         configureTvInput(input,connectButton,done=true)
         setContentView(root)
     }
@@ -238,6 +243,7 @@ class MainActivity : Activity() {
         root.addView(actions,params(600,64,18))
         signInButton.nextFocusRightId=backButton.id
         backButton.nextFocusLeftId=signInButton.id
+        root.addView(actionButton("USB / Offline",false){openPortable()},params(260,54,8))
         configureTvInput(user,pass)
         configureTvInput(pass,signInButton,done=true)
         setContentView(root)
@@ -302,6 +308,7 @@ class MainActivity : Activity() {
             VelarisDesign.navigation("animeMovies","Anime Filme") to navButton(VelarisDesign.navigation("animeMovies","Anime Filme")){showMediaFolderLibrary("Anime Filme","Movie")},
             VelarisDesign.navigation("animation","Animation") to navButton(VelarisDesign.navigation("animation","Animation")){showMediaFolderLibrary("Animation","Movie,Series")},
             VelarisDesign.navigation("cartoons","Cartoons") to navButton(VelarisDesign.navigation("cartoons","Cartoons")){showMediaFolderLibrary("Cartoons","Movie,Series")},
+            "USB / Offline" to navButton("USB / Offline"){openPortable()},
             "Meine Liste" to navButton("Meine Liste"){showFavorites()},
             VelarisDesign.navigation("collections","Sammlungen") to navButton(VelarisDesign.navigation("collections","Sammlungen")){showLibrary("Sammlungen","BoxSet")}
         ).forEach { (label,button) ->
@@ -2686,6 +2693,7 @@ class MainActivity : Activity() {
                 it.visibility=if(editProfilesMode)View.VISIBLE else View.GONE
             }
         }
+        rail.addView(actionButton("USB / Offline",false){openPortable()},LinearLayout.LayoutParams(-1,dp(54)))
         rail.addView(editor,LinearLayout.LayoutParams(-1,dp(54)).apply {
             topMargin=dp(14)
         })

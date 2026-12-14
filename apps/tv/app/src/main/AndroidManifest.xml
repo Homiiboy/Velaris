@@ -22,6 +22,8 @@
         android:theme="@style/Theme.VelarisTV"
         android:usesCleartextTraffic="true">
 
+        <activity android:name=".PortableActivity" android:exported="false" android:screenOrientation="landscape" />
+
         <activity
             android:name=".PlayerActivity"
             android:exported="false"
