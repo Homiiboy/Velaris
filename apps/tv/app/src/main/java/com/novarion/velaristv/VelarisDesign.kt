@@ -10,6 +10,8 @@ object VelarisDesign {
     private var accentOverride: Int? = null
     private var activeSection: String = "Start"
 
+    fun currentCategory(): String = activeSection
+
     fun setCategory(section: String) { activeSection = section }
 
     private fun categoryAccent(): Int? {
