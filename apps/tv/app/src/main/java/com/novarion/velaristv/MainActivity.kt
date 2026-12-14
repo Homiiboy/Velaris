@@ -1743,8 +1743,169 @@ class MainActivity : Activity() {
             }
         }
         root.addView(left,LinearLayout.LayoutParams(dp(500),-1))
-        root.addView(TextView(this).apply{text="Gib einen Film, eine Serie oder einen Anime ein.\nDie Ergebnisse erscheinen als Poster.";textSize=20f;setTextColor(Color.LTGRAY);gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,-1,1f))
+        val suggestions=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false
+            setPadding(dp(8),dp(6),dp(14),dp(16))
+        }
+        val suggestionScroll=ScrollView(this).apply {
+            isVerticalScrollBarEnabled=false;clipChildren=false;clipToPadding=false
+            addView(suggestions)
+        }
+        root.addView(suggestionScroll,LinearLayout.LayoutParams(0,-1,1f))
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        var pending:Runnable?=null
+        var generation=0
+        val searchUser=userId
+        val searchServer=server
+        fun valid(g:Int,q:String)=!destroyed && root.isAttachedToWindow &&
+            generation==g && input.text.toString().trim()==q &&
+            userId==searchUser && server==searchServer &&
+            activeSection==fromSection && activeCollectionId==fromCollection
+        fun message(textValue:String) {
+            suggestions.removeAllViews()
+            suggestions.addView(TextView(this).apply {
+                text=textValue;textSize=18f;setTextColor(Color.LTGRAY)
+                setPadding(dp(12),dp(12),dp(12),dp(12))
+            },LinearLayout.LayoutParams(-1,-2))
+        }
+        fun refreshSuggestions() {
+            pending?.let{handler.removeCallbacks(it)}
+            val g=++generation
+            val q=input.text.toString().trim()
+            if(q.length<3) {
+                message("Gib mindestens 3 Zeichen ein, um Medienvorschläge zu sehen.")
+                return
+            }
+            message("Vorschläge werden geladen …")
+            val mode=searchMode
+            val task=Runnable {
+                if(valid(g,q))io.execute {
+                    try {
+                        val results=items(searchPath(q,false,fromSection,fromCollection,mode,12))
+                        runOnUiThread {
+                            if(!valid(g,q))return@runOnUiThread
+                            suggestions.removeAllViews()
+                            if(results.isEmpty()) {
+                                message("Keine passenden Titel gefunden.")
+                                return@runOnUiThread
+                            }
+                            suggestions.addView(TextView(this).apply {
+                                text="VORSCHLÄGE · ${results.size}"
+                                textSize=16f;typeface=Typeface.DEFAULT_BOLD
+                                setTextColor(Color.WHITE)
+                                setPadding(dp(8),dp(8),0,dp(12))
+                            },LinearLayout.LayoutParams(-1,-2))
+                            results.forEach { item ->
+                                val id=item.optString("Id")
+                                if(id.isNotBlank()) {
+                                    val poster=watchedPoster(item,64,92,"Primary",160)
+                                    val row=LinearLayout(this).apply {
+                                        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                                        isFocusable=true;isClickable=true;clipChildren=false;clipToPadding=false
+                                        setPadding(dp(8),dp(5),dp(8),dp(5))
+                                        setOnClickListener {
+                                            generation++
+                                            val ime=getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                                            ime.hideSoftInputFromWindow(input.windowToken,0)
+                                            rememberBack { showSearch() }
+                                            openMediaItem(item)
+                                        }
+                                        applyCardFocus(this,poster)
+                                    }
+                                    row.addView(poster,LinearLayout.LayoutParams(dp(64),dp(92)))
+                                    val copy=LinearLayout(this).apply {
+                                        orientation=LinearLayout.VERTICAL
+                                        setPadding(dp(16),0,dp(8),0)
+                                    }
+                                    copy.addView(TextView(this).apply {
+                                        text=item.optString("Name");textSize=19f;typeface=Typeface.DEFAULT_BOLD
+                                        setTextColor(Color.WHITE);maxLines=2
+                                        ellipsize=android.text.TextUtils.TruncateAt.END
+                                    })
+                                    copy.addView(TextView(this).apply {
+                                        val year=item.optInt("ProductionYear",0)
+                                        val kind=when(item.optString("Type")) {
+                                            "Movie"->"Film";"Series"->"Serie";"BoxSet"->"Sammlung";else->"Medium"
+                                        }
+                                        text=if(year>0)"$kind · $year" else kind
+                                        textSize=13f;setTextColor(Color.LTGRAY)
+                                    })
+                                    row.addView(copy,LinearLayout.LayoutParams(0,-2,1f))
+                                    suggestions.addView(row,LinearLayout.LayoutParams(-1,dp(104)).apply{bottomMargin=dp(8)})
+                                }
+                            }
+                            suggestionScroll.scrollTo(0,0)
+                        }
+                    } catch(e:Exception) {
+                        runOnUiThread { if(valid(g,q))message("Vorschläge konnten nicht geladen werden. Die normale Suche bleibt verfügbar.") }
+                    }
+                }
+            }
+            pending=task
+            handler.postDelayed(task,350L)
+        }
+        input.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { refreshSuggestions() }
+            override fun afterTextChanged(s:android.text.Editable?) {}
+        })
+        root.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) {}
+            override fun onViewDetachedFromWindow(v:View) {
+                generation++
+                pending?.let{handler.removeCallbacks(it)}
+            }
+        })
+        message("Gib mindestens 3 Zeichen ein, um Medienvorschläge zu sehen.")
         showAppPage(root);input.requestFocus()
+    }
+
+    // Suggestions and full search share exactly the same category and profile scope.
+    private fun searchPath(query:String, person:Boolean, scope:String, collectionId:String, mode:String, limit:Int):String {
+        val encoded=java.net.URLEncoder.encode(query,"UTF-8")
+        val queryParts=mutableListOf("Recursive=true","Limit=$limit",
+            if(person)"Person=$encoded" else "SearchTerm=$encoded",
+            "Fields=PrimaryImageAspectRatio,ProductionYear","EnableUserData=true")
+        if(collectionId.isNotBlank()) {
+            queryParts.add("ParentId=$collectionId")
+            queryParts.add("IncludeItemTypes=Movie,Series")
+        } else if(scope=="Sammlungen") {
+            queryParts.add("IncludeItemTypes=BoxSet")
+        } else if(scope=="Meine Liste") {
+            queryParts.add("Filters=IsFavorite")
+            queryParts.add("IncludeItemTypes=Movie,Series")
+        } else if(scope=="Start") {
+            queryParts.add("IncludeItemTypes="+when(mode) {
+                "Filme" -> "Movie"
+                "Serien" -> "Series"
+                else -> "Movie,Series"
+            })
+            if(mode=="Ungesehen")queryParts.add("Filters=IsUnplayed")
+        } else {
+            val aliases=when(scope) {
+                "Anime" -> listOf("anime","animes","animeserien","animeseries")
+                "Anime Filme" -> listOf("animemovies","animefilme","animefilms")
+                "Animation" -> listOf("animation","animations","animationsfilme")
+                "Cartoons" -> listOf("cartoons","cartoon","zeichentrick","zeichentrickfilme")
+                "Filme" -> listOf("filme","movies","movie")
+                "Serien" -> listOf("serien","series","tvshows","shows")
+                else -> emptyList()
+            }
+            fun norm(name:String)=java.text.Normalizer.normalize(name.lowercase(),java.text.Normalizer.Form.NFD)
+                .replace(Regex("[\\u0300-\\u036f]"),"")
+                .replace(Regex("[^a-z0-9]"),"")
+            val folder=items("/Users/$userId/Views")
+                .firstOrNull { aliases.contains(norm(it.optString("Name"))) }
+            val id=folder?.optString("Id").orEmpty()
+            if(id.isNotBlank())queryParts.add("ParentId=$id")
+            else if(scope!="Filme" && scope!="Serien")queryParts.add("ParentId=00000000000000000000000000000000")
+            queryParts.add("IncludeItemTypes="+when(scope) {
+                "Anime Filme","Filme" -> "Movie"
+                "Anime","Serien" -> "Series"
+                else -> "Movie,Series"
+            })
+        }
+        return "/Users/$userId/Items?"+queryParts.joinToString("&")
     }
 
     private fun search(query:String, person:Boolean=false) {
@@ -1756,54 +1917,12 @@ class MainActivity : Activity() {
                 (listOf(trimmed)+current.filter{!it.equals(trimmed,true)}).take(5).joinToString("|")).apply()
         }
         rememberBack { showSearch() }
-        val encoded=java.net.URLEncoder.encode(query,"UTF-8")
         val scope=activeSection
         val collectionId=activeCollectionId
+        val mode=searchMode
         io.execute {
             try {
-                val queryParts=mutableListOf("Recursive=true","Limit=150",
-                    if(person)"Person=$encoded" else "SearchTerm=$encoded",
-                    "Fields=PrimaryImageAspectRatio,ProductionYear","EnableUserData=true")
-                if(collectionId.isNotBlank()) {
-                    queryParts.add("ParentId=$collectionId")
-                    queryParts.add("IncludeItemTypes=Movie,Series")
-                } else if(scope=="Sammlungen") {
-                    queryParts.add("IncludeItemTypes=BoxSet")
-                } else if(scope=="Meine Liste") {
-                    queryParts.add("Filters=IsFavorite")
-                    queryParts.add("IncludeItemTypes=Movie,Series")
-                } else if(scope=="Start") {
-                    queryParts.add("IncludeItemTypes="+when(searchMode) {
-                        "Filme" -> "Movie"
-                        "Serien" -> "Series"
-                        else -> "Movie,Series"
-                    })
-                    if(searchMode=="Ungesehen")queryParts.add("Filters=IsUnplayed")
-                } else {
-                    val aliases=when(scope) {
-                        "Anime" -> listOf("anime","animes","animeserien","animeseries")
-                        "Anime Filme" -> listOf("animemovies","animefilme","animefilms")
-                        "Animation" -> listOf("animation","animations","animationsfilme")
-                        "Cartoons" -> listOf("cartoons","cartoon","zeichentrick","zeichentrickfilme")
-                        "Filme" -> listOf("filme","movies","movie")
-                        "Serien" -> listOf("serien","series","tvshows","shows")
-                        else -> emptyList()
-                    }
-                    fun norm(name:String)=java.text.Normalizer.normalize(name.lowercase(),java.text.Normalizer.Form.NFD)
-                        .replace(Regex("[\\u0300-\\u036f]"),"")
-                        .replace(Regex("[^a-z0-9]"),"")
-                    val folder=items("/Users/$userId/Views")
-                        .firstOrNull { aliases.contains(norm(it.optString("Name"))) }
-                    val id=folder?.optString("Id").orEmpty()
-                    if(id.isNotBlank())queryParts.add("ParentId=$id")
-                    else queryParts.add("ParentId=00000000000000000000000000000000")
-                    queryParts.add("IncludeItemTypes="+when(scope) {
-                        "Anime Filme","Filme" -> "Movie"
-                        "Anime","Serien" -> "Series"
-                        else -> "Movie,Series"
-                    })
-                }
-                val data=catalogItems("/Users/$userId/Items?"+queryParts.joinToString("&"))
+                val data=catalogItems(searchPath(query,person,scope,collectionId,mode,150))
                 runOnUiThread {
                     val root=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL
