@@ -655,6 +655,36 @@ class MainActivity : Activity() {
         return out
     }
 
+    // Fetch every catalog page, not just the first Jellyfin result limit.
+    // Only metadata is fetched here; poster views are created one screen page at a time.
+    private fun catalogItems(path:String):List<JSONObject> {
+        val pageSize=100
+        val base=path.replace(Regex("([?&])(?:Limit|StartIndex|EnableTotalRecordCount)=[^&]*", RegexOption.IGNORE_CASE)) { match ->
+            if(match.groupValues[1]=="?") "?" else ""
+        }.replace("?&","?").trimEnd('?','&')
+        val separator=if(base.contains("?")) "&" else "?"
+        val out=mutableListOf<JSONObject>()
+        val seen=mutableSetOf<String>()
+        var start=0
+        while(!destroyed) {
+            val result=request("$base${separator}StartIndex=$start&Limit=$pageSize&EnableTotalRecordCount=true")
+            val array=result.optJSONArray("Items") ?: result.optJSONArray("array") ?: break
+            if(array.length()==0)break
+            var added=0
+            for(i in 0 until array.length()) {
+                val item=array.optJSONObject(i) ?: continue
+                val id=item.optString("Id")
+                if(id.isNotBlank() && seen.add(id)) { out.add(item); added++ }
+            }
+            if(added==0) throw IllegalStateException("Jellyfin liefert wiederholte Katalogseiten")
+            start+=array.length()
+            val total=result.optInt("TotalRecordCount",-1)
+            if(total>=0 && start>=total)break
+            if(total<0 && array.length()<pageSize)break
+        }
+        return out
+    }
+
     private fun addHeroCarousel(items:List<JSONObject>) {
         if(items.isEmpty()) return
         val holder=FrameLayout(this).apply {
@@ -1397,30 +1427,68 @@ class MainActivity : Activity() {
 
     private fun addLibraryGrid(data:List<JSONObject>) {
         if(data.isEmpty()) return
-        val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false; setPadding(dp(16),dp(20),dp(16),dp(42)) }
-        // Respect the available TV viewport instead of forcing five posters
-        // across devices that are narrower (or use larger accessibility scaling).
+        val host=homeRoot ?: return
+        val container=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false
+        }
+        host.addView(container,LinearLayout.LayoutParams(-1,-2))
         val available=(resources.displayMetrics.widthPixels-dp(128)).coerceAtLeast(dp(228))
         val columns=(available/dp(228)).coerceIn(1,5)
-        data.chunked(columns).forEach { items ->
-            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.START; clipChildren=false; clipToPadding=false }
-            items.forEach { item ->
-                val id=item.optString("Id"); if(id.isBlank()) return@forEach
-                val type=item.optString("Type")
-                val cover=watchedPoster(item,196,276,"Primary",460)
-                val card=LinearLayout(this).apply {
-                    orientation=LinearLayout.VERTICAL; isFocusable=true; isClickable=true
-                    clipChildren=false;clipToPadding=false
-                    setOnClickListener { openMediaItem(item) }
-                    applyCardFocus(this,cover)
-                }
-                card.addView(cover,LinearLayout.LayoutParams(dp(196),dp(276)))
-                card.addView(TextView(this).apply { text=item.optString("Name"); textSize=15f; setTextColor(Color.WHITE); maxLines=1; setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(196),dp(30)))
-                row.addView(card,LinearLayout.LayoutParams(dp(212),dp(326)).apply { marginEnd=dp(16); bottomMargin=dp(18) })
+        val pageSize=columns*20
+        val pages=(data.size-1)/pageSize+1
+        val requestedFocus=restoreMediaFocusId
+        val targetIndex=data.indexOfFirst{it.optString("Id")==requestedFocus}
+        var currentPage=if(targetIndex>=0)targetIndex/pageSize else 0
+        if(targetIndex>=0)restoreMediaFocusId=""
+        fun renderPage(page:Int, moveFocus:Boolean=false, targetId:String="") {
+            currentPage=page.coerceIn(0,pages-1)
+            container.removeAllViews()
+            val first=currentPage*pageSize
+            val end=(first+pageSize).coerceAtMost(data.size)
+            fun navigation():LinearLayout=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                clipChildren=false;clipToPadding=false
+                addView(TextView(this@MainActivity).apply {
+                    text="${data.size} Titel · ${first+1}–$end · Seite ${currentPage+1}/$pages"
+                    textSize=16f;setTextColor(Color.LTGRAY)
+                },LinearLayout.LayoutParams(0,-2,1f))
+                if(currentPage>0)addView(button("‹ Vorherige Seite"){renderPage(currentPage-1,true)},LinearLayout.LayoutParams(dp(205),dp(54)).apply{marginEnd=dp(12)})
+                if(currentPage<pages-1)addView(button("Nächste Seite ›"){renderPage(currentPage+1,true)},LinearLayout.LayoutParams(dp(205),dp(54)))
             }
-            grid.addView(row,LinearLayout.LayoutParams(-1,dp(344)))
+            container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
+            val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false;setPadding(dp(16),dp(20),dp(16),dp(24)) }
+            var firstCard:View?=null
+            var targetCard:View?=null
+            data.subList(first,end).chunked(columns).forEach { entries ->
+                val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START;clipChildren=false;clipToPadding=false }
+                entries.forEach { item ->
+                    val id=item.optString("Id")
+                    if(id.isNotBlank()) {
+                        val cover=watchedPoster(item,196,276,"Primary",460)
+                        val card=LinearLayout(this).apply {
+                            tag="velaris_media_$id"
+                            orientation=LinearLayout.VERTICAL;isFocusable=true;isClickable=true
+                            clipChildren=false;clipToPadding=false
+                            setOnClickListener { openMediaItem(item) }
+                            applyCardFocus(this,cover)
+                        }
+                        card.addView(cover,LinearLayout.LayoutParams(dp(196),dp(276)))
+                        card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(196),dp(30)))
+                        row.addView(card,LinearLayout.LayoutParams(dp(212),dp(326)).apply { marginEnd=dp(16);bottomMargin=dp(18) })
+                        if(firstCard==null)firstCard=card
+                        if(id==targetId)targetCard=card
+                    }
+                }
+                grid.addView(row,LinearLayout.LayoutParams(-1,dp(344)))
+            }
+            container.addView(grid,LinearLayout.LayoutParams(-1,-2))
+            if(pages>1)container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
+            if(moveFocus || targetCard!=null) {
+                val focus=targetCard ?: firstCard
+                container.post { if(container.isAttachedToWindow)focus?.requestFocus() }
+            }
         }
-        homeRoot?.addView(grid,LinearLayout.LayoutParams(-1,-2))
+        renderPage(currentPage,targetId=requestedFocus)
     }
 
     private fun showMediaFolderLibrary(title:String, type:String) {
@@ -1444,7 +1512,7 @@ class MainActivity : Activity() {
                 }
                 val folder=views.firstOrNull { view -> aliases.contains(normalized(view.optString("Name"))) }
                 val folderId=folder?.optString("Id").orEmpty()
-                val data=if(folderId.isBlank()) emptyList() else items("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true")
+                val data=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true")
                 runOnUiThread {
                     root.removeViewAt(1); homeRoot=root
                     if(folderId.isBlank()) {
@@ -1466,7 +1534,7 @@ class MainActivity : Activity() {
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val data=items("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Genres=Anime&Fields=PrimaryImageAspectRatio")
+                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Genres=Anime&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
                     root.removeViewAt(1); homeRoot=root
                     if(data.isEmpty()) root.addView(TextView(this).apply { text="Keine $title gefunden. Prüfe, ob deine Jellyfin-Titel das Genre „Anime“ verwenden."; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
@@ -1510,7 +1578,7 @@ class MainActivity : Activity() {
                 val collection=request("/Users/$userId/Items/$collectionId")
                 // Jellyfin BoxSets expose their actual member movies as children.
                 // Do not treat the BoxSet as a playable Movie.
-                val children=items("/Users/$userId/Items?ParentId=$collectionId&Recursive=true&IncludeItemTypes=Movie,Series&SortBy=PremiereDate,SortName&SortOrder=Ascending&Limit=500&EnableUserData=true&Fields=Overview,PremiereDate,ProductionYear,PrimaryImageAspectRatio")
+                val children=catalogItems("/Users/$userId/Items?ParentId=$collectionId&Recursive=true&IncludeItemTypes=Movie,Series&SortBy=PremiereDate,SortName&SortOrder=Ascending&Limit=500&EnableUserData=true&Fields=Overview,PremiereDate,ProductionYear,PrimaryImageAspectRatio")
                 runOnUiThread {
                     root.removeAllViews()
                     val collectionHero=FrameLayout(this).apply{
@@ -1574,7 +1642,7 @@ class MainActivity : Activity() {
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val data=items("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio")
+                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
                     root.removeViewAt(1)
                     homeRoot=root
@@ -1600,11 +1668,11 @@ class MainActivity : Activity() {
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val data=items("/Users/$userId/Items?Recursive=true&Limit=100&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
+                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
                     root.removeViewAt(1); homeRoot=root
                     if(data.isEmpty()) root.addView(TextView(this).apply { text="Deine Liste ist noch leer."; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
-                    else addRow("Favoriten",data)
+                    else addLibraryGrid(data)
                     root.addView(button("Zurück") { showHome() },params(220,56,16))
                 }
             } catch(e:Exception){ runOnUiThread{toast("Meine Liste konnte nicht geladen werden")} }
@@ -1735,7 +1803,7 @@ class MainActivity : Activity() {
                         else -> "Movie,Series"
                     })
                 }
-                val data=items("/Users/$userId/Items?"+queryParts.joinToString("&"))
+                val data=catalogItems("/Users/$userId/Items?"+queryParts.joinToString("&"))
                 runOnUiThread {
                     val root=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL
