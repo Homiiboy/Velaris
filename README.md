@@ -23,9 +23,9 @@ Die mobilen, TV- und Web-Anwendungen liegen in einem Monorepo, bleiben aber eige
 
 | Plattform | Versionsstand im Quellcode |
 | --- | --- |
-| Velaris TV | **2.2.1** (`versionCode` 11) – Design-Synchronisierung |
-| Velaris Smartphone | **2.2.1** (Expo, Android `versionCode` 11) – Design-Synchronisierung |
-| Velaris Web und iPhone-PWA | **3.0.0 Stable** (gemeinsamer Web/PWA-Release vom 26.11.2026) |
+| Velaris TV | **2.2.2** (`versionCode` 12) – Clean Minimal, Katalog und Live-Suche |
+| Velaris Smartphone | **2.2.2** (Expo, Android `versionCode` 12, iOS `buildNumber` 12) – Clean Minimal und Cast |
+| Velaris Web und iPhone-PWA | **3.0.1** – Clean Minimal und Cast (Stable-Basis 3.0.0) |
 
 **Layout-Familien:** Smartphone-App und iPhone-PWA nutzen das Mobile Design mit vier Bottom-Tabs und einer eigenen Kategorienauswahl. Desktop-Web und Android TV nutzen das TV/Desktop Design mit horizontaler Kategorienavigation. Der gemeinsame Vertrag liegt in [`brand.json`](packages/velaris-design/brand.json). Die [Design-Synchronisierung 2.2.1](docs/DESIGN_SYNC_2_2_1.md) dokumentiert den historischen Ausgangsstand vor dem neuen Mobile-Navigationspass. Pixelgenaue Gerätevergleiche, native Builds und ein erneutes PWA-Deployment stehen noch aus.
 
@@ -232,7 +232,7 @@ registriert und ein Git-Pull installiert keine App-Kachel.
 
 ## Velaris TV 2.1.0 (UI-Color-Pass)
 
-Die native Android-TV-App in `apps/tv` ist auf **Version 2.1.0** (`versionCode 10`) gesetzt. Sie besitzt weiter dieselbe Android-Anwendungs-ID `com.novarion.velaristv`; die Smartphone-App bleibt unabhängig versioniert.
+Die native Android-TV-App in `apps/tv` war in diesem historischen Pass auf **Version 2.1.0** (`versionCode 10`) gesetzt. Sie besitzt weiter dieselbe Android-Anwendungs-ID `com.novarion.velaristv`; die Smartphone-App bleibt unabhängig versioniert.
 
 Release-Härtung und Abnahmetests: [UI-Pass 10](docs/UI_POLISH_PASS_10.md). Eine offizielle Veröffentlichung setzt grüne CI-Läufe, eine auf dem Google TV getestete APK und die Signierung mit dem passenden Schlüssel voraus.
 
