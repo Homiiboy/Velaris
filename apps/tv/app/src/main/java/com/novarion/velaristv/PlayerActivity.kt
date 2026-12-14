@@ -117,6 +117,7 @@ class PlayerActivity : Activity() {
             )
         }
         playerViewRef=playerView
+        styleMediaControls(playerView)
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
         root.addView(TextView(this).apply {
             text = "VELARIS"; textSize = 15f; setTextColor(0x88FFFFFF.toInt()); typeface=Typeface.DEFAULT_BOLD
@@ -127,17 +128,7 @@ class PlayerActivity : Activity() {
             contentDescription = "Intro überspringen"
             isAllCaps = false
             textSize = 17f
-            setTextColor(Color.WHITE)
-            background=GradientDrawable().apply{setColor(0xEEFFFFFF.toInt());cornerRadius=playerPx(13).toFloat()}
-            setTextColor(0xFF17121F.toInt())
-            setOnFocusChangeListener { view,focused ->
-                view.background=GradientDrawable().apply{
-                    setColor(if(focused)0xFFFFFFFF.toInt() else 0xEEFFFFFF.toInt())
-                    cornerRadius=playerPx(13).toFloat()
-                    if(focused)setStroke(playerPx(3),VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
-                }
-            }
-            stateListAnimator=null
+            styleMinimalAction(this)
             visibility = View.GONE
             setOnClickListener {
                 val segment=activeSegment
@@ -148,7 +139,7 @@ class PlayerActivity : Activity() {
                 }
             }
         }
-        root.addView(skipIntroButton, FrameLayout.LayoutParams(300,72,android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
+        root.addView(skipIntroButton, FrameLayout.LayoutParams(360,72,android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
             marginEnd=42; bottomMargin=58
         })
         statsText=TextView(this).apply { textSize=14f; setTextColor(Color.WHITE); setBackgroundColor(0xAA000000.toInt()); setPadding(18,12,18,12); visibility=View.GONE }
@@ -156,7 +147,7 @@ class PlayerActivity : Activity() {
         titleText=TextView(this).apply{
             textSize=19f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
             setPadding(playerPx(14),playerPx(9),playerPx(14),playerPx(9))
-            background=GradientDrawable().apply{setColor(0xA8181722.toInt());cornerRadius=playerPx(12).toFloat()}
+            setShadowLayer(playerPx(3).toFloat(),0f,0f,Color.BLACK)
             visibility=View.GONE
         }
         root.addView(titleText,FrameLayout.LayoutParams(-2,-2,android.view.Gravity.START or android.view.Gravity.BOTTOM).apply{marginStart=34;bottomMargin=42})
@@ -165,7 +156,7 @@ class PlayerActivity : Activity() {
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(playerPx(14),playerPx(9),playerPx(14),playerPx(9))
-            background=GradientDrawable().apply{setColor(0xA8181722.toInt());cornerRadius=playerPx(12).toFloat()}
+            setShadowLayer(playerPx(3).toFloat(),0f,0f,Color.BLACK)
             visibility = View.GONE
         }
         root.addView(playbackTimeText, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
@@ -173,21 +164,8 @@ class PlayerActivity : Activity() {
         })
         nextOverlay=Button(this).apply {
             text="Nächste Folge";textSize=17f;isAllCaps=false
-            setTextColor(Color.WHITE)
-            stateListAnimator=null
-            background=GradientDrawable().apply{
-                setColor(0xF0181822.toInt())
-                cornerRadius=16f
-                setStroke(2,VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
-            }
+            styleMinimalAction(this)
             visibility=View.GONE
-            setOnFocusChangeListener{view,focused ->
-                view.background=GradientDrawable().apply{
-                    setColor(if(focused)0xFF35304B.toInt() else 0xF0181822.toInt())
-                    cornerRadius=playerPx(16).toFloat()
-                    setStroke(playerPx(if(focused)3 else 1),VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
-                }
-            }
             setOnClickListener { playNextEpisodeNow() }
         }
         root.addView(nextOverlay,FrameLayout.LayoutParams(420,90,android.view.Gravity.END or android.view.Gravity.BOTTOM).apply{marginEnd=42;bottomMargin=140})
@@ -227,33 +205,62 @@ class PlayerActivity : Activity() {
 
     private fun playerPx(dp:Int):Int=(dp*resources.displayMetrics.density+0.5f).toInt()
 
+    /** Clean Minimal: no fill, outline or ripple, even when focused. */
+    private fun minimalFocusAnimator(): android.animation.StateListAnimator {
+        val animator = android.animation.StateListAnimator()
+        fun scale(value:Float):android.animation.AnimatorSet = android.animation.AnimatorSet().apply {
+            playTogether(
+                android.animation.ObjectAnimator.ofFloat(null, "scaleX", value),
+                android.animation.ObjectAnimator.ofFloat(null, "scaleY", value)
+            )
+            duration=130L
+        }
+        animator.addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_enabled),scale(1.10f))
+        animator.addState(intArrayOf(),scale(1f))
+        return animator
+    }
+
+    private fun minimalControlColors() = android.content.res.ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_focused), intArrayOf()),
+        intArrayOf(0x66FFFFFF, Color.WHITE, 0xD9FFFFFF.toInt())
+    )
+
+    private fun styleMinimalAction(button:Button) {
+        button.background=null
+        button.foreground=null
+        button.setTextColor(minimalControlColors())
+        button.setShadowLayer(playerPx(3).toFloat(),0f,0f,0xCC000000.toInt())
+        button.stateListAnimator=minimalFocusAnimator()
+        button.setOnFocusChangeListener { _,focused ->
+            button.setShadowLayer(playerPx(if(focused)5 else 3).toFloat(),0f,0f,
+                if(focused)0x99FFFFFF.toInt() else 0xCC000000.toInt())
+        }
+    }
+
+    // Keep Media3's click handlers, focus listeners, seek bar and playback logic.
+    private fun styleMediaControls(view:View) {
+        if(view is android.widget.ImageButton) {
+            view.background=null
+            view.foreground=null
+            view.imageTintList=minimalControlColors()
+            view.stateListAnimator=minimalFocusAnimator()
+        }
+        if(view is android.view.ViewGroup) {
+            for(i in 0 until view.childCount) styleMediaControls(view.getChildAt(i))
+        }
+    }
+
     /** Focus-safe buttons around Media3: no additional ExoPlayer instance, no
      * custom seek engine and no changes to Jellyfin/intro/next-episode logic. */
     private fun createCinematicPlayerActions():LinearLayout {
-        val accent=VelarisDesign.color("focus",0xFFDCCFFF.toInt())
         fun button(label:String,action:()->Unit)=Button(this).apply {
             text=label;isAllCaps=false;contentDescription=label
             minWidth=0;minimumWidth=0
             includeFontPadding=false;textSize=14f
             typeface=Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
             setPadding(playerPx(13),0,playerPx(13),0)
-            stateListAnimator=null
-            background=GradientDrawable().apply{
-                setColor(0xE0232031.toInt());cornerRadius=playerPx(13).toFloat()
-                setStroke(playerPx(1),0x66FFFFFF)
-            }
+            styleMinimalAction(this)
             setOnClickListener{action()}
-            setOnFocusChangeListener { v,focused ->
-                v.background=GradientDrawable().apply{
-                    setColor(if(focused)0xFF34304B.toInt() else 0xE0232031.toInt())
-                    cornerRadius=playerPx(13).toFloat()
-                    setStroke(playerPx(if(focused)2 else 1),if(focused)accent else 0x66FFFFFF)
-                }
-                v.animate().cancel()
-                v.animate().scaleX(if(focused)1.035f else 1f)
-                    .scaleY(if(focused)1.035f else 1f).setDuration(130).start()
-            }
         }
         return LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
