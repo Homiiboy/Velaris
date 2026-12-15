@@ -32,3 +32,7 @@ python3 -m py_compile library.py velaris.py
 bash -n install.sh
 ```
 The catalog scanner runs in a worker thread. Playback returns focus to the previous control and reports nonzero mpv exits. Tests cover categories, artwork inheritance, missing and empty drives, deduplication and symlinks. Physical hardware, desktop autostart and actual codec playback still require validation. Automatic hotplug remains a later phase.
+
+## Phase 2 — shared TV design
+
+The fullscreen UI now uses the shared Velaris brand.json, category accents, manually cycled hero artwork, horizontal paged poster rails and directional focus navigation. Add backdrop.jpg, backdrop.png, fanart.jpg or fanart.png alongside a movie or series poster; nested media inherit artwork. The installer copies the shared brand file from the monorepo. Test the UI at 720p and 1080p, check D-pad navigation across rails, missing artwork and playback return. No automatic hero rotation or HDMI-CEC integration yet. UI and hardware tests remain pending.
