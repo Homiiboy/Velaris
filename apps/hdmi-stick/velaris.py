@@ -362,18 +362,24 @@ class App:
         return tk.Label(parent,text=text,font=("Sans",size,"bold" if size>=20 else "normal"),
                         fg=MUTED if muted else THEME.get("text","#ffffff"),bg=BG,**kwargs)
 
-    def photo(self,path,w,h,hero=False):
+    def photo(self,path,w,h,hero=False,fallback=""):
         try:
             stat = path.stat() if path else None
             stamp = (stat.st_mtime_ns, stat.st_size) if stat else None
         except OSError:
             path, stamp = None, None
-        key = (path, stamp, w, h, hero)
+        key = (path, stamp, w, h, hero, fallback if path is None else "")
         if key in self.photo_cache:
             image, cost = self.photo_cache.pop(key)
             self.photo_cache[key] = (image, cost)
         else:
-            image = ImageTk.PhotoImage(picture(path,w,h,hero))
+            pixels = picture(path,w,h,hero)
+            if path is None and fallback:
+                pixels = pixels.copy()
+                draw = ImageDraw.Draw(pixels)
+                draw.rectangle((0,0,w,max(4,h//30)),fill=ACCENT)
+                draw.text((10,h//2),fallback[:22],fill="white")
+            image = ImageTk.PhotoImage(pixels)
             cost = w * h * 4
             if cost <= self.photo_budget:
                 while self.photo_cache and self.photo_bytes + cost > self.photo_budget:
@@ -436,7 +442,7 @@ class App:
         row = tk.Frame(self.content,bg=BG)
         row.pack(fill="x",pady=(0,8))
         for index,m in enumerate(media[offset:offset+limit]):
-            image = self.photo(m.show_poster or m.poster,card_width,card_height)
+            image = self.photo(m.show_poster or m.poster,card_width,card_height,fallback=self.display_title(m))
             label=self.display_title(m)[:75]
             if name in ("Weiterschauen","Verlauf"):
                 state=self.state(m)
@@ -521,7 +527,7 @@ class App:
                 row = tk.Frame(self.content,bg=BG)
                 row.pack(fill="x",pady=5)
                 self.button(row,"▶  "+title,lambda m=item:self.play(m),"episode:"+str(item.path),True,
-                            image=self.photo(item.episode_thumb or item.poster or item.backdrop,144,81),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
+                            image=self.photo(item.episode_thumb or item.poster or item.backdrop,144,81,fallback=title),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
                 self.button(row,"✓ Gesehen" if self.state(item).get("seen") else "Gesehen markieren",lambda m=item:self.mark_seen(m),"seen:"+str(item.path),True).pack(side="right")
                 self.text(row,ep.overview[:350] or (ep.runtime+" Min." if ep.runtime else ""),12,True,
                           wraplength=int(width*.32),justify="left").pack(side="left",padx=15)
