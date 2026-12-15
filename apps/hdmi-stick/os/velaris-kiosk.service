@@ -1,0 +1,26 @@
+[Unit]
+Description=Velaris HDMI kiosk
+After=systemd-user-sessions.service systemd-logind.service
+Conflicts=getty@tty1.service
+ConditionPathExists=!/boot/firmware/velaris-recovery
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=velaris
+PAMName=login
+WorkingDirectory=/home/velaris
+Environment=HOME=/home/velaris
+Environment=XDG_SESSION_TYPE=x11
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+ExecStart=/usr/bin/startx /opt/velaris/kiosk-session.sh -- :0 vt1 -keeptty -nolisten tcp
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

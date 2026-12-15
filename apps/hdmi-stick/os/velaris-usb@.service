@@ -1,0 +1,10 @@
+[Unit]
+Description=Read-only Velaris USB media mount %I
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/velaris/usb-mount.sh %I start
+ExecStop=/opt/velaris/usb-mount.sh %I stop
