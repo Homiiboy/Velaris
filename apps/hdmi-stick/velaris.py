@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Velaris HDMI prototype: local library, TV navigation, native mpv playback."""
 import subprocess
+import tempfile
+import os
+from remote import Remote, player_key
+from keyboard import ask
 import json
 from pathlib import Path
 from functools import lru_cache
@@ -127,9 +131,39 @@ class App:
         self.closing = False
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.status = ""
+        self.remote = Remote()
+        self.ipc_dir = tempfile.TemporaryDirectory(prefix="velaris-")
+        self.ipc_path = Path(self.ipc_dir.name)/"mpv.sock"
+        self.window.after(80,self.poll_remote)
+        if os.environ.get("VELARIS_CEC_ACTIVE") == "1":
+            self.window.after(4000,lambda:self.remote.send("as"))
         self.render()
         self.poll_devices()
         self.auto_scan_timer = self.window.after(60000, self.auto_scan)
+
+    def poll_remote(self):
+        if self.closing:
+            return
+        import queue
+        for _ in range(16):
+            try: key = self.remote.events.get_nowait()
+            except queue.Empty: break
+            if self.process is not None:
+                player_key(self.ipc_path,key)
+            else:
+                focus = self.window.focus_get()
+                modal = self.window.grab_current()
+                if modal is not None and modal != self.window:
+                    target = focus if focus is not None else modal
+                    sym = {"ENTER":"Return","ESC":"Escape","HOME":"Escape","UP":"Up","DOWN":"Down","LEFT":"Left","RIGHT":"Right"}.get(key)
+                    if sym: target.event_generate("<KeyPress-"+sym+">")
+                elif key in ("ESC","HOME"):
+                    if key == "HOME" and self.profile is not None: self.select("Start")
+                    else: self.home()
+                elif key == "ENTER": self.activate(None)
+                elif key in ("UP","DOWN","LEFT","RIGHT"):
+                    self.move(*{"UP":(0,-1),"DOWN":(0,1),"LEFT":(-1,0),"RIGHT":(1,0)}[key])
+        self.window.after(80,self.poll_remote)
 
     def auto_scan(self):
         if self.closing:
@@ -256,7 +290,7 @@ class App:
         self.render()
 
     def search_dialog(self):
-        query = simpledialog.askstring("Velaris Suche", "Titel, Schauspieler oder Genre:", initialvalue=self.query, parent=self.window)
+        query = ask(self.window,"Velaris Suche", "Titel, Schauspieler oder Genre:", initialvalue=self.query)
         if query is None:
             return
         self.query = query.strip()
@@ -270,10 +304,10 @@ class App:
         metas = [m.show_metadata if m.show else m.metadata for m in source]
         genres = sorted({g for m in metas for g in m.genres}, key=str.casefold)
         years = sorted({m.year for m in metas if m.year}, reverse=True)
-        genre = simpledialog.askstring("Genre", "Genre (leer = alle):\n"+", ".join(genres[:25]), initialvalue=self.genre_filter, parent=self.window)
+        genre = ask(self.window,"Genre", "Genre (leer = alle):\n"+", ".join(genres[:25]), initialvalue=self.genre_filter)
         if genre is None:
             return
-        year = simpledialog.askstring("Erscheinungsjahr", "Jahr (leer = alle):\n"+", ".join(years[:25]), initialvalue=self.year_filter, parent=self.window)
+        year = ask(self.window,"Erscheinungsjahr", "Jahr (leer = alle):\n"+", ".join(years[:25]), initialvalue=self.year_filter)
         if year is None:
             return
         self.genre_filter, self.year_filter = genre.strip(), year.strip()
@@ -806,7 +840,10 @@ class App:
             self.journal=folder/"session.jsonl"
             self.journal.unlink(missing_ok=True)
             self.session_keys={str(m.path):self.key_for(m) for m in episode_queue(media,self.items,self.play_drive)}
-            self.process = subprocess.Popen(command(media, self.items, self.play_drive,resume_dir=resume,journal=self.journal))
+            self.ipc_path.unlink(missing_ok=True)
+            args = command(media, self.items, self.play_drive,resume_dir=resume,journal=self.journal)
+            args.insert(1,"--input-ipc-server="+str(self.ipc_path))
+            self.process = subprocess.Popen(args)
         except OSError as error:
             self.status = str(error)
             messagebox.showerror("Velaris",self.status)
@@ -838,6 +875,7 @@ class App:
 
     def close(self):
         self.closing = True
+        self.remote.close()
         if self.auto_scan_timer is not None:
             self.window.after_cancel(self.auto_scan_timer)
         if self.process is not None and self.process.poll() is None:
@@ -851,6 +889,7 @@ class App:
         self.device_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.clear_artwork()
+        self.ipc_dir.cleanup()
         self.window.destroy()
 
 if __name__ == "__main__":
