@@ -1,13 +1,64 @@
 #!/usr/bin/env python3
 """Velaris HDMI prototype: local library, TV navigation, native mpv playback."""
 import subprocess
+import json
+from pathlib import Path
+from functools import lru_cache
 import tkinter as tk
 from tkinter import messagebox
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
 from library import scan, CATEGORIES
 
-BG, SURFACE, ACCENT = "#08080d", "#191923", "#7c5cfc"
+def load_brand():
+    here = Path(__file__).resolve().parent
+    for path in (here / "brand.json", here.parent.parent / "packages" / "velaris-design" / "brand.json"):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return {}
+
+BRAND = load_brand()
+THEME = BRAND.get("theme", {})
+BG = THEME.get("background", "#08080d")
+SURFACE = THEME.get("surface", "#15151b")
+ACCENT = THEME.get("accent", "#7c5cfc")
+MUTED = THEME.get("muted", "#b9b9c3")
+KEYS = dict(zip(CATEGORIES.values(), ("movies","series","anime","animeMovies","cartoons","animation")))
+
+@lru_cache(maxsize=40)
+def artwork(path, modified, width, height, hero=False):
+    with Image.open(path) as source:
+        source.thumbnail((max(width * 2, 400), max(height * 2, 400)))
+        image = ImageOps.fit(source.convert("RGB"), (width, height))
+    if hero:
+        # Keep the left-aligned text legible regardless of artwork.
+        mask = Image.new("L", (width, 1))
+        mask.putdata([int(245 - 205 * x / max(1, width - 1)) for x in range(width)])
+        image = Image.composite(Image.new("RGB", image.size, BG), image, mask.resize(image.size))
+    return image
+
+def picture(path, width, height, hero=False):
+    try:
+        if path:
+            return artwork(path, path.stat().st_mtime_ns, width, height, hero)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        pass
+    return Image.new("RGB", (width,height), SURFACE)
+
+def nearest(origin, candidates, direction):
+    """Choose a focus target from actual widget geometry."""
+    x,y = origin
+    dx,dy = direction
+    eligible = []
+    for key,(a,b) in candidates:
+        forward = (a-x)*dx + (b-y)*dy
+        sideways = abs((a-x)*dy - (b-y)*dx)
+        if forward > 2:
+            eligible.append((sideways*2 + forward, forward, key))
+    return min(eligible, key=lambda v:v[:2])[2] if eligible else None
+
 
 class App:
     def __init__(self):
@@ -18,15 +69,18 @@ class App:
         self.window.bind("<Escape>", lambda _: self.home())
         self.window.bind("<F11>", lambda _: self.window.attributes("-fullscreen", not self.window.attributes("-fullscreen")))
         self.window.bind("<Control-q>", lambda _: self.close())
-        self.window.bind("<Left>", lambda _: self.move(-1))
-        self.window.bind("<Right>", lambda _: self.move(1))
-        self.window.bind("<Up>", lambda _: self.move(-self.columns))
-        self.window.bind("<Down>", lambda _: self.move(self.columns))
+        self.window.bind("<Left>", lambda _: self.move(-1,0))
+        self.window.bind("<Right>", lambda _: self.move(1,0))
+        self.window.bind("<Up>", lambda _: self.move(0,-1))
+        self.window.bind("<Down>", lambda _: self.move(0,1))
         self.window.bind("<Return>", self.activate)
         self.items = []
         self.category = "Start"
         self.page = 0
-        self.columns = 5
+        self.offsets = {}
+        self.hero_index = 0
+        self.focus_id = None
+        self.rails = {}
         self.buttons = []
         self.images = []
         self.process = None
@@ -40,6 +94,7 @@ class App:
     def refresh(self):
         if self.scan_task is not None or self.process is not None:
             return
+        artwork.cache_clear()
         self.status = "Mediathek wird eingelesen …"
         self.render()
         self.scan_task = self.pool.submit(scan)
@@ -57,25 +112,62 @@ class App:
         except Exception as error:
             self.status = str(error)
         self.scan_task = None
-        self.page = 0
+        self.offsets.clear()
+        self.hero_index = 0
         self.render()
 
     def home(self):
-        self.category = "Start"
-        self.page = 0
-        self.render()
+        self.select("Start")
 
     def select(self, category):
         self.category = category
-        self.page = 0
+        self.hero_index = 0
+        self.offsets.clear()
+        self.focus_id = "nav:" + category
         self.render()
 
-    def move(self, offset):
-        if self.process is not None or not self.buttons:
+    def accent(self):
+        return BRAND.get("categoryAccents", {}).get(KEYS.get(self.category,"home"), ACCENT)
+
+    def center(self, button):
+        return (button.winfo_rootx() + button.winfo_width()/2, button.winfo_rooty() + button.winfo_height()/2)
+
+    def reveal(self, widget):
+        if not hasattr(self, "canvas"):
             return
-        focused = self.window.focus_get()
-        index = self.buttons.index(focused) if focused in self.buttons else 0
-        self.buttons[max(0,min(len(self.buttons)-1,index+offset))].focus_set()
+        if not getattr(widget, "in_content", False):
+            return
+        top = widget.winfo_rooty() - self.content.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        view_top = self.canvas.canvasy(0)
+        height = self.canvas.winfo_height()
+        total = max(1, self.content.winfo_height())
+        if top < view_top:
+            self.canvas.yview_moveto(max(0,(top-12)/total))
+        elif bottom > view_top + height:
+            self.canvas.yview_moveto(max(0,(bottom-height+12)/total))
+
+    def move(self, dx, dy):
+        if self.process is not None or not self.buttons:
+            return "break"
+        current = self.window.focus_get()
+        if current not in self.buttons:
+            self.buttons[0].focus_set()
+            return "break"
+        rail = getattr(current,"rail",None)
+        if dx and rail:
+            index = getattr(current,"rail_index",0)
+            offset, limit, count = self.rails[rail]
+            if dx == 1 and index == limit-1 and offset+limit < count:
+                self.shift(rail,1,"rail:"+rail+":"+str(offset+limit))
+                return "break"
+            if dx == -1 and index == 0 and offset > 0:
+                self.shift(rail,-1,"rail:"+rail+":"+str(offset-1))
+                return "break"
+        candidates = [(b,self.center(b)) for b in self.buttons if b != current]
+        target = nearest(self.center(current), candidates, (dx,dy))
+        if target:
+            target.focus_set()
         return "break"
 
     def activate(self, _):
@@ -84,73 +176,139 @@ class App:
             focus.invoke()
         return "break"
 
-    def button(self, parent, text, command, **kwargs):
-        button = tk.Button(parent, text=text, command=command, bg=SURFACE, fg="white",
-                           activebackground=ACCENT, activeforeground="white", relief="flat",
-                           highlightthickness=3, highlightbackground=BG, highlightcolor=ACCENT,
-                           font=("Sans", 14), takefocus=True, **kwargs)
-        button.bind("<FocusIn>", lambda _: button.configure(bg=ACCENT))
-        button.bind("<FocusOut>", lambda _: button.configure(bg=SURFACE))
+    def button(self, parent, text, command, key, content=False, selected=False, **kwargs):
+        resting = self.accent() if selected else SURFACE
+        button = tk.Button(parent, text=text, command=command, bg=resting,
+                           fg=BG if selected and self.category!="Start" else "white",
+                           activebackground=self.accent(), activeforeground=BG,
+                           relief="flat", highlightthickness=3, highlightbackground=BG,
+                           highlightcolor=self.accent(), font=("Sans", 13), takefocus=True, **kwargs)
+        button.key = key
+        button.in_content = content
+        def focused(_):
+            self.focus_id = key
+            button.configure(highlightbackground=self.accent())
+            self.reveal(button)
+        button.bind("<FocusIn>", focused)
+        button.bind("<FocusOut>", lambda _: button.configure(highlightbackground=BG))
         self.buttons.append(button)
         return button
 
+    def text(self,parent,text,size=16,muted=False,**kwargs):
+        return tk.Label(parent,text=text,font=("Sans",size,"bold" if size>=20 else "normal"),
+                        fg=MUTED if muted else THEME.get("text","#ffffff"),bg=BG,**kwargs)
+
+    def photo(self,path,w,h,hero=False):
+        image = ImageTk.PhotoImage(picture(path,w,h,hero))
+        self.images.append(image)
+        return image
+
+    def shift(self, name, delta, focus=None):
+        offset, limit, count = self.rails[name]
+        self.offsets[name] = max(0,min(max(0,count-limit),offset+delta*limit))
+        self.focus_id = focus or "rail:"+name+":"+str(self.offsets[name])
+        self.render()
+
+    def cycle(self, delta):
+        self.hero_index += delta
+        self.focus_id = "hero:next" if delta>0 else "hero:prev"
+        self.render()
+
+    def hero(self, media, width, height):
+        candidates = [m for m in media if m.backdrop] or [m for m in media if m.poster] or media
+        featured = candidates[self.hero_index % len(candidates)]
+        panel = tk.Frame(self.content,bg=BG,width=width,height=height)
+        panel.pack(fill="x",pady=(0,12))
+        panel.pack_propagate(False)
+        art = tk.Label(panel,image=self.photo(featured.backdrop or featured.poster,width,height,True),bd=0)
+        art.place(x=0,y=0,relwidth=1,relheight=1)
+        copy = tk.Frame(panel,bg=BG)
+        copy.place(relx=.025,rely=.5,anchor="w")
+        self.text(copy,THEME.get("heroLabel","IM RAMPENLICHT"),12,True).pack(anchor="w")
+        self.text(copy,featured.path.stem[:100],28,wraplength=int(width*.47),justify="left").pack(anchor="w",pady=8)
+        self.text(copy,featured.category+"  ·  Offline",14,True).pack(anchor="w")
+        controls = tk.Frame(copy,bg=BG)
+        controls.pack(anchor="w",pady=12)
+        self.button(controls,"▶  Abspielen",lambda:self.play(featured),"hero:play",True,True).pack(side="left")
+        if len(candidates)>1:
+            self.button(controls,"‹",lambda:self.cycle(-1),"hero:prev",True).pack(side="left",padx=5)
+            self.button(controls,"›",lambda:self.cycle(1),"hero:next",True).pack(side="left")
+            self.text(controls,str(self.hero_index%len(candidates)+1)+" / "+str(len(candidates)),12,True).pack(side="left",padx=8)
+
+    def add_rail(self,name,media,width):
+        if not media:
+            return
+        card_width = max(100,min(160,(width-70)//6))
+        card_height = int(card_width*1.5)
+        limit = max(1,(width-28)//(card_width+16))
+        offset = min(self.offsets.get(name,0),max(0,len(media)-limit))
+        self.rails[name] = (offset,limit,len(media))
+        heading = tk.Frame(self.content,bg=BG)
+        heading.pack(fill="x",pady=(14,4))
+        self.text(heading,name,22).pack(side="left")
+        self.text(heading,f"{offset+1}–{min(offset+limit,len(media))} / {len(media)}",12,True).pack(side="right")
+        if offset+limit<len(media):
+            self.button(heading,"›",lambda:self.shift(name,1),"next:"+name,True).pack(side="right")
+        if offset:
+            self.button(heading,"‹",lambda:self.shift(name,-1),"prev:"+name,True).pack(side="right")
+        row = tk.Frame(self.content,bg=BG)
+        row.pack(fill="x",pady=(0,8))
+        for index,m in enumerate(media[offset:offset+limit]):
+            image = self.photo(m.poster,card_width,card_height)
+            card = self.button(row,m.path.stem[:75],lambda item=m:self.play(item),
+                               "rail:"+name+":"+str(offset+index),True,
+                               image=image,compound="top",wraplength=card_width,justify="left")
+            card.rail,card.rail_index = name,index
+            card.pack(side="left",padx=(0,8),anchor="n")
+
     def render(self):
+        old_focus = self.focus_id
         for widget in self.window.winfo_children():
             widget.destroy()
         self.buttons.clear()
         self.images.clear()
-        header = tk.Frame(self.window, bg=BG)
-        header.pack(fill="x", padx=35, pady=20)
-        tk.Label(header,text="VELARIS  /  HDMI",font=("Sans",24,"bold"),fg=ACCENT,bg=BG).pack(side="left")
-        self.button(header,"USB aktualisieren",self.refresh).pack(side="right")
+        self.rails.clear()
+        width = max(640,self.window.winfo_screenwidth()-64)
+        header = tk.Frame(self.window,bg=BG)
+        header.pack(fill="x",padx=32,pady=(12,4))
+        tk.Label(header,text="VELARIS",font=("Sans",25,"bold"),fg=self.accent(),bg=BG).pack(side="left")
+        self.text(header,"HDMI  ·  OFFLINE",11,True).pack(side="left",padx=12)
+        self.button(header,"↻  USB",self.refresh,"usb").pack(side="right")
         nav = tk.Frame(self.window,bg=BG)
-        nav.pack(fill="x",padx=35)
+        nav.pack(fill="x",padx=32,pady=(0,8))
         for cat in ["Start", *CATEGORIES.values()]:
-            self.button(nav,cat,lambda c=cat:self.select(c)).pack(side="left",padx=3)
+            self.button(nav,cat,lambda c=cat:self.select(c),"nav:"+cat,selected=cat==self.category).pack(side="left",padx=(0,3))
+        self.canvas = tk.Canvas(self.window,bg=BG,highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True,padx=32)
+        self.content = tk.Frame(self.canvas,bg=BG)
+        handle = self.canvas.create_window((0,0),window=self.content,anchor="nw")
+        self.content.bind("<Configure>",lambda _:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(handle,width=e.width))
+        self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-1 if e.delta>0 else 1,"units"))
         media = [m for m in self.items if self.category=="Start" or m.category==self.category]
-        tk.Label(self.window,text=self.category+"  ·  "+str(len(media))+" lokale Videos",font=("Sans",22,"bold"),fg="white",bg=BG).pack(anchor="w",padx=40,pady=20)
-        if self.status and media:
-            tk.Label(self.window,text=self.status,fg="#cccccc",bg=BG,wraplength=800).pack()
-        if not media:
-            tk.Label(self.window,text=self.status or "USB-Stick anschließen und USB aktualisieren wählen.",fg="white",bg=BG,font=("Sans",18)).pack(pady=60)
-        grid = tk.Frame(self.window,bg=BG)
-        grid.pack(fill="both",expand=True,padx=35)
-        width = self.window.winfo_screenwidth()
-        height = self.window.winfo_screenheight()
-        self.columns = max(3,min(7,width//190))
-        card_height = max(90,min(220,(height-250)//2-65))
-        card_width = max(60,int(card_height*2/3))
-        size = self.columns * 2
-        self.page = min(self.page,max(0,(len(media)-1)//size))
-        for index,m in enumerate(media[self.page*size:(self.page+1)*size]):
-            image = None
-            if m.poster:
-                try:
-                    with Image.open(m.poster) as source:
-                        image = ImageTk.PhotoImage(ImageOps.fit(source.convert("RGB"),(card_width,card_height)))
-                    self.images.append(image)
-                except (OSError,ValueError,Image.DecompressionBombError):
-                    pass
-            label = m.path.stem[:65]
-            kwargs = {"image":image,"compound":"top"} if image else {"height":4,"width":12}
-            self.button(grid,label,lambda item=m:self.play(item),wraplength=card_width+20,**kwargs).grid(row=index//self.columns,column=index%self.columns,padx=5,pady=5,sticky="nsew")
-        for col in range(self.columns):
-            grid.columnconfigure(col,weight=1)
-        footer = tk.Frame(self.window,bg=BG)
-        footer.pack(fill="x",padx=35,pady=10)
-        if self.page:
-            self.button(footer,"‹ Vorherige",lambda:self.change_page(-1)).pack(side="left")
-        if (self.page+1)*size<len(media):
-            self.button(footer,"Nächste ›",lambda:self.change_page(1)).pack(side="right")
-        if self.buttons:
-            self.buttons[0].focus_set()
-
-    def change_page(self, delta):
-        self.page += delta
-        self.render()
+        if self.status:
+            self.text(self.content,self.status,14,True,wraplength=width).pack(anchor="w",pady=8)
+        if media:
+            self.hero(media,width,max(220,min(350,self.window.winfo_screenheight()//3)))
+            if self.category=="Start":
+                for cat in CATEGORIES.values():
+                    self.add_rail(cat,[m for m in media if m.category==cat],width)
+            else:
+                self.add_rail(self.category,media,width)
+        else:
+            self.text(self.content,"Keine lokalen Medien",26).pack(pady=(70,12))
+            self.text(self.content,"USB-Stick anschließen und Mediathek aktualisieren.",16,True).pack()
+            self.button(self.content,"USB aktualisieren",self.refresh,"empty:usb",True).pack(pady=18)
+        self.text(self.content,str(len(media))+" lokale Videos  ·  Keine Serververbindung erforderlich",12,True).pack(anchor="w",pady=20)
+        self.window.update_idletasks()
+        target = next((b for b in self.buttons if b.key==old_focus),None)
+        if target is None:
+            target = next((b for b in self.buttons if b.key=="nav:"+self.category),self.buttons[0])
+        target.focus_set()
+        self.reveal(target)
 
     def play(self, media):
-        if self.process is not None:
+        if self.process is not None or self.scan_task is not None:
             return
         if not media.path.is_file():
             messagebox.showwarning("Velaris", "Datenträger nicht verfügbar. Bitte aktualisieren.")
