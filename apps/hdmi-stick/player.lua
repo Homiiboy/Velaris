@@ -12,7 +12,8 @@ local function safe(value)
 end
 local function clock(seconds)
     local s = math.max(0, math.floor(tonumber(seconds) or 0))
-    return string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor(s/60)%60, s%60)
+    if s>=3600 then return string.format("%d:%02d:%02d",math.floor(s/3600),math.floor(s/60)%60,s%60) end
+    return string.format("%02d:%02d",math.floor(s/60),s%60)
 end
 local function text(a,x,y,size,value,color,alignment,alpha,bold,glow)
     a:new_event()
@@ -85,6 +86,7 @@ local function episode_menu()
 end
 local function open_menu(title,entries)
     if #entries==0 then entries={{label="Keine verfügbaren Spuren",run=function() end}} end
+    entries[#entries+1]={label="Schließen",run=function() end}
     menu={title=title,entries=entries}
     menu_index=1
 end
@@ -180,6 +182,7 @@ local function render()
             end
         end
     end
+    if selected==11 and not upcoming() then choose(8) end
     if upcoming() then
         local remaining=math.ceil(duration-pos)
         local playlist=mp.get_property_native("playlist",{}) or {}
@@ -196,7 +199,8 @@ local function render()
         local first=math.max(1,math.min(menu_index-4,#menu.entries-6))
         for i=first,math.min(first+6,#menu.entries) do
             local label=menu.entries[i].label
-            if #label>62 then label=label:sub(1,59).."..." end
+            -- Let libass wrap long labels rather than cutting UTF-8 bytes.
+            if #label>130 then label=label:gsub("([%w%p ]+)$",function(t) return #t>100 and t:sub(1,97).."..." or t end) end
             if i==menu_index then rect(a,365,218+(i-first)*42,550,40,"454545") end
             text(a,375,223+(i-first)*42,20,label,"FFFFFF")
         end
