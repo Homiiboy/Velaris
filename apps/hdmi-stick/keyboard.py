@@ -40,6 +40,8 @@ def ask(parent,title,prompt,initialvalue=""):
         focus=dialog.focus_get()
         y,x=next(((y,x) for y,row in enumerate(widgets) for x,b in enumerate(row) if b==focus),(0,0))
         yy=max(0,min(len(widgets)-1,y+dy))
+        if dy and y<4 and yy==4: x=x//2
+        elif dy and y==4 and yy<4: x=x*2
         xx=max(0,min(len(widgets[yy])-1,x+dx))
         widgets[yy][xx].focus_set()
         return "break"
