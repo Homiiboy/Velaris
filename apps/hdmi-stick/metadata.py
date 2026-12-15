@@ -27,7 +27,7 @@ def number(value):
     try:
         n = int(value)
         return n if n >= 0 else None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 def string(value):
@@ -49,7 +49,7 @@ def parse(data, suffix):
             return next((obj[k] for k in keys if k in obj and obj[k] is not None),"")
         runtime=get("runtime","Runtime")
         if not runtime and isinstance(get("RunTimeTicks"),(int,float)):
-            runtime=round(get("RunTimeTicks")/600000000)
+            runtime=round(get("RunTimeTicks")/600000000) if abs(get("RunTimeTicks")) < 10**18 else ""
         return Metadata(string(get("title","Name")),string(get("overview","Overview","plot")),
                         string(get("year","ProductionYear")) or string(get("PremiereDate","released"))[:4],names(get("genres","Genres")),
                         string(get("rating","CommunityRating")),string(get("certification","OfficialRating","mpaa")),
@@ -126,7 +126,7 @@ def cached_parse(path, file):
 def read_candidates(paths, boundary):
     for path in paths:
         try:
-            if not path.resolve(strict=True).is_relative_to(boundary):
+            if not path.is_file() or not path.resolve(strict=True).is_relative_to(boundary):
                 continue
             with path.open("rb") as file:
                 meta = cached_parse(path,file)
