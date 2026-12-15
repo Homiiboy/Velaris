@@ -11,7 +11,7 @@ import time
 
 KEYS = {0x00:"ENTER",0x01:"UP",0x02:"DOWN",0x03:"LEFT",0x04:"RIGHT",
         0x09:"HOME",0x0d:"ESC",0x44:"PLAY",0x45:"STOP",0x46:"PAUSE",
-        0x48:"REWIND",0x49:"FORWARD",0x4b:"NEXT",0x4c:"PREVIOUS",
+        0x48:"REWIND",0x49:"FORWARD",0x4b:"NEXT",0x4c:"PREVIOUS",0x6a:"PLAY_PAUSE",
         0x40:"POWER",0x6b:"POWER",0x6c:"STANDBY",0x6d:"WAKE",
         0x60:"PLAY",0x61:"PAUSE",0x64:"STOP"}
 def parse_key(line):
@@ -115,7 +115,7 @@ class Remote:
 
 
 def player_key(path,key):
-    commands = {"PLAY":["set","pause",False],"PAUSE":["set","pause",True],
+    commands = {"PLAY_PAUSE":["cycle","pause"],"PLAY":["set","pause",False],"PAUSE":["set","pause",True],
                 "STOP":["quit-watch-later"],"HOME":["quit-watch-later"],
                 "REWIND":["seek",-10,"relative"],"FORWARD":["seek",10,"relative"],
                 "NEXT":["playlist-next","weak"],"PREVIOUS":["playlist-prev","weak"]}
