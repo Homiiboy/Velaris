@@ -115,6 +115,8 @@ class App:
         self.drives = ()
         self.scan_drives = ()
         self.scan_pending = False
+        self.auto_scan_timer = None
+        self.scan_silent = False
         self.play_drive = None
         self.removed_during_play = False
         self.play_focus = None
@@ -123,6 +125,14 @@ class App:
         self.status = ""
         self.render()
         self.poll_devices()
+        self.auto_scan_timer = self.window.after(60000, self.auto_scan)
+
+    def auto_scan(self):
+        if self.closing:
+            return
+        if self.drives and self.process is None and self.scan_task is None:
+            self.refresh(silent=True)
+        self.auto_scan_timer = self.window.after(60000, self.auto_scan)
 
     def poll_devices(self):
         if self.closing:
@@ -169,15 +179,18 @@ class App:
                 self.render()
         self.window.after(1500, self.poll_devices)
 
-    def refresh(self):
+    def refresh(self, silent=False):
         if self.scan_task is not None or self.process is not None:
             self.scan_pending = True
             return
         self.scan_pending = False
         self.scan_drives = self.drives
-        self.status = "Mediathek wird eingelesen …"
-        self.scan_task = self.pool.submit(scan, [d.path for d in self.scan_drives])
-        self.render()
+        self.scan_silent = silent
+        if not silent:
+            self.status = "Mediathek wird eingelesen …"
+        self.scan_task = self.pool.submit(scan, [d.path for d in self.scan_drives], persistent=True)
+        if not silent:
+            self.render()
         self.window.after(100, self.check_scan)
 
     def check_scan(self):
@@ -186,10 +199,14 @@ class App:
         if not self.scan_task.done():
             self.window.after(100, self.check_scan)
             return
+        old_status = self.status
+        changed = False
         try:
             items, warnings = self.scan_task.result()
             if self.scan_drives == self.drives:
-                self.set_items(items)
+                changed = items != self.items
+                if changed:
+                    self.set_items(items)
             self.status = "; ".join(warnings[:2])
         except Exception as error:
             self.status = str(error)
@@ -197,9 +214,11 @@ class App:
         if self.scan_pending or self.scan_drives != self.drives:
             self.refresh()
             return
-        self.offsets.clear()
-        self.hero_index = 0
-        self.render()
+        if not self.scan_silent:
+            self.offsets.clear()
+            self.hero_index = 0
+        if self.process is None and (changed or not self.scan_silent or self.status != old_status):
+            self.render()
 
     def set_items(self, items):
         self.items = items
@@ -719,7 +738,7 @@ class App:
         self.reveal(target)
 
     def play(self, media):
-        if self.process is not None or self.scan_task is not None:
+        if self.process is not None or (self.scan_task is not None and not self.scan_silent):
             return
         if not media.path.is_file():
             messagebox.showwarning("Velaris", "Datenträger nicht verfügbar. Bitte aktualisieren.")
@@ -766,6 +785,8 @@ class App:
 
     def close(self):
         self.closing = True
+        if self.auto_scan_timer is not None:
+            self.window.after_cancel(self.auto_scan_timer)
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             try:
