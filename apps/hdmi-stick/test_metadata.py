@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from library import scan
-from metadata import parse, Metadata
+from metadata import parse, Metadata, clean_title, matches, title_for
 
 class MetadataTests(unittest.TestCase):
     def test_nfo(self):
@@ -12,6 +12,27 @@ class MetadataTests(unittest.TestCase):
     def test_json(self):
         meta=parse(b'{"Name":"Film","ProductionYear":2020,"Genres":["Drama"],"RunTimeTicks":54000000000}',".json")
         self.assertEqual((meta.title,meta.runtime),("Film","90"))
+
+    def test_title_cleanup(self):
+        self.assertEqual(clean_title("Interstellar.2014.1080p.BluRay"), "Interstellar 2014")
+        self.assertEqual(clean_title("Breaking.Bad"), "Breaking Bad")
+
+    def test_search_and_artwork(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "Movies" / "Film"
+            folder.mkdir(parents=True)
+            video = folder / "Local.Film.1080p.mkv"
+            video.touch()
+            video.with_suffix(".json").write_text('{"Name":"Local Film","Genres":["Drama"],"ProductionYear":2020,"People":[{"Name":"Jane Doe"}]}')
+            poster = folder / (video.stem + "-poster.jpg")
+            poster.touch()
+            items, warnings = scan([root])
+            self.assertFalse(warnings)
+            self.assertEqual(items[0].poster, poster)
+            self.assertEqual(title_for(items[0]), "Local Film")
+            self.assertTrue(matches(items[0], "jane film", "drama", "2020"))
+            self.assertFalse(matches(items[0], year="2021"))
 
     def test_entity_rejected(self):
         self.assertEqual(parse(b'<!DOCTYPE movie [<!ENTITY x "x">]><movie><title>&x;</title></movie>',".nfo"),Metadata())
