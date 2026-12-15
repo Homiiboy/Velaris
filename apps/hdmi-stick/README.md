@@ -81,3 +81,19 @@ Filename fallback titles remove common release tags; explicit metadata titles ar
 The optional cec-client subprocess maps CEC user-control press messages to directional navigation, OK, back/home and playback actions. During playback commands use a private Unix-domain MPV IPC socket; no network listener. The installer attempts to install cec-utils, retaining keyboard input if unavailable. Set VELARIS_CEC=0 to disable the bridge; VELARIS_CEC_ACTIVE=1 opts into an active-source request when the CEC adapter reports readiness. Search and genre/year dialogs use a directional onscreen keyboard; profile editing now uses the directional keyboard and image-based avatar picker. CEC automatically retries adapter discovery/process reconnect with a 2–30 second backoff; VELARIS_CEC_ADAPTER can select an explicit adapter. Power commands support application-level standby and wake, with playback position saved on stop. F10 toggles standby as a keyboard fallback while the application has focus. This does not suspend or power off Linux; full hardware wake requires a powered, supported CEC adapter. TV-specific wake signals and physical interoperability remain unvalidated. Some televisions intercept Home or media keys; libCEC logs and permissions vary by adapter. Run `python3 -m unittest discover -v`, `python3 -m py_compile *.py`, and `bash -n install.sh`; test CEC on actual hardware. Tests have been added but not executed.
 
 Phase 11 implementation is closed for the planned separate test run. Validate reconnect after adapter removal, TV standby/wake, playback resume, all remote keys, search and profile dialogs, and USB keyboard fallback on target hardware. Automated tests are also pending execution.
+
+## Phase 12 — Velaris OS image provisioning
+
+Target: Raspberry Pi 4/5, Raspberry Pi OS Lite ARM64 with the standard two-partition layout. The dedicated-system installer configures an unprivileged kiosk account, X11/Openbox, systemd restart, Plymouth logo and animation, and read-only USB filesystem mounting via udev/systemd. No graphical desktop is installed. CEC active-source requests default to enabled in the kiosk session.
+
+On an ARM64 Linux build host with root, network, loop devices, parted and e2fsprogs, use an official uncompressed Pi OS Lite image as input:
+
+```sh
+sudo bash os/build-image.sh raspberry-pi-os-lite-arm64.img velaris-os.img
+```
+
+The builder copies the input image, expands the root partition by 3 GiB, provisions the copy, and writes a SHA-256 checksum. Use an expendable build host and verify the input image's origin and checksum first. The image must be flashed to a separate SD card; flashing erases that card. Alternatively, provision a dedicated installed Pi OS Lite system using `sudo bash os/install-os.sh --dedicated-system`. Configure a separate administrator account before deploying; the kiosk account has locked password login. Recovery requires that administrator and access to a local console. An empty file named velaris-recovery on the boot partition prevents kiosk startup.
+
+Administrator commands: `sudo velaris-maintenance update DIR VERSION` (trusted local release directory containing application modules, brand.json and avatars), `rollback`, `factory`, `recovery`, and `resume`. This switches application releases, not the Linux base OS, and preserves profiles. No automatic online update, cryptographic release signing, or full OS A/B partition recovery is included.
+
+The scripts and configuration are committed; no image has been built, flashed, or boot-tested in this session. Phase 13 must validate image creation, first boot, console recovery, USB mount/unmount for each filesystem, restart behavior, CEC and update/rollback. The actual boot splash and Pi 4/5 graphics/codec compatibility remain unverified.
