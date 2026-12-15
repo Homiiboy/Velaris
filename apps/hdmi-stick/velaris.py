@@ -4,6 +4,7 @@ import subprocess
 import json
 from pathlib import Path
 from functools import lru_cache
+from collections import OrderedDict
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
@@ -30,16 +31,19 @@ ACCENT = THEME.get("accent", "#7c5cfc")
 MUTED = THEME.get("muted", "#b9b9c3")
 KEYS = dict(zip(CATEGORIES.values(), ("movies","series","anime","animeMovies","cartoons","animation")))
 
-@lru_cache(maxsize=40)
+@lru_cache(maxsize=24)
 def artwork(path, modified, width, height, hero=False):
     with Image.open(path) as source:
         source.thumbnail((max(width * 2, 400), max(height * 2, 400)))
         image = ImageOps.fit(source.convert("RGB"), (width, height))
     if hero:
         # TV-style horizontal and bottom cinematic gradients.
-        mask = Image.new("L", (width, height))
-        left = [int(248 - 238 * (x / max(1, width - 1)) ** .65) for x in range(width)]
-        mask.putdata([255 - (255 - a) * (255 - int(240 * (y / max(1, height - 1)) ** 4)) // 255 for y in range(height) for a in left])
+        from PIL import ImageChops
+        horizontal = Image.new("L", (width, 1))
+        horizontal.putdata([255 - int(248 - 238 * (x / max(1, width - 1)) ** .65) for x in range(width)])
+        vertical = Image.new("L", (1, height))
+        vertical.putdata([255 - int(240 * (y / max(1, height - 1)) ** 4) for y in range(height)])
+        mask = ImageChops.invert(ImageChops.multiply(horizontal.resize((width, height)), vertical.resize((width, height))))
         image = Image.composite(Image.new("RGB", image.size, BG), image, mask)
     return image
 
@@ -79,6 +83,12 @@ class App:
         self.window.bind("<Down>", lambda _: self.move(0,1))
         self.window.bind("<Return>", self.activate)
         self.items = []
+        self.by_path = {}
+        self.by_category = {}
+        self.media_keys = {}
+        self.photo_cache = OrderedDict()
+        self.photo_bytes = 0
+        self.photo_budget = 32 * 1024 * 1024
         self.profiles = Profiles()
         self.profile = None
         self.manage_profiles = False
@@ -134,7 +144,8 @@ class App:
         if current != self.drives:
             previous = self.drives
             self.drives = current
-            self.items = [m for m in self.items if owner(m.path, previous) in current]
+            self.set_items([m for m in self.items if owner(m.path, previous) in current])
+            self.clear_artwork()
             self.scan_pending = True
             if self.process is not None:
                 if self.play_drive is not None and self.play_drive not in current:
@@ -164,10 +175,9 @@ class App:
             return
         self.scan_pending = False
         self.scan_drives = self.drives
-        artwork.cache_clear()
         self.status = "Mediathek wird eingelesen …"
-        self.render()
         self.scan_task = self.pool.submit(scan, [d.path for d in self.scan_drives])
+        self.render()
         self.window.after(100, self.check_scan)
 
     def check_scan(self):
@@ -179,7 +189,7 @@ class App:
         try:
             items, warnings = self.scan_task.result()
             if self.scan_drives == self.drives:
-                self.items = items
+                self.set_items(items)
             self.status = "; ".join(warnings[:2])
         except Exception as error:
             self.status = str(error)
@@ -190,6 +200,19 @@ class App:
         self.offsets.clear()
         self.hero_index = 0
         self.render()
+
+    def set_items(self, items):
+        self.items = items
+        self.by_path = {m.path: m for m in items}
+        self.by_category = {}
+        for item in items:
+            self.by_category.setdefault(item.category, []).append(item)
+        self.media_keys.clear()
+
+    def clear_artwork(self):
+        artwork.cache_clear()
+        self.photo_cache.clear()
+        self.photo_bytes = 0
 
     def home(self):
         if self.profile is None:
@@ -284,7 +307,24 @@ class App:
                         fg=MUTED if muted else THEME.get("text","#ffffff"),bg=BG,**kwargs)
 
     def photo(self,path,w,h,hero=False):
-        image = ImageTk.PhotoImage(picture(path,w,h,hero))
+        try:
+            stat = path.stat() if path else None
+            stamp = (stat.st_mtime_ns, stat.st_size) if stat else None
+        except OSError:
+            path, stamp = None, None
+        key = (path, stamp, w, h, hero)
+        if key in self.photo_cache:
+            image, cost = self.photo_cache.pop(key)
+            self.photo_cache[key] = (image, cost)
+        else:
+            image = ImageTk.PhotoImage(picture(path,w,h,hero))
+            cost = w * h * 4
+            if cost <= self.photo_budget:
+                while self.photo_cache and self.photo_bytes + cost > self.photo_budget:
+                    _, (_, old_cost) = self.photo_cache.popitem(last=False)
+                    self.photo_bytes -= old_cost
+                self.photo_cache[key] = (image, cost)
+                self.photo_bytes += cost
         self.images.append(image)
         return image
 
@@ -434,7 +474,10 @@ class App:
         self.text(self.content,"Lokale Metadaten · Offline",12,True).pack(anchor="w",pady=15)
 
     def key_for(self, item, group=False):
-        return media_key(item.show if group and item.show else item.path,owner(item.path,self.drives))
+        path = item.show if group and item.show else item.path
+        if path not in self.media_keys:
+            self.media_keys[path] = media_key(path,owner(item.path,self.drives))
+        return self.media_keys[path]
 
     def state(self, item):
         return self.profiles.data[self.profile]["history"].get(self.key_for(item),{})
@@ -640,14 +683,14 @@ class App:
         self.content.bind("<Configure>",lambda _:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(handle,width=e.width))
         self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-1 if e.delta>0 else 1,"units"))
-        media = [m for m in self.items if self.category=="Start" or m.category==self.category]
+        media = self.items if self.category == "Start" else self.by_category.get(self.category, [])
         if self.category=="Meine Liste":
             media=[m for m in self.items if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]]
         if self.category=="Verlauf":
             media=sorted([m for m in self.items if self.state(m)],key=lambda m:self.state(m).get("updated",0),reverse=True)
         if self.status:
             self.text(self.content,self.status,14,True,wraplength=width).pack(anchor="w",pady=8)
-        selected = next((m for m in self.items if m.path==self.detail),None)
+        selected = self.by_path.get(self.detail)
         if self.detail is not None and selected is None:
             self.detail = None
         if selected is not None:
@@ -660,7 +703,7 @@ class App:
                 self.add_rail("Weiterschauen",resume,width)
                 self.add_rail("Meine Liste",[m for m in media if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]],width)
                 for cat in CATEGORIES.values():
-                    self.add_rail(cat,[m for m in media if m.category==cat],width)
+                    self.add_rail(cat,self.grouped(self.by_category.get(cat, [])),width)
             else:
                 self.add_rail(self.category,media,width)
         else:
@@ -733,6 +776,7 @@ class App:
         self.collect_journal()
         self.device_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.clear_artwork()
         self.window.destroy()
 
 if __name__ == "__main__":
