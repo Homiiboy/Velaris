@@ -9,6 +9,7 @@ from tkinter import messagebox
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
 from library import scan, CATEGORIES
+from devices import snapshot, owner
 
 def load_brand():
     here = Path(__file__).resolve().parent
@@ -86,18 +87,64 @@ class App:
         self.process = None
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.scan_task = None
+        self.device_pool = ThreadPoolExecutor(max_workers=1)
+        self.device_task = None
+        self.drives = ()
+        self.scan_drives = ()
+        self.scan_pending = False
+        self.play_drive = None
+        self.removed_during_play = False
         self.play_focus = None
         self.closing = False
         self.window.protocol("WM_DELETE_WINDOW", self.close)
-        self.refresh()
+        self.status = ""
+        self.render()
+        self.poll_devices()
+
+    def poll_devices(self):
+        if self.closing:
+            return
+        self.device_task = self.device_pool.submit(snapshot)
+        self.window.after(100, self.check_devices)
+
+    def check_devices(self):
+        if self.closing:
+            return
+        if not self.device_task.done():
+            self.window.after(100, self.check_devices)
+            return
+        try:
+            current = self.device_task.result()
+        except Exception:
+            self.window.after(1500, self.poll_devices)
+            return
+        if current != self.drives:
+            self.drives = current
+            self.scan_pending = True
+            if self.process is not None:
+                if self.play_drive is not None and self.play_drive not in current:
+                    self.removed_during_play = True
+                    if self.process.poll() is None:
+                        self.process.terminate()
+                        process = self.process
+                        def force_stop():
+                            if process.poll() is None:
+                                process.kill()
+                        self.window.after(2000, force_stop)
+            elif self.scan_task is None:
+                self.refresh()
+        self.window.after(1500, self.poll_devices)
 
     def refresh(self):
         if self.scan_task is not None or self.process is not None:
+            self.scan_pending = True
             return
+        self.scan_pending = False
+        self.scan_drives = self.drives
         artwork.cache_clear()
         self.status = "Mediathek wird eingelesen …"
         self.render()
-        self.scan_task = self.pool.submit(scan)
+        self.scan_task = self.pool.submit(scan, [d.path for d in self.scan_drives])
         self.window.after(100, self.check_scan)
 
     def check_scan(self):
@@ -107,11 +154,16 @@ class App:
             self.window.after(100, self.check_scan)
             return
         try:
-            self.items, warnings = self.scan_task.result()
+            items, warnings = self.scan_task.result()
+            if self.scan_drives == self.drives:
+                self.items = items
             self.status = "; ".join(warnings[:2])
         except Exception as error:
             self.status = str(error)
         self.scan_task = None
+        if self.scan_pending or self.scan_drives != self.drives:
+            self.refresh()
+            return
         self.offsets.clear()
         self.hero_index = 0
         self.render()
@@ -272,7 +324,7 @@ class App:
         header = tk.Frame(self.window,bg=BG)
         header.pack(fill="x",padx=32,pady=(12,4))
         tk.Label(header,text="VELARIS",font=("Sans",25,"bold"),fg=self.accent(),bg=BG).pack(side="left")
-        self.text(header,"HDMI  ·  OFFLINE",11,True).pack(side="left",padx=12)
+        self.text(header,f"HDMI  ·  OFFLINE  ·  {len(self.drives)} USB",11,True).pack(side="left",padx=12)
         self.button(header,"↻  USB",self.refresh,"usb").pack(side="right")
         nav = tk.Frame(self.window,bg=BG)
         nav.pack(fill="x",padx=32,pady=(0,8))
@@ -297,7 +349,7 @@ class App:
                 self.add_rail(self.category,media,width)
         else:
             self.text(self.content,"Keine lokalen Medien",26).pack(pady=(70,12))
-            self.text(self.content,"USB-Stick anschließen und Mediathek aktualisieren.",16,True).pack()
+            self.text(self.content,"USB-Stick anschließen. Die Mediathek wird automatisch aktualisiert.",16,True).pack()
             self.button(self.content,"USB aktualisieren",self.refresh,"empty:usb",True).pack(pady=18)
         self.text(self.content,str(len(media))+" lokale Videos  ·  Keine Serververbindung erforderlich",12,True).pack(anchor="w",pady=20)
         self.window.update_idletasks()
@@ -314,6 +366,8 @@ class App:
             messagebox.showwarning("Velaris", "Datenträger nicht verfügbar. Bitte aktualisieren.")
             return
         self.play_focus = self.window.focus_get()
+        self.play_drive = owner(media.path, self.drives)
+        self.removed_during_play = False
         try:
             self.process = subprocess.Popen(["mpv","--fullscreen","--no-terminal","--no-config","--save-position-on-quit","--resume-playback=yes","--hwdec=auto-safe","--",str(media.path)])
         except OSError as error:
@@ -333,8 +387,14 @@ class App:
             self.window.attributes("-fullscreen",True)
             if self.play_focus is not None and self.play_focus.winfo_exists():
                 self.play_focus.focus_set()
-            if status != 0:
+            self.play_drive = None
+            if self.removed_during_play:
+                self.removed_during_play = False
+                messagebox.showwarning("Velaris", "USB-Datenträger wurde entfernt.")
+            elif status != 0:
                 messagebox.showerror("Velaris", "Wiedergabe fehlgeschlagen. Prüfe Datei, Codec und USB-Verbindung.")
+            if self.scan_pending:
+                self.refresh()
 
     def close(self):
         self.closing = True
@@ -345,6 +405,7 @@ class App:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        self.device_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.window.destroy()
 
