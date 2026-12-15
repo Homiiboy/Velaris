@@ -3,7 +3,7 @@ import getpass
 import os
 from pathlib import Path
 from dataclasses import dataclass
-from metadata import Metadata, media_metadata, read_candidates
+from metadata import Metadata, media_metadata, read_candidates, cached_metadata
 
 CATEGORIES = {"Movies":"Filme","Series":"Serien","Anime":"Anime","Anime Movies":"Anime Filme","Cartoons":"Cartoons","Animation":"Animation"}
 EXTENSIONS = {".mp4",".mkv",".webm",".mov",".avi",".m4v",".ts",".mpeg",".mpg"}
@@ -38,7 +38,13 @@ def contained(path, root):
     except (OSError, RuntimeError):
         return False
 
-def scan(drives=None):
+def scan(drives=None, *, persistent=False, cache_path=None):
+    if persistent:
+        with cached_metadata(cache_path):
+            return _scan(drives)
+    return _scan(drives)
+
+def _scan(drives=None):
     result = {}
     warnings = []
     for drive in roots() if drives is None else drives:
