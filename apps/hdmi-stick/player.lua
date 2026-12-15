@@ -4,6 +4,8 @@ local utils = require "mp.utils"
 local overlay = mp.create_osd_overlay("ass-events")
 local visible, selected, menu, menu_index = true, 8, nil, 1
 local timer
+local focus_changed=0
+local previous_selected=8
 local actions = {}
 local function safe(value)
     return tostring(value or ""):gsub("\\", "/"):gsub("{", "("):gsub("}", ")"):gsub("[\r\n]", " ")
@@ -12,10 +14,37 @@ local function clock(seconds)
     local s = math.max(0, math.floor(tonumber(seconds) or 0))
     return string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor(s/60)%60, s%60)
 end
-local function text(a,x,y,size,value,color,alignment)
+local function text(a,x,y,size,value,color,alignment,alpha,bold,glow)
     a:new_event()
-    a:append(string.format("{\\an%d\\pos(%.0f,%.0f)\\fs%d\\bord1.5\\shad1\\1c&H%s&}",alignment or 7,x,y,size,color or "FFFFFF"))
+    a:append(string.format("{\\an%d\\pos(%.0f,%.0f)\\fnRoboto\\fs%.2f\\b%d\\bord0\\shad0\\blur%.1f\\1c&H%s&\\1a&H%s&}",alignment or 7,x,y,size,bold and 1 or 0,0,color or "FFFFFF",alpha or "00"))
+    if glow then
+        a:append("{\\bord1.5\\3c&H000000&\\3a&H55&\\blur1.2}")
+    end
     a:append(safe(value))
+end
+local function shape(a,x,y,scale,path,alpha)
+    a:new_event()
+    a:append(string.format("{\\an7\\pos(%.2f,%.2f)\\fscx%.2f\\fscy%.2f\\bord0\\shad0\\1c&HFFFFFF&\\1a&H%s&\\p1}",x-12*scale,y-12*scale,scale*100,scale*100,alpha))
+    a:append(path)
+    a:append("{\\p0}")
+end
+-- Material/Media3-style 24-unit silhouettes, not font-dependent playback glyphs.
+local icons={
+    previous="m 6 6 l 8 6 8 18 6 18 m 9 12 l 19 5 19 19",
+    next="m 16 6 l 18 6 18 18 16 18 m 5 5 l 15 12 5 19",
+    play="m 8 5 l 19 12 8 19",
+    pause="m 6 5 l 10 5 10 19 6 19 m 14 5 l 18 5 18 19 14 19",
+    rewind="m 12 3 l 12 1 6 6 12 11 12 7 b 17 7 20 10 20 15 b 20 19 17 22 12 22 b 7 22 4 19 4 15 l 2 15 b 2 21 6 24 12 24 b 19 24 22 20 22 15 b 22 8 18 3 12 3",
+    forward="m 12 3 l 12 1 18 6 12 11 12 7 b 7 7 4 10 4 15 b 4 19 7 22 12 22 b 17 22 20 19 20 15 l 22 15 b 22 21 18 24 12 24 b 5 24 2 20 2 15 b 2 8 6 3 12 3",
+}
+local function focus_scale(i)
+    local elapsed=math.min(1,math.max(0,(mp.get_time()-focus_changed)/0.13))
+    if i==selected then return 1+0.10*elapsed end
+    if i==previous_selected then return 1.10-0.10*elapsed end
+    return 1
+end
+local function choose(i)
+    if i~=selected then previous_selected=selected; selected=i; focus_changed=mp.get_time() end
 end
 local function rect(a,x,y,w,h,color,alpha)
     a:new_event()
@@ -94,23 +123,28 @@ local function quality_menu()
     })
 end
 actions={
-    {label="↶ 10s",x=560,y=102,run=function() seek(-10) end},
-    {label="10s ↷",x=650,y=102,run=function() seek(10) end},
-    {label="Audio / Untertitel",x=794,y=102,run=combined_tracks},
-    {label="Episoden",x=960,y=102,run=function() open_menu("Episoden auswählen",episode_menu()) end},
-    {label="⚙ Qualität",x=1115,y=102,run=quality_menu},
+    {label="↶ 10s",x=740,y=102,run=function() seek(-10) end},
+    {label="10s ↷",x=815,y=102,run=function() seek(10) end},
+    {label="Audio / Untertitel",x=932,y=102,run=combined_tracks},
+    {label="Episoden",x=1060,y=102,run=function() open_menu("Episoden auswählen",episode_menu()) end},
+    {label="⚙ Qualität",x=1180,y=102,run=quality_menu},
     {label="|‹",x=490,y=596,run=function() mp.commandv("playlist-prev","weak") end},
     {label="↶ 10",x=565,y=596,run=function() seek(-10) end},
     {label=function() return mp.get_property_bool("pause",false) and "▶" or "Ⅱ" end,x=640,y=596,run=function() mp.commandv("cycle","pause") end},
     {label="10 ↷",x=715,y=596,run=function() seek(10) end},
     {label="›|",x=790,y=596,run=next_episode},
-    {label="▶  Nächste Folge",x=1080,y=487,run=next_episode},
+    {label="▶  Nächste Folge",x=1028,y=493,run=next_episode},
 }
 local function upcoming()
     local remaining=mp.get_property_number("duration",0)-mp.get_property_number("time-pos",0)
     return remaining>0 and remaining<=90 and mp.get_property_number("playlist-pos",0)+1<mp.get_property_number("playlist-count",1)
 end
 local function available(i)
+    local index=mp.get_property_number("playlist-pos",0)
+    local count=mp.get_property_number("playlist-count",1)
+    if i==4 then return count>1 end
+    if i==6 then return index>0 end
+    if i==10 then return index+1<count end
     return i~=11 or upcoming()
 end
 local function render()
@@ -118,30 +152,43 @@ local function render()
     local w,h=1280,720
     local duration=mp.get_property_number("duration",0)
     local pos=mp.get_property_number("time-pos",0)
-    -- Persistent subtle TV watermark, even while the controller is hidden.
-    text(a,28,18,20,"VELARIS","AAAAAA")
+    -- TV APK reference: white, 53% watermark; 85% resting/40% disabled
+    -- controls, 100% focused; 1.10 scale over 130 ms; no individual fill.
+    text(a,28,18,15,"VELARIS","FFFFFF",7,"77",true)
     if visible then
         for i=0,15 do rect(a,0,h-180+i*12,w,12,"000000",string.format("%02X",math.max(15,220-i*13))) end
-        rect(a,48,650,1184,4,"777777","20")
+        rect(a,48,650,1184,4,"FFFFFF","99")
         if duration>0 then
             local progress=1184*math.min(1,math.max(0,pos/duration))
             rect(a,48,650,progress,4,"FFFFFF")
-            rect(a,44+progress,646,8,12,"FFFFFF")
+            local x=48+progress
+            shape(a,x,652,0.65,"m 12 4 b 16.4 4 20 7.6 20 12 b 20 16.4 16.4 20 12 20 b 7.6 20 4 16.4 4 12 b 4 7.6 7.6 4 12 4","00")
         end
-        text(a,48,676,23,mp.get_property("filename/no-ext",""),"FFFFFF")
-        text(a,1232,676,20,clock(pos).." / "..clock(duration),"FFFFFF",9)
+        text(a,48,662,19,mp.get_property("filename/no-ext",""),"FFFFFF",7,"00",true,true)
+        text(a,1232,662,16,duration>0 and clock(pos).." / "..clock(duration) or clock(pos),"FFFFFF",9,"00",true,true)
         for i,action in ipairs(actions) do
             if i~=11 then
-                local label=type(action.label)=="function" and action.label() or action.label
-                text(a,action.x,action.y,i==selected and (i<=5 and 23 or 39) or (i<=5 and 21 or 35),
-                    label,i==selected and "FFFFFF" or "D9D9D9",5)
+                local scale=focus_scale(i)
+                local alpha=not available(i) and "99" or (i==selected and "00" or "26")
+                if i<=5 then
+                    text(a,action.x,action.y,14*scale,action.label,"FFFFFF",5,alpha,true,true)
+                else
+                    local icon=i==6 and "previous" or i==7 and "rewind" or i==8 and (mp.get_property_bool("pause",false) and "play" or "pause") or i==9 and "forward" or "next"
+                    shape(a,action.x,action.y,1.5*scale,icons[icon],alpha)
+                    if i==7 or i==9 then text(a,action.x,action.y+3,10*scale,"10","FFFFFF",5,alpha,true) end
+                end
             end
         end
     end
     if upcoming() then
         local remaining=math.ceil(duration-pos)
-        text(a,1080,487,selected==11 and 27 or 24,"▶  Nächste Folge","FFFFFF",5)
-        text(a,1080,518,17,"Jetzt weiterschauen · "..remaining.."s","FFFFFF",5)
+        local playlist=mp.get_property_native("playlist",{}) or {}
+        local item=playlist[mp.get_property_number("playlist-pos",0)+2]
+        local _,filename=utils.split_path(item and item.filename or "")
+        local label=(filename or ""):gsub("%.[^%.]+$","")
+        if label=="" then label="Jetzt weiterschauen" end
+        text(a,1028,482,17*focus_scale(11),"▶  Nächste Folge","FFFFFF",5,selected==11 and "00" or "26",false,true)
+        text(a,1028,505,17*focus_scale(11),label.." · "..remaining.."s","FFFFFF",5,selected==11 and "00" or "26",false,true)
     end
     if menu then
         rect(a,345,145,590,430,"202027","00")
@@ -169,7 +216,13 @@ local function move(delta)
     if menu then menu_index=math.max(1,math.min(#menu.entries,menu_index+delta))
     else
         local lo,hi=selected<=5 and 1 or 6,selected<=5 and 5 or 10
-        if selected==11 then selected=10 else selected=lo+(selected-lo+delta)%(hi-lo+1) end
+        if selected==11 then choose(10) else
+            local next=selected
+            for _=lo,hi do
+                next=lo+(next-lo+delta)%(hi-lo+1)
+                if available(next) then choose(next); break end
+            end
+        end
     end
     wake()
 end
@@ -192,9 +245,9 @@ local function vertical(delta)
     elseif not visible then wake()
     else
         if delta<0 then
-            if selected==11 then selected=5 elseif selected>5 then selected=math.min(5,selected-5) end
+            if selected==11 then choose(5) elseif selected>5 then choose(3) end
         else
-            if selected<=5 then selected=selected+5 elseif upcoming() then selected=11 end
+            if selected<=5 then choose(8) elseif upcoming() then choose(11) end
         end
         wake()
     end
@@ -211,8 +264,11 @@ mp.add_forced_key_binding("MBTN_LEFT","velaris-click",function()
     local x,y=mp.get_mouse_pos()
     local width,height=mp.get_osd_size()
     if width<=0 or height<=0 then return end
-    if not visible then wake(); return end
     x=x*1280/width; y=y*720/height
+    if not visible then
+        if upcoming() and x>=818 and x<=1238 and y>=445 and y<=535 then choose(11); next_episode() end
+        wake(); return
+    end
     if menu and x>=345 and x<=935 and y>=218 and y<512 then
         local first=math.max(1,math.min(menu_index-4,#menu.entries-6))
         local index=first+math.floor((y-218)/42)
@@ -223,15 +279,18 @@ mp.add_forced_key_binding("MBTN_LEFT","velaris-click",function()
         local best, distance=nil, math.huge
         for i,action in ipairs(actions) do
             local dx,dy=math.abs(x-action.x),math.abs(y-action.y)
-            if available(i) and dx<(i<=5 and 75 or 40) and dy<32 and dx+dy<distance then
+            if available(i) and dx<(i==11 and 210 or i<=5 and 55 or 40) and dy<32 and dx+dy<distance then
                 best,distance=i,dx+dy
             end
         end
-        if best then selected=best; activate(); return end
+        if best then choose(best); activate(); return end
     end
     wake()
 end)
 mp.observe_property("pause","bool",function() wake() end)
-mp.register_event("file-loaded",function() menu=nil; selected=8; wake() end)
+mp.register_event("file-loaded",function() menu=nil; choose(8); wake() end)
+mp.add_periodic_timer(0.033,function()
+    if visible and mp.get_time()-focus_changed<0.17 then render() end
+end)
 mp.add_periodic_timer(0.5,function() render() end)
 wake()
