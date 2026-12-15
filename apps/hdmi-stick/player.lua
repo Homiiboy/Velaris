@@ -298,3 +298,33 @@ mp.add_periodic_timer(0.033,function()
 end)
 mp.add_periodic_timer(0.5,function() render() end)
 wake()
+
+-- Session-only journal, consumed by the parent app. Never write onto USB.
+local history_options={history=""}
+require("mp.options").read_options(history_options,"velaris")
+local last_sample=nil
+local function sample()
+    local path=mp.get_property("path")
+    local position=mp.get_property_number("time-pos")
+    local duration=mp.get_property_number("duration")
+    if path and position and duration and duration>0 then
+        last_sample={path=path,position=position,duration=duration}
+    end
+end
+local function journal(completed)
+    if history_options.history=="" or not last_sample then return end
+    local entry=last_sample
+    if completed then entry.seen=true; entry.position=entry.duration end
+    local file=io.open(history_options.history,"a")
+    if file then
+        file:write(utils.format_json(entry),"\n")
+        file:close()
+    end
+end
+mp.register_event("file-loaded",function() last_sample=nil; sample() end)
+mp.add_periodic_timer(2,function() sample(); journal(false) end)
+mp.register_event("end-file",function(event)
+    journal(event.reason=="eof")
+    last_sample=nil
+end)
+mp.register_event("shutdown",function() journal(false) end)
