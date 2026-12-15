@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 from functools import lru_cache
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
 from library import scan, CATEGORIES
 from devices import snapshot, owner
 from player import command, episode_queue, natural_key
+from profiles import Profiles, AVATARS, media_key
 
 def load_brand():
     here = Path(__file__).resolve().parent
@@ -77,6 +78,11 @@ class App:
         self.window.bind("<Down>", lambda _: self.move(0,1))
         self.window.bind("<Return>", self.activate)
         self.items = []
+        self.profiles = Profiles()
+        self.profile = None
+        self.manage_profiles = False
+        self.journal = None
+        self.session_keys = {}
         self.category = "Start"
         self.detail = None
         self.detail_origin = None
@@ -183,6 +189,10 @@ class App:
         self.render()
 
     def home(self):
+        if self.profile is None:
+            self.manage_profiles = False
+            self.render()
+            return
         if self.detail is not None:
             self.close_detail()
         else:
@@ -326,7 +336,11 @@ class App:
         row.pack(fill="x",pady=(0,8))
         for index,m in enumerate(media[offset:offset+limit]):
             image = self.photo(m.show_poster or m.poster,card_width,card_height)
-            card = self.button(row,self.display_title(m)[:75],lambda item=m:self.open_detail(item),
+            label=self.display_title(m)[:75]
+            if name in ("Weiterschauen","Verlauf"):
+                state=self.state(m)
+                label=(m.metadata.title or m.path.stem)[:65]+("  ✓" if state.get("seen") else "  "+str(int(100*state.get("position",0)/max(1,state.get("duration",0))))+" %")
+            card = self.button(row,label,lambda item=m:self.play(item) if name=="Weiterschauen" else self.open_detail(item),
                                "rail:"+name+":"+str(offset+index),True,
                                image=image,compound="top",wraplength=card_width,justify="left")
             card.rail,card.rail_index = name,index
@@ -377,8 +391,12 @@ class App:
             self.text(info,"  ·  ".join(meta.genres),14,True,wraplength=width,justify="left").pack(anchor="w",pady=6)
         self.text(info,meta.overview or "Keine lokale Beschreibung vorhanden.",16,wraplength=width-24,justify="left").pack(anchor="w",pady=10)
         queue = episode_queue(media,self.items,owner(media.path,self.drives))
-        first = queue[0]
-        self.button(info,"▶  Abspielen",lambda:self.play(first),"detail:play",True,True).pack(anchor="w",pady=8)
+        first = next((m for m in queue if self.state(m).get("position",0)>0 and not self.state(m).get("seen")),next((m for m in queue if not self.state(m).get("seen")),queue[0]))
+        self.button(info,"▶  Weiterschauen" if self.state(first).get("position",0)>0 and not self.state(first).get("seen") else "▶  Abspielen",lambda:self.play(first),"detail:play",True,True).pack(anchor="w",pady=8)
+        favorite=self.key_for(media,True) in self.profiles.data[self.profile]["favorites"]
+        self.button(info,"✓ Meine Liste" if favorite else "+ Meine Liste",lambda:self.toggle_favorite(media),"detail:favorite",True).pack(anchor="w")
+        if not media.show:
+            self.button(info,"Als ungesehen markieren" if self.state(media).get("seen") else "Als gesehen markieren",lambda:self.mark_seen(media),"detail:seen",True).pack(anchor="w")
         if meta.cast:
             self.text(info,"Besetzung: "+", ".join(meta.cast[:15]),14,True,wraplength=width-24,justify="left").pack(anchor="w",pady=8)
         if media.show:
@@ -403,9 +421,106 @@ class App:
                 row.pack(fill="x",pady=5)
                 self.button(row,"▶  "+title,lambda m=item:self.play(m),"episode:"+str(item.path),True,
                             image=self.photo(item.poster or item.backdrop,144,81),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
+                self.button(row,"✓ Gesehen" if self.state(item).get("seen") else "Gesehen markieren",lambda m=item:self.mark_seen(m),"seen:"+str(item.path),True).pack(side="right")
                 self.text(row,ep.overview[:350] or (ep.runtime+" Min." if ep.runtime else ""),12,True,
                           wraplength=int(width*.32),justify="left").pack(side="left",padx=15)
         self.text(self.content,"Lokale Metadaten · Offline",12,True).pack(anchor="w",pady=15)
+
+    def key_for(self, item, group=False):
+        return media_key(item.show if group and item.show else item.path,owner(item.path,self.drives))
+
+    def state(self, item):
+        return self.profiles.data[self.profile]["history"].get(self.key_for(item),{})
+
+    def toggle_favorite(self, item):
+        self.profiles.toggle(self.profile,self.key_for(item,True))
+        self.render()
+
+    def mark_seen(self, item):
+        current=self.state(item)
+        self.profiles.record(self.profile,self.key_for(item),current.get("position",0),current.get("duration",0),not current.get("seen",False))
+        self.render()
+
+    def choose_profile(self,key):
+        self.profile=key
+        self.manage_profiles=False
+        self.select("Start")
+
+    def picker(self):
+        self.profile=None
+        self.detail=None
+        self.focus_id=None
+        self.manage_profiles=False
+        self.render()
+
+    def edit_profile(self,key=None):
+        data=self.profiles.data.get(key,{})
+        name=simpledialog.askstring("Profil","Profilname:",initialvalue=data.get("name",""),parent=self.window)
+        if name is None: return
+        avatar=simpledialog.askstring("Avatar","Rot: red | Blau: blue | Weiße Robbe: sealWhite | Graue Robbe: sealGray",
+                                      initialvalue=data.get("avatar","red"),parent=self.window)
+        if avatar is None: return
+        try:
+            if key: self.profiles.edit(key,name,avatar)
+            else: self.profiles.create(name,avatar)
+        except ValueError as error:
+            messagebox.showwarning("Profil",str(error))
+        self.render()
+
+    def delete_profile(self,key):
+        if not messagebox.askyesno("Profil löschen","Profil samt Merkliste und Verlauf löschen?"): return
+        try: self.profiles.delete(key)
+        except ValueError as error: messagebox.showwarning("Profil",str(error))
+        self.render()
+
+    def profile_view(self):
+        self.text(self.window,"VELARIS",28).pack(pady=(35,0))
+        self.text(self.window,"Profile verwalten" if self.manage_profiles else "Wer schaut gerade?",32).pack(pady=60)
+        row=tk.Frame(self.window,bg=BG)
+        row.pack()
+        colors={"red":"#D84A51","blue":"#4279D8","sealWhite":"#DDDDDD","sealGray":"#777783"}
+        for key,data in self.profiles.data.items():
+            col=tk.Frame(row,bg=BG)
+            col.pack(side="left",padx=12)
+            avatar=Image.new("RGB",(110,110),colors[data["avatar"]])
+            from PIL import ImageDraw
+            draw=ImageDraw.Draw(avatar)
+            draw.ellipse((35,25,75,65),fill="#25252F")
+            draw.ellipse((20,65,90,120),fill="#25252F")
+            photo=ImageTk.PhotoImage(avatar)
+            self.images.append(photo)
+            self.button(col,data["name"],lambda k=key:self.edit_profile(k) if self.manage_profiles else self.choose_profile(k),
+                        "profile:"+key,image=photo,compound="top",wraplength=120).pack()
+            if self.manage_profiles:
+                self.button(col,"Löschen",lambda k=key:self.delete_profile(k),"delete:"+key).pack(pady=8)
+        if len(self.profiles.data)<5:
+            self.button(row,"＋ Profil",self.edit_profile,"profile:add").pack(side="left",padx=12)
+        self.button(self.window,"Fertig" if self.manage_profiles else "Profile verwalten",self.toggle_manage,"profile:manage").pack(pady=30)
+        self.window.update_idletasks()
+        self.buttons[0].focus_set()
+
+    def toggle_manage(self):
+        self.manage_profiles=not self.manage_profiles
+        self.render()
+
+    def collect_journal(self):
+        if self.journal is None: return
+        try:
+            latest={}
+            for line in self.journal.read_text(encoding="utf-8").splitlines():
+                try:
+                    entry=json.loads(line)
+                    key=self.session_keys.get(entry["path"])
+                    if key: latest[key]=entry
+                except (ValueError,KeyError,TypeError): continue
+            for key,entry in latest.items():
+                self.profiles.record(self.profile,key,entry["position"],entry["duration"],entry.get("seen"))
+        except OSError:
+            pass
+        finally:
+            self.journal.unlink(missing_ok=True)
+            self.journal=None
+            self.session_keys={}
 
     def render(self):
         old_focus = self.focus_id
@@ -414,15 +529,19 @@ class App:
         self.buttons.clear()
         self.images.clear()
         self.rails.clear()
+        if self.profile is None:
+            self.profile_view()
+            return
         width = max(640,self.window.winfo_screenwidth()-64)
         header = tk.Frame(self.window,bg=BG)
         header.pack(fill="x",padx=32,pady=(12,4))
         tk.Label(header,text="VELARIS",font=("Sans",25,"bold"),fg=self.accent(),bg=BG).pack(side="left")
         self.text(header,f"HDMI  ·  OFFLINE  ·  {len(self.drives)} USB",11,True).pack(side="left",padx=12)
         self.button(header,"↻  USB",self.refresh,"usb").pack(side="right")
+        self.button(header,self.profiles.data[self.profile]["name"],self.picker,"profiles").pack(side="right",padx=8)
         nav = tk.Frame(self.window,bg=BG)
         nav.pack(fill="x",padx=32,pady=(0,8))
-        for cat in ["Start", *CATEGORIES.values()]:
+        for cat in ["Start", *CATEGORIES.values(),"Meine Liste","Verlauf"]:
             self.button(nav,cat,lambda c=cat:self.select(c),"nav:"+cat,selected=cat==self.category).pack(side="left",padx=(0,3))
         self.canvas = tk.Canvas(self.window,bg=BG,highlightthickness=0)
         self.canvas.pack(fill="both",expand=True,padx=32)
@@ -432,6 +551,10 @@ class App:
         self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(handle,width=e.width))
         self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-1 if e.delta>0 else 1,"units"))
         media = [m for m in self.items if self.category=="Start" or m.category==self.category]
+        if self.category=="Meine Liste":
+            media=[m for m in self.items if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]]
+        if self.category=="Verlauf":
+            media=sorted([m for m in self.items if self.state(m)],key=lambda m:self.state(m).get("updated",0),reverse=True)
         if self.status:
             self.text(self.content,self.status,14,True,wraplength=width).pack(anchor="w",pady=8)
         selected = next((m for m in self.items if m.path==self.detail),None)
@@ -440,9 +563,12 @@ class App:
         if selected is not None:
             self.detail_view(selected,width)
         elif media:
-            media = self.grouped(media)
+            if self.category!="Verlauf": media = self.grouped(media)
             self.hero(media,width,max(220,min(350,self.window.winfo_screenheight()//3)))
             if self.category=="Start":
+                resume=sorted([m for m in self.items if self.state(m).get("position",0)>0 and not self.state(m).get("seen")],key=lambda m:self.state(m).get("updated",0),reverse=True)
+                self.add_rail("Weiterschauen",resume,width)
+                self.add_rail("Meine Liste",[m for m in media if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]],width)
                 for cat in CATEGORIES.values():
                     self.add_rail(cat,[m for m in media if m.category==cat],width)
             else:
@@ -469,7 +595,13 @@ class App:
         self.play_drive = owner(media.path, self.drives)
         self.removed_during_play = False
         try:
-            self.process = subprocess.Popen(command(media, self.items, self.play_drive))
+            folder=self.profiles.root/self.profile
+            resume=folder/"resume"
+            resume.mkdir(parents=True,exist_ok=True)
+            self.journal=folder/"session.jsonl"
+            self.journal.unlink(missing_ok=True)
+            self.session_keys={str(m.path):self.key_for(m) for m in episode_queue(media,self.items,self.play_drive)}
+            self.process = subprocess.Popen(command(media, self.items, self.play_drive,resume_dir=resume,journal=self.journal))
         except OSError as error:
             self.status = str(error)
             messagebox.showerror("Velaris",self.status)
@@ -483,6 +615,7 @@ class App:
         else:
             status = self.process.returncode
             self.process = None
+            self.collect_journal()
             self.window.deiconify()
             self.window.attributes("-fullscreen",True)
             if self.play_focus is not None and self.play_focus.winfo_exists():
@@ -495,6 +628,8 @@ class App:
                 messagebox.showerror("Velaris", "Wiedergabe fehlgeschlagen. Prüfe Datei, Codec und USB-Verbindung.")
             if self.scan_pending:
                 self.refresh()
+            else:
+                self.render()
 
     def close(self):
         self.closing = True
@@ -505,6 +640,7 @@ class App:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        self.collect_journal()
         self.device_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.window.destroy()
