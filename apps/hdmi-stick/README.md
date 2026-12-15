@@ -97,3 +97,15 @@ The builder copies the input image, expands the root partition by 3 GiB, provisi
 Administrator commands: `sudo velaris-maintenance update DIR VERSION` (trusted local release directory containing application modules, brand.json and avatars), `rollback`, `factory`, `recovery`, and `resume`. This switches application releases, not the Linux base OS, and preserves profiles. No automatic online update, cryptographic release signing, or full OS A/B partition recovery is included.
 
 The scripts and configuration are committed; no image has been built, flashed, or boot-tested in this session. Phase 13 must validate image creation, first boot, console recovery, USB mount/unmount for each filesystem, restart behavior, CEC and update/rollback. The actual boot splash and Pi 4/5 graphics/codec compatibility remain unverified.
+
+### Phase 12 — final quality pass
+
+Static review fixes: bounded episode pages (12 rows), profile/category filter reset, coalesced modal render retries, Unicode placeholder font, standby playback guards, 10-second player overlay timeout, cached volume identity lookup, safer metadata numbers and regular-file checks, keyboard focus alignment, kiosk restart and WM cleanup, ext2 mount options, update release directory permissions and maintenance lock, smaller image build staging and strict cleanup. These changes have not been runtime-tested.
+
+## Phase 13 — software-only master test run
+
+Run Python unit tests, Python compilation, Bash syntax and Lua syntax checks, simulated filesystem and metadata import tests, mocked CEC/IPC tests, UI tests under a virtual X display, performance profiling with synthetic libraries, and software review of image/update/recovery scripts. Image build validation may use a suitable virtual/build environment; no physical devices required. Do not mark tests passed without evidence.
+
+## Separate hardware acceptance run (outside phase 13)
+
+Physical Pi 4/5 boot and image flashing, TV visual comparison, HDMI-CEC interoperability, physical USB insertion/removal and filesystem mounting, real codec/hardware decode, standby/wake, thermal and long-duration measurements, and actual device recovery. Stable hardware certification remains separate from software development completion.
