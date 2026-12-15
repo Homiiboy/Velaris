@@ -47,6 +47,29 @@ class CatalogTests(unittest.TestCase):
         (category / "escape.mp4").symlink_to(outside)
         self.assertEqual(scan([self.root])[0], [])
 
+    def test_persistent_metadata_updates(self):
+        video = self.put("Movies/Film.mp4")
+        sidecar = video.with_suffix(".json")
+        sidecar.write_text('{"title":"First"}')
+        cache = self.root / "cache.sqlite"
+        def read():
+            return scan([self.root], persistent=True, cache_path=cache)[0]
+        self.assertEqual(read()[0].metadata.title, "First")
+        with patch("metadata.parse", side_effect=AssertionError("cache miss")):
+            self.assertEqual(read()[0].metadata.title, "First")
+        sidecar.write_text('{"title":"Changed title"}')
+        self.assertEqual(read()[0].metadata.title, "Changed title")
+        sidecar.unlink()
+        self.assertEqual(read()[0].metadata.title, "")
+        video.unlink()
+        self.assertEqual(read(), [])
+
+    def test_episode_names(self):
+        self.put("Series/Show/Season 2/Show.2x03.mkv")
+        self.put("Series/Show/Season 2/Show.S02.E04.mkv")
+        items, _ = scan([self.root])
+        self.assertEqual(sorted((m.metadata.season,m.metadata.episode) for m in items), [(2,3),(2,4)])
+
     def test_explicit_root(self):
         with patch.dict("os.environ", {"VELARIS_MEDIA_ROOT": str(self.root)}):
             self.assertEqual(roots(), [self.root])
