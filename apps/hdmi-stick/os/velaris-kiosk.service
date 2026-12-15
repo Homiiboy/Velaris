@@ -19,7 +19,7 @@ StandardError=journal
 TTYReset=yes
 TTYVHangup=yes
 ExecStart=/usr/bin/startx /opt/velaris/kiosk-session.sh -- :0 vt1 -keeptty -nolisten tcp
-Restart=on-failure
+Restart=always
 RestartSec=3
 
 [Install]
