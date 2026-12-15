@@ -19,6 +19,7 @@ class CatalogTests(unittest.TestCase):
     def test_categories_and_art(self):
         video = self.put("Velaris/Series/Show/Season 01/S01E01.MKV")
         poster = self.put("Velaris/Series/Show/poster.jpg")
+        backdrop = self.put("Velaris/Series/Show/fanart.jpg")
         self.put("Movies/Film.mp4")
         self.put("Movies/notes.txt")
         items, warnings = scan([self.root])
@@ -27,6 +28,7 @@ class CatalogTests(unittest.TestCase):
         entry = next(m for m in items if m.category == "Serien")
         self.assertEqual(entry.path, video)
         self.assertEqual(entry.poster, poster)
+        self.assertEqual(entry.backdrop, backdrop)
 
     def test_empty_and_missing(self):
         self.assertEqual(scan([self.root]), ([], []))
