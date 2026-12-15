@@ -210,7 +210,7 @@ end
 local function wake()
     visible=true
     if timer then timer:kill() end
-    timer=mp.add_timeout(4,function()
+    timer=mp.add_timeout(10,function()
         if not menu and not mp.get_property_bool("pause",false) then visible=false; render() end
     end)
     render()
