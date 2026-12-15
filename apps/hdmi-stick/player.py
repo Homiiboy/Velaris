@@ -23,11 +23,16 @@ def episode_queue(media, items, drive):
                    and m.path.is_relative_to(show)}.values(),
                   key=lambda m:natural_key(m.path.relative_to(show)))
 
-def command(media, items, drive, script=None):
+def command(media, items, drive, script=None, resume_dir=None, journal=None):
     script = script or Path(__file__).with_name("player.lua")
     queue = episode_queue(media, items, drive)
     index = queue.index(media)
+    options = []
+    if resume_dir is not None:
+        options.append("--watch-later-directory="+str(resume_dir))
+    if journal is not None:
+        options.append("--script-opts=velaris_history="+str(journal))
     return ["mpv","--fullscreen","--no-terminal","--no-config","--osc=no",
             "--save-position-on-quit","--resume-playback=yes","--hwdec=auto-safe",
             "--load-scripts=no","--script="+str(script),"--autoload-files=no",
-            "--playlist-start="+str(index),"--",*[str(m.path) for m in queue]]
+            "--playlist-start="+str(index),*options,"--",*[str(m.path) for m in queue]]
