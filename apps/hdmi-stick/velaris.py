@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
 from library import scan, CATEGORIES
 from devices import snapshot, owner
-from player import command
+from player import command, episode_queue, natural_key
 
 def load_brand():
     here = Path(__file__).resolve().parent
@@ -78,6 +78,9 @@ class App:
         self.window.bind("<Return>", self.activate)
         self.items = []
         self.category = "Start"
+        self.detail = None
+        self.detail_origin = None
+        self.season = None
         self.page = 0
         self.offsets = {}
         self.hero_index = 0
@@ -180,9 +183,13 @@ class App:
         self.render()
 
     def home(self):
-        self.select("Start")
+        if self.detail is not None:
+            self.close_detail()
+        else:
+            self.select("Start")
 
     def select(self, category):
+        self.detail = None
         self.category = category
         self.hero_index = 0
         self.offsets.clear()
@@ -288,11 +295,12 @@ class App:
         copy = tk.Frame(panel,bg=BG)
         copy.place(relx=.025,rely=.5,anchor="w")
         self.text(copy,THEME.get("heroLabel","IM RAMPENLICHT"),12,True).pack(anchor="w")
-        self.text(copy,featured.path.stem[:100],28,wraplength=int(width*.47),justify="left").pack(anchor="w",pady=8)
+        self.text(copy,self.display_title(featured)[:100],28,wraplength=int(width*.47),justify="left").pack(anchor="w",pady=8)
         self.text(copy,featured.category+"  ·  Offline",14,True).pack(anchor="w")
         controls = tk.Frame(copy,bg=BG)
         controls.pack(anchor="w",pady=12)
         self.button(controls,"▶  Abspielen",lambda:self.play(featured),"hero:play",True,True).pack(side="left")
+        self.button(controls,"Weitere Infos",lambda:self.open_detail(featured),"hero:details",True).pack(side="left",padx=5)
         if len(candidates)>1:
             self.button(controls,"‹",lambda:self.cycle(-1),"hero:prev",True).pack(side="left",padx=5)
             self.button(controls,"›",lambda:self.cycle(1),"hero:next",True).pack(side="left")
@@ -317,12 +325,87 @@ class App:
         row = tk.Frame(self.content,bg=BG)
         row.pack(fill="x",pady=(0,8))
         for index,m in enumerate(media[offset:offset+limit]):
-            image = self.photo(m.poster,card_width,card_height)
-            card = self.button(row,m.path.stem[:75],lambda item=m:self.play(item),
+            image = self.photo(m.show_poster or m.poster,card_width,card_height)
+            card = self.button(row,self.display_title(m)[:75],lambda item=m:self.open_detail(item),
                                "rail:"+name+":"+str(offset+index),True,
                                image=image,compound="top",wraplength=card_width,justify="left")
             card.rail,card.rail_index = name,index
             card.pack(side="left",padx=(0,8),anchor="n")
+
+    def display_title(self, media):
+        if media.show:
+            return media.show_metadata.title or media.show.name
+        return media.metadata.title or media.path.stem
+
+    def grouped(self, media):
+        result = {}
+        for item in media:
+            key = (item.category, item.show or item.path)
+            result.setdefault(key,item)
+        return list(result.values())
+
+    def open_detail(self, media):
+        self.detail_origin = self.focus_id
+        self.detail = media.path
+        self.season = None
+        self.focus_id = "detail:play"
+        self.render()
+
+    def close_detail(self):
+        self.detail = None
+        self.focus_id = self.detail_origin
+        self.render()
+
+    def choose_season(self, season):
+        self.season = season
+        self.focus_id = "season:"+str(season)
+        self.render()
+
+    def detail_view(self, media, width):
+        self.button(self.content,"‹  Zurück",self.close_detail,"detail:back",True).pack(anchor="w",pady=8)
+        meta = media.show_metadata if media.show else media.metadata
+        banner = tk.Frame(self.content,bg=BG,width=width,height=280)
+        banner.pack(fill="x")
+        banner.pack_propagate(False)
+        tk.Label(banner,image=self.photo(media.backdrop or media.show_poster or media.poster,width,280,True),bd=0).place(x=0,y=0,relwidth=1,relheight=1)
+        self.text(banner,self.display_title(media)[:150],30,wraplength=int(width*.6),justify="left").place(relx=.025,rely=.7,anchor="w")
+        info = tk.Frame(self.content,bg=BG)
+        info.pack(fill="x",pady=12)
+        details = [meta.year,meta.certification,meta.runtime+" Min." if meta.runtime else "", "★ "+meta.rating if meta.rating else ""]
+        self.text(info,"  ·  ".join(v for v in details if v) or media.category,16,True).pack(anchor="w")
+        if meta.genres:
+            self.text(info,"  ·  ".join(meta.genres),14,True,wraplength=width,justify="left").pack(anchor="w",pady=6)
+        self.text(info,meta.overview or "Keine lokale Beschreibung vorhanden.",16,wraplength=width-24,justify="left").pack(anchor="w",pady=10)
+        queue = episode_queue(media,self.items,owner(media.path,self.drives))
+        first = queue[0]
+        self.button(info,"▶  Abspielen",lambda:self.play(first),"detail:play",True,True).pack(anchor="w",pady=8)
+        if meta.cast:
+            self.text(info,"Besetzung: "+", ".join(meta.cast[:15]),14,True,wraplength=width-24,justify="left").pack(anchor="w",pady=8)
+        if media.show:
+            seasons = {}
+            for item in queue:
+                number = item.metadata.season
+                if number is None:
+                    match = __import__("re").search(r"(?i)(?:season|staffel)\\s*(\\d+)",item.path.parent.name)
+                    number = int(match[1]) if match else -1
+                seasons.setdefault(number,[]).append(item)
+            if self.season not in seasons:
+                self.season = min(seasons)
+            bar = tk.Frame(self.content,bg=BG)
+            bar.pack(fill="x",pady=12)
+            for number in sorted(seasons):
+                self.button(bar,"Staffel "+str(number) if number>=0 else "Weitere Episoden",
+                            lambda n=number:self.choose_season(n),"season:"+str(number),True,number==self.season).pack(side="left",padx=3)
+            for item in seasons[self.season]:
+                ep = item.metadata
+                title = (f"E{ep.episode}  ·  " if ep.episode is not None else "")+(ep.title or item.path.stem)
+                row = tk.Frame(self.content,bg=BG)
+                row.pack(fill="x",pady=5)
+                self.button(row,"▶  "+title,lambda m=item:self.play(m),"episode:"+str(item.path),True,
+                            image=self.photo(item.poster or item.backdrop,144,81),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
+                self.text(row,ep.overview[:350] or (ep.runtime+" Min." if ep.runtime else ""),12,True,
+                          wraplength=int(width*.32),justify="left").pack(side="left",padx=15)
+        self.text(self.content,"Lokale Metadaten · Offline",12,True).pack(anchor="w",pady=15)
 
     def render(self):
         old_focus = self.focus_id
@@ -351,7 +434,13 @@ class App:
         media = [m for m in self.items if self.category=="Start" or m.category==self.category]
         if self.status:
             self.text(self.content,self.status,14,True,wraplength=width).pack(anchor="w",pady=8)
-        if media:
+        selected = next((m for m in self.items if m.path==self.detail),None)
+        if self.detail is not None and selected is None:
+            self.detail = None
+        if selected is not None:
+            self.detail_view(selected,width)
+        elif media:
+            media = self.grouped(media)
             self.hero(media,width,max(220,min(350,self.window.winfo_screenheight()//3)))
             if self.category=="Start":
                 for cat in CATEGORIES.values():
@@ -362,7 +451,7 @@ class App:
             self.text(self.content,"Keine lokalen Medien",26).pack(pady=(70,12))
             self.text(self.content,"USB-Stick anschließen. Die Mediathek wird automatisch aktualisiert.",16,True).pack()
             self.button(self.content,"USB aktualisieren",self.refresh,"empty:usb",True).pack(pady=18)
-        self.text(self.content,str(len(media))+" lokale Videos  ·  Keine Serververbindung erforderlich",12,True).pack(anchor="w",pady=20)
+        self.text(self.content,str(len(media))+" lokale Titel  ·  Keine Serververbindung erforderlich",12,True).pack(anchor="w",pady=20)
         self.window.update_idletasks()
         target = next((b for b in self.buttons if b.key==old_focus),None)
         if target is None:
