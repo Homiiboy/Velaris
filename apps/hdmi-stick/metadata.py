@@ -2,6 +2,11 @@
 from dataclasses import dataclass
 from pathlib import Path
 import json
+import os
+import sqlite3
+from dataclasses import asdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 import re
 import xml.etree.ElementTree as ET
 
@@ -60,16 +65,73 @@ def parse(data, suffix):
                     tuple(string(x.findtext("name")) for x in root.findall("actor") if x.findtext("name")),
                     number(get("season")),number(get("episode")))
 
+_cache = ContextVar("metadata_cache", default=None)
+
+@contextmanager
+def cached_metadata(cache_path=None):
+    """Persistent, disposable cache of parsed local sidecars, never video files."""
+    db = None
+    token = None
+    try:
+        try:
+            path = Path(cache_path) if cache_path is not None else Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache")/"velaris-hdmi"/"metadata-v1.sqlite"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(path, timeout=1)
+            db.execute("CREATE TABLE IF NOT EXISTS metadata (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, payload TEXT NOT NULL, used INTEGER NOT NULL)")
+        except (OSError, sqlite3.Error):
+            if db is not None:
+                db.close()
+            db = None
+        token = _cache.set(db)
+        yield
+    finally:
+        if token is not None:
+            _cache.reset(token)
+        if db is not None:
+            try:
+                db.execute("DELETE FROM metadata WHERE used < CAST(strftime('%s','now') AS INTEGER)-7776000")
+                db.commit()
+            except sqlite3.Error:
+                pass
+            finally:
+                db.close()
+
+def cached_parse(path, file):
+    stat = os.fstat(file.fileno())
+    stamp = ":".join(str(v) for v in (stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns))
+    db = _cache.get()
+    key = str(path)
+    if db is not None:
+        try:
+            row = db.execute("SELECT payload FROM metadata WHERE path=? AND stamp=?", (key,stamp)).fetchone()
+            if row:
+                obj = json.loads(row[0])
+                obj["genres"], obj["cast"] = tuple(obj["genres"]), tuple(obj["cast"])
+                meta = Metadata(**obj)
+                db.execute("UPDATE metadata SET used=CAST(strftime('%s','now') AS INTEGER) WHERE path=?", (key,))
+                return meta
+        except (sqlite3.Error, ValueError, TypeError, KeyError):
+            pass
+    data = file.read(1024*1024+1)
+    if len(data)>1024*1024:
+        return None
+    meta = parse(data,path.suffix.lower())
+    if db is not None:
+        try:
+            db.execute("INSERT OR REPLACE INTO metadata VALUES (?,?,?,CAST(strftime('%s','now') AS INTEGER))", (key,stamp,json.dumps(asdict(meta))))
+        except sqlite3.Error:
+            pass
+    return meta
+
 def read_candidates(paths, boundary):
     for path in paths:
         try:
             if not path.resolve(strict=True).is_relative_to(boundary):
                 continue
             with path.open("rb") as file:
-                data=file.read(1024*1024+1)
-            if len(data)>1024*1024:
-                continue
-            return parse(data,path.suffix.lower())
+                meta = cached_parse(path,file)
+            if meta is not None:
+                return meta
         except (OSError,ValueError,RuntimeError,ET.ParseError,TypeError):
             continue
     return Metadata()
@@ -79,9 +141,9 @@ def media_metadata(path,boundary,is_series=False):
     if not is_series:
         candidates += [path.parent/"movie.nfo",path.parent/"metadata.json"]
     meta=read_candidates(candidates,boundary)
-    match=re.search(r"(?i)S(\d+)E(\d+)",path.stem)
+    match=re.search(r"(?i)S(\d+)[ ._-]*E(\d+)|(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)",path.stem)
     if match:
         from dataclasses import replace
-        meta=replace(meta,season=meta.season if meta.season is not None else int(match[1]),
-                     episode=meta.episode if meta.episode is not None else int(match[2]))
+        meta=replace(meta,season=meta.season if meta.season is not None else int(match[1] or match[3]),
+                     episode=meta.episode if meta.episode is not None else int(match[2] or match[4]))
     return meta
