@@ -22,7 +22,9 @@ install -d /opt/velaris/releases/factory/avatars
 for avatar in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
   install -m 644 "../tv/app/src/main/res/drawable/$avatar.png" /opt/velaris/releases/factory/avatars/
 done
-ln -sfn /opt/velaris/releases/factory /opt/velaris/current
+if [[ ! -e /opt/velaris/current ]]; then
+  ln -sfn /opt/velaris/releases/factory /opt/velaris/current
+fi
 install -m 755 os/kiosk-session.sh os/usb-mount.sh /opt/velaris/
 install -m 755 os/velaris-maintenance.sh /usr/local/sbin/velaris-maintenance
 install -m 644 os/velaris-kiosk.service os/velaris-usb@.service /etc/systemd/system/
