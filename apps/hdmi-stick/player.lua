@@ -2,7 +2,7 @@ local mp = require "mp"
 local assdraw = require "mp.assdraw"
 local utils = require "mp.utils"
 local overlay = mp.create_osd_overlay("ass-events")
-local visible, selected, menu, menu_index = true, 3, nil, 1
+local visible, selected, menu, menu_index = true, 8, nil, 1
 local timer
 local actions = {}
 local function safe(value)
@@ -73,47 +73,85 @@ local function next_episode()
         mp.commandv("playlist-next","weak")
     end
 end
+local function combined_tracks()
+    local entries=track_menu("sub")
+    entries[1].label="Untertitel aus"
+    local result={entries[1]}
+    for _,entry in ipairs(track_menu("audio")) do
+        entry.label="Audio: "..entry.label; result[#result+1]=entry
+    end
+    for i=2,#entries do
+        entries[i].label="Untertitel: "..entries[i].label; result[#result+1]=entries[i]
+    end
+    open_menu("Audio & Untertitel",result)
+end
+local function quality_menu()
+    local params=mp.get_property_native("video-params",{}) or {}
+    local resolution=tostring(params.w or "?").." × "..tostring(params.h or "?")
+    open_menu("Wiedergabequalität",{
+        {label="Original · "..resolution,run=function() end},
+        {label="Geschwindigkeit",run=speed_menu},
+    })
+end
 actions={
-    {label="Zurück",glyph="‹",run=quit},
-    {label="10 Sek. zurück",glyph="−10",run=function() seek(-10) end},
-    {label="Play / Pause",glyph=function() return mp.get_property_bool("pause",false) and "▶" or "Ⅱ" end,run=function() mp.commandv("cycle","pause") end},
-    {label="10 Sek. vor",glyph="+10",run=function() seek(10) end},
-    {label="Audio",glyph="♪",run=function() open_menu("Audiospur",track_menu("audio")) end},
-    {label="Untertitel",glyph="CC",run=function() open_menu("Untertitel",track_menu("sub")) end},
-    {label="Tempo",glyph="1x",run=speed_menu},
-    {label="Episoden",glyph="☰",run=function() open_menu("Episoden",episode_menu()) end},
-    {label="Nächste",glyph="▶|",run=next_episode},
+    {label="↶ 10s",x=560,y=102,run=function() seek(-10) end},
+    {label="10s ↷",x=650,y=102,run=function() seek(10) end},
+    {label="Audio / Untertitel",x=794,y=102,run=combined_tracks},
+    {label="Episoden",x=960,y=102,run=function() open_menu("Episoden auswählen",episode_menu()) end},
+    {label="⚙ Qualität",x=1115,y=102,run=quality_menu},
+    {label="|‹",x=490,y=596,run=function() mp.commandv("playlist-prev","weak") end},
+    {label="↶ 10",x=565,y=596,run=function() seek(-10) end},
+    {label=function() return mp.get_property_bool("pause",false) and "▶" or "Ⅱ" end,x=640,y=596,run=function() mp.commandv("cycle","pause") end},
+    {label="10 ↷",x=715,y=596,run=function() seek(10) end},
+    {label="›|",x=790,y=596,run=next_episode},
+    {label="▶  Nächste Folge",x=1080,y=487,run=next_episode},
 }
+local function upcoming()
+    local remaining=mp.get_property_number("duration",0)-mp.get_property_number("time-pos",0)
+    return remaining>0 and remaining<=90 and mp.get_property_number("playlist-pos",0)+1<mp.get_property_number("playlist-count",1)
+end
+local function available(i)
+    return i~=11 or upcoming()
+end
 local function render()
-    if not visible then overlay:remove(); return end
     local a=assdraw.ass_new()
     local w,h=1280,720
     local duration=mp.get_property_number("duration",0)
     local pos=mp.get_property_number("time-pos",0)
-    -- Only a shared scrim; no individual button fills or borders.
-    for i=0,15 do rect(a,0,h-180+i*12,w,12,"000000",string.format("%02X",math.max(15,220-i*13))) end
-    text(a,50,45,24,"VELARIS  /  HDMI","FFFFFF")
-    text(a,50,82,28,mp.get_property("filename/no-ext",""),"FFFFFF")
-    rect(a,54,580,1172,5,"777777","20")
-    if duration>0 then rect(a,54,580,1172*math.min(1,math.max(0,pos/duration)),5,"FC5C7C") end
-    text(a,54,549,18,clock(pos))
-    text(a,1226,549,18,clock(duration),"FFFFFF",9)
-    for i,action in ipairs(actions) do
-        local x=70+(i-1)*142.5
-        local color=i==selected and "FC5C7C" or "FFFFFF"
-        local glyph=type(action.glyph)=="function" and action.glyph() or action.glyph
-        if i==7 then glyph=tostring(mp.get_property_number("speed",1)).."x" end
-        text(a,x,620,i==selected and 37 or 31,glyph,color,5)
-        if i==selected then text(a,x,663,15,action.label,color,5) end
+    -- Persistent subtle TV watermark, even while the controller is hidden.
+    text(a,28,18,20,"VELARIS","AAAAAA")
+    if visible then
+        for i=0,15 do rect(a,0,h-180+i*12,w,12,"000000",string.format("%02X",math.max(15,220-i*13))) end
+        rect(a,48,650,1184,4,"777777","20")
+        if duration>0 then
+            local progress=1184*math.min(1,math.max(0,pos/duration))
+            rect(a,48,650,progress,4,"FFFFFF")
+            rect(a,44+progress,646,8,12,"FFFFFF")
+        end
+        text(a,48,676,23,mp.get_property("filename/no-ext",""),"FFFFFF")
+        text(a,1232,676,20,clock(pos).." / "..clock(duration),"FFFFFF",9)
+        for i,action in ipairs(actions) do
+            if i~=11 then
+                local label=type(action.label)=="function" and action.label() or action.label
+                text(a,action.x,action.y,i==selected and (i<=5 and 23 or 39) or (i<=5 and 21 or 35),
+                    label,i==selected and "FFFFFF" or "D9D9D9",5)
+            end
+        end
+    end
+    if upcoming() then
+        local remaining=math.ceil(duration-pos)
+        text(a,1080,487,selected==11 and 27 or 24,"▶  Nächste Folge","FFFFFF",5)
+        text(a,1080,518,17,"Jetzt weiterschauen · "..remaining.."s","FFFFFF",5)
     end
     if menu then
-        rect(a,745,120,490,400,"141418","18")
-        text(a,770,142,26,menu.title)
+        rect(a,345,145,590,430,"202027","00")
+        text(a,375,170,26,menu.title)
         local first=math.max(1,math.min(menu_index-4,#menu.entries-6))
         for i=first,math.min(first+6,#menu.entries) do
             local label=menu.entries[i].label
             if #label>62 then label=label:sub(1,59).."..." end
-            text(a,770,194+(i-first)*42,20,label,i==menu_index and "FC5C7C" or "FFFFFF")
+            if i==menu_index then rect(a,365,218+(i-first)*42,550,40,"454545") end
+            text(a,375,223+(i-first)*42,20,label,"FFFFFF")
         end
     end
     overlay.res_x=w; overlay.res_y=h; overlay.data=a.text; overlay:update()
@@ -121,7 +159,7 @@ end
 local function wake()
     visible=true
     if timer then timer:kill() end
-    timer=mp.add_timeout(10,function()
+    timer=mp.add_timeout(4,function()
         if not menu and not mp.get_property_bool("pause",false) then visible=false; render() end
     end)
     render()
@@ -129,16 +167,19 @@ end
 local function move(delta)
     if not visible then wake(); return end
     if menu then menu_index=math.max(1,math.min(#menu.entries,menu_index+delta))
-    else selected=(selected-1+delta)%#actions+1 end
+    else
+        local lo,hi=selected<=5 and 1 or 6,selected<=5 and 5 or 10
+        if selected==11 then selected=10 else selected=lo+(selected-lo+delta)%(hi-lo+1) end
+    end
     wake()
 end
 local function activate()
-    if not visible then wake(); return end
+    if not visible and not (selected==11 and upcoming()) then wake(); return end
     if menu then
         local entry=menu.entries[menu_index]
         menu=nil
         if entry then entry.run() end
-    else actions[selected].run() end
+    elseif available(selected) then actions[selected].run() end
     wake()
 end
 local function back()
@@ -147,7 +188,16 @@ local function back()
     else quit() end
 end
 local function vertical(delta)
-    if menu then move(delta) else wake() end
+    if menu then move(delta)
+    elseif not visible then wake()
+    else
+        if delta<0 then
+            if selected==11 then selected=5 elseif selected>5 then selected=math.min(5,selected-5) end
+        else
+            if selected<=5 then selected=selected+5 elseif upcoming() then selected=11 end
+        end
+        wake()
+    end
 end
 mp.add_forced_key_binding("LEFT","velaris-left",function() move(-1) end,{repeatable=true})
 mp.add_forced_key_binding("RIGHT","velaris-right",function() move(1) end,{repeatable=true})
@@ -160,21 +210,28 @@ mp.add_forced_key_binding("q","velaris-quit",quit)
 mp.add_forced_key_binding("MBTN_LEFT","velaris-click",function()
     local x,y=mp.get_mouse_pos()
     local width,height=mp.get_osd_size()
-    if not visible or width<=0 or height<=0 then wake(); return end
+    if width<=0 or height<=0 then return end
+    if not visible then wake(); return end
     x=x*1280/width; y=y*720/height
-    if menu and x>=745 and x<=1235 and y>=173 and y<488 then
+    if menu and x>=345 and x<=935 and y>=218 and y<512 then
         local first=math.max(1,math.min(menu_index-4,#menu.entries-6))
-        local index=first+math.floor((y-173)/42)
+        local index=first+math.floor((y-218)/42)
         if index<=#menu.entries then menu_index=index; activate(); return end
-    elseif not menu and y>=568 and y<=600 and x>=54 and x<=1226 then
-        mp.commandv("seek",(x-54)/1172*100,"absolute-percent","exact")
-    elseif not menu and y>=600 then
-        local index=math.floor((x-70)/142.5+0.5)+1
-        if index>=1 and index<=#actions then selected=index; activate(); return end
+    elseif not menu and y>=638 and y<=664 and x>=48 and x<=1232 then
+        mp.commandv("seek",(x-48)/1184*100,"absolute-percent","exact")
+    elseif not menu then
+        local best, distance=nil, math.huge
+        for i,action in ipairs(actions) do
+            local dx,dy=math.abs(x-action.x),math.abs(y-action.y)
+            if available(i) and dx<(i<=5 and 75 or 40) and dy<32 and dx+dy<distance then
+                best,distance=i,dx+dy
+            end
+        end
+        if best then selected=best; activate(); return end
     end
     wake()
 end)
 mp.observe_property("pause","bool",function() wake() end)
-mp.register_event("file-loaded",function() menu=nil; selected=3; wake() end)
-mp.add_periodic_timer(0.5,function() if visible then render() end end)
+mp.register_event("file-loaded",function() menu=nil; selected=8; wake() end)
+mp.add_periodic_timer(0.5,function() render() end)
 wake()
