@@ -12,6 +12,7 @@ class Media:
     path: Path
     category: str
     poster: Path | None
+    backdrop: Path | None = None
 
 def roots():
     configured = os.environ.get("VELARIS_MEDIA_ROOT")
@@ -64,5 +65,12 @@ def scan(drives=None):
                             poster = next((p for p in (parent / (path.stem + ".jpg"), parent / "poster.jpg", parent / "poster.png", parent / "folder.jpg") if p.is_file() and contained(p, boundary)), None)
                             if poster or parent.resolve() == boundary:
                                 break
-                        result.setdefault(path.resolve(), Media(path, category, poster))
+                        backdrop = None
+                        for parent in (path.parent, *path.parent.parents):
+                            if not parent.resolve().is_relative_to(boundary):
+                                break
+                            backdrop = next((p for p in (parent / "backdrop.jpg", parent / "backdrop.png", parent / "fanart.jpg", parent / "fanart.png") if p.is_file() and contained(p, boundary)), None)
+                            if backdrop or parent.resolve() == boundary:
+                                break
+                        result.setdefault(path.resolve(), Media(path, category, poster, backdrop))
     return sorted(result.values(), key=lambda m: (m.category, str(m.path).casefold())), warnings
