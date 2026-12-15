@@ -10,6 +10,7 @@ from tkinter import messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps, ImageDraw
 from library import scan, CATEGORIES
+from metadata import title_for, matches, clean_title
 from devices import snapshot, owner
 from player import command, episode_queue, natural_key
 from profiles import Profiles, AVATARS, media_key
@@ -97,6 +98,9 @@ class App:
         self.journal = None
         self.session_keys = {}
         self.category = "Start"
+        self.query = ""
+        self.genre_filter = ""
+        self.year_filter = ""
         self.detail = None
         self.detail_origin = None
         self.season = None
@@ -249,6 +253,39 @@ class App:
         self.hero_index = 0
         self.offsets.clear()
         self.focus_id = "nav:" + category
+        self.render()
+
+    def search_dialog(self):
+        query = simpledialog.askstring("Velaris Suche", "Titel, Schauspieler oder Genre:", initialvalue=self.query, parent=self.window)
+        if query is None:
+            return
+        self.query = query.strip()
+        self.offsets.clear()
+        self.hero_index = 0
+        self.detail = None
+        self.render()
+
+    def filter_dialog(self):
+        source = self.items if self.category == "Start" else self.by_category.get(self.category, self.items)
+        metas = [m.show_metadata if m.show else m.metadata for m in source]
+        genres = sorted({g for m in metas for g in m.genres}, key=str.casefold)
+        years = sorted({m.year for m in metas if m.year}, reverse=True)
+        genre = simpledialog.askstring("Genre", "Genre (leer = alle):\n"+", ".join(genres[:25]), initialvalue=self.genre_filter, parent=self.window)
+        if genre is None:
+            return
+        year = simpledialog.askstring("Erscheinungsjahr", "Jahr (leer = alle):\n"+", ".join(years[:25]), initialvalue=self.year_filter, parent=self.window)
+        if year is None:
+            return
+        self.genre_filter, self.year_filter = genre.strip(), year.strip()
+        self.offsets.clear()
+        self.hero_index = 0
+        self.detail = None
+        self.render()
+
+    def clear_filters(self):
+        self.query = self.genre_filter = self.year_filter = ""
+        self.offsets.clear()
+        self.hero_index = 0
         self.render()
 
     def accent(self):
@@ -411,9 +448,7 @@ class App:
             card.pack(side="left",padx=(0,12),anchor="n")
 
     def display_title(self, media):
-        if media.show:
-            return media.show_metadata.title or media.show.name
-        return media.metadata.title or media.path.stem
+        return title_for(media)
 
     def grouped(self, media):
         result = {}
@@ -482,11 +517,11 @@ class App:
                             lambda n=number:self.choose_season(n),"season:"+str(number),True,number==self.season).pack(side="left",padx=3)
             for item in seasons[self.season]:
                 ep = item.metadata
-                title = (f"E{ep.episode}  ·  " if ep.episode is not None else "")+(ep.title or item.path.stem)
+                title = (f"E{ep.episode}  ·  " if ep.episode is not None else "")+(ep.title or clean_title(item.path.stem))
                 row = tk.Frame(self.content,bg=BG)
                 row.pack(fill="x",pady=5)
                 self.button(row,"▶  "+title,lambda m=item:self.play(m),"episode:"+str(item.path),True,
-                            image=self.photo(item.poster or item.backdrop,144,81),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
+                            image=self.photo(item.episode_thumb or item.poster or item.backdrop,144,81),compound="left",wraplength=int(width*.55),justify="left").pack(side="left")
                 self.button(row,"✓ Gesehen" if self.state(item).get("seen") else "Gesehen markieren",lambda m=item:self.mark_seen(m),"seen:"+str(item.path),True).pack(side="right")
                 self.text(row,ep.overview[:350] or (ep.runtime+" Min." if ep.runtime else ""),12,True,
                           wraplength=int(width*.32),justify="left").pack(side="left",padx=15)
@@ -690,6 +725,8 @@ class App:
         tk.Label(header,text="VELARIS",font=("Sans",25,"bold"),fg=self.accent(),bg=BG).pack(side="left")
         self.text(header,f"HDMI  ·  OFFLINE  ·  {len(self.drives)} USB",11,True).pack(side="left",padx=12)
         self.button(header,"↻  USB",self.refresh,"usb").pack(side="right")
+        self.button(header,"Filter",self.filter_dialog,"filter").pack(side="right",padx=4)
+        self.button(header,"Suche",self.search_dialog,"search").pack(side="right",padx=4)
         self.button(header,self.profiles.data[self.profile]["name"],self.picker,"profiles").pack(side="right",padx=8)
         nav = tk.Frame(self.window,bg=BG)
         nav.pack(fill="x",padx=32,pady=(0,8))
@@ -707,6 +744,11 @@ class App:
             media=[m for m in self.items if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]]
         if self.category=="Verlauf":
             media=sorted([m for m in self.items if self.state(m)],key=lambda m:self.state(m).get("updated",0),reverse=True)
+        filtering = bool(self.query or self.genre_filter or self.year_filter)
+        if filtering:
+            media = [m for m in media if matches(m,self.query,self.genre_filter,self.year_filter)]
+            self.text(self.content," · ".join(v for v in (self.query,self.genre_filter,self.year_filter) if v),16,True).pack(anchor="w")
+            self.button(self.content,"Filter zurücksetzen",self.clear_filters,"filter:clear",True).pack(anchor="w",pady=6)
         if self.status:
             self.text(self.content,self.status,14,True,wraplength=width).pack(anchor="w",pady=8)
         selected = self.by_path.get(self.detail)
@@ -716,8 +758,11 @@ class App:
             self.detail_view(selected,width)
         elif media:
             if self.category!="Verlauf": media = self.grouped(media)
-            self.hero(media,width,max(240,min(520,int(self.window.winfo_screenheight()*.46))))
-            if self.category=="Start":
+            if not filtering:
+                self.hero(media,width,max(240,min(520,int(self.window.winfo_screenheight()*.46))))
+            if filtering:
+                self.add_rail("Suchergebnisse",media,width)
+            elif self.category=="Start":
                 resume=sorted([m for m in self.items if self.state(m).get("position",0)>0 and not self.state(m).get("seen")],key=lambda m:self.state(m).get("updated",0),reverse=True)
                 self.add_rail("Weiterschauen",resume,width)
                 self.add_rail("Meine Liste",[m for m in media if self.key_for(m,True) in self.profiles.data[self.profile]["favorites"]],width)
@@ -725,6 +770,8 @@ class App:
                     self.add_rail(cat,self.grouped(self.by_category.get(cat, [])),width)
             else:
                 self.add_rail(self.category,media,width)
+        elif filtering:
+            self.text(self.content,"Keine passenden Medien",26).pack(pady=(70,12))
         else:
             self.text(self.content,"Keine lokalen Medien",26).pack(pady=(70,12))
             self.text(self.content,"USB-Stick anschließen. Die Mediathek wird automatisch aktualisiert.",16,True).pack()
