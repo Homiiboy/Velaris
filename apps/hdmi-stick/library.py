@@ -3,6 +3,7 @@ import getpass
 import os
 from pathlib import Path
 from dataclasses import dataclass
+from metadata import Metadata, media_metadata, read_candidates
 
 CATEGORIES = {"Movies":"Filme","Series":"Serien","Anime":"Anime","Anime Movies":"Anime Filme","Cartoons":"Cartoons","Animation":"Animation"}
 EXTENSIONS = {".mp4",".mkv",".webm",".mov",".avi",".m4v",".ts",".mpeg",".mpg"}
@@ -13,6 +14,10 @@ class Media:
     category: str
     poster: Path | None
     backdrop: Path | None = None
+    metadata: Metadata = Metadata()
+    show: Path | None = None
+    show_metadata: Metadata = Metadata()
+    show_poster: Path | None = None
 
 def roots():
     configured = os.environ.get("VELARIS_MEDIA_ROOT")
@@ -50,6 +55,7 @@ def scan(drives=None):
                 if not root.is_dir() or not contained(root, drive):
                     continue
                 boundary = root.resolve()
+                shows = {}
                 def onerror(error):
                     warnings.append(str(error))
                 for directory, dirs, files in os.walk(root, followlinks=False, onerror=onerror):
@@ -72,5 +78,12 @@ def scan(drives=None):
                             backdrop = next((p for p in (parent / "backdrop.jpg", parent / "backdrop.png", parent / "fanart.jpg", parent / "fanart.png") if p.is_file() and contained(p, boundary)), None)
                             if backdrop or parent.resolve() == boundary:
                                 break
-                        result.setdefault(path.resolve(), Media(path, category, poster, backdrop))
+                        relative = path.relative_to(root)
+                        show = root / relative.parts[0] if category in {"Serien","Anime","Cartoons","Animation"} and len(relative.parts)>1 else None
+                        meta = media_metadata(path,boundary,show is not None)
+                        if show is not None and show not in shows:
+                            shows[show] = (read_candidates([show/"tvshow.nfo",show/"metadata.json"],boundary),
+                                           next((p for p in (show/"poster.jpg",show/"poster.png",show/"folder.jpg") if p.is_file() and contained(p,boundary)),None))
+                        show_meta, show_poster = shows.get(show,(Metadata(),None))
+                        result.setdefault(path.resolve(), Media(path, category, poster, backdrop,meta,show,show_meta,show_poster))
     return sorted(result.values(), key=lambda m: (m.category, str(m.path).casefold())), warnings
