@@ -11,6 +11,10 @@ target="$HOME/.local/share/velaris-hdmi"
 mkdir -p "$target" "$HOME/.config/autostart" "$HOME/.local/bin"
 install -m 644 velaris.py library.py metadata.py profiles.py devices.py player.py player.lua "$target/"
 install -m 644 ../../packages/velaris-design/brand.json "$target/brand.json"
+mkdir -p "$target/avatars"
+for avatar in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
+  install -m 644 "../tv/app/src/main/res/drawable/$avatar.png" "$target/avatars/"
+done
 cat > "$HOME/.local/bin/velaris-hdmi" <<'EOF'
 #!/bin/sh
 exec python3 "$HOME/.local/share/velaris-hdmi/velaris.py"
