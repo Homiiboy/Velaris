@@ -3,9 +3,11 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || exit 1
 base=/opt/velaris
+exec 9>/run/lock/velaris-maintenance.lock
+flock -n 9 || exit 1
 switch() {
   [[ -f "$1/velaris.py" ]] || exit 1
-  ln -s "$1" "$base/.current-new"
+  ln -sfn "$1" "$base/.current-new"
   mv -Tf "$base/.current-new" "$base/current"
 }
 case "${1:-}" in
@@ -25,6 +27,7 @@ case "${1:-}" in
     install -m 644 "$src/avatars/$f.png" "$stage/avatars/"
   done
   python3 -m py_compile "$stage/"*.py
+  chmod 755 "$stage"
   mv "$stage" "$dest"
   systemctl stop velaris-kiosk
   readlink -f "$base/current" > "$base/previous"
