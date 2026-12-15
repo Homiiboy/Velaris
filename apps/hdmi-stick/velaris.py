@@ -7,7 +7,7 @@ from functools import lru_cache
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageTk, ImageOps
+from PIL import Image, ImageTk, ImageOps, ImageDraw
 from library import scan, CATEGORIES
 from devices import snapshot, owner
 from player import command, episode_queue, natural_key
@@ -81,6 +81,8 @@ class App:
         self.profiles = Profiles()
         self.profile = None
         self.manage_profiles = False
+        self.profile_slide = 0
+        self.profile_timer = None
         self.journal = None
         self.session_keys = {}
         self.category = "Start"
@@ -473,31 +475,111 @@ class App:
         except ValueError as error: messagebox.showwarning("Profil",str(error))
         self.render()
 
+    def avatar_photo(self, avatar, size):
+        files={"red":"velaris_avatar_red.png","blue":"velaris_avatar_blue.png",
+               "sealWhite":"avatar_seal_white.png","sealGray":"avatar_seal_gray.png"}
+        here=Path(__file__).resolve().parent
+        name=files.get(avatar,files["red"])
+        paths=(here/"avatars"/name,here.parent/"tv"/"app"/"src"/"main"/"res"/"drawable"/name)
+        source=next((p for p in paths if p.is_file()),None)
+        image=picture(source,size,size).copy()
+        mask=Image.new("L",(size,size),0)
+        ImageDraw.Draw(mask).rounded_rectangle((0,0,size-1,size-1),radius=max(4,size//5),fill=255)
+        rounded=Image.new("RGBA",(size,size))
+        rounded.paste(image,(0,0),mask)
+        photo=ImageTk.PhotoImage(rounded)
+        self.images.append(photo)
+        return photo
+
     def profile_view(self):
-        self.text(self.window,"VELARIS",28).pack(pady=(35,0))
-        self.text(self.window,"Profile verwalten" if self.manage_profiles else "Wer schaut gerade?",32).pack(pady=60)
-        row=tk.Frame(self.window,bg=BG)
-        row.pack()
-        colors={"red":"#D84A51","blue":"#4279D8","sealWhite":"#DDDDDD","sealGray":"#777783"}
+        old_focus=self.focus_id
+        width=self.window.winfo_screenwidth()
+        height=self.window.winfo_screenheight()
+        scale=min(width/1280,height/720)
+        px=lambda n:max(1,round(n*scale))
+        rail_color="#0D0D14"
+        scene=tk.Frame(self.window,bg=BG)
+        scene.pack(fill="both",expand=True)
+        rail=tk.Frame(scene,bg=rail_color,width=px(410))
+        rail.pack(side="left",fill="y")
+        rail.pack_propagate(False)
+        hero=tk.Frame(scene,bg="#12121C")
+        hero.pack(side="left",fill="both",expand=True)
+        self.profile_hero=hero
+        inner=tk.Frame(rail,bg=rail_color)
+        inner.pack(fill="both",expand=True,padx=(px(42),px(22)),pady=(px(46),px(34)))
+        def label(parent,value,size,color="white",bold=False):
+            return tk.Label(parent,text=value,bg=rail_color,fg=color,font=("Sans",px(size),"bold" if bold else "normal"),anchor="w",justify="left")
+        label(inner,"VELARIS",22,ACCENT,True).pack(fill="x",pady=(0,px(20)))
+        heading=label(inner,"Wer schaut gerade?",33,"white",True)
+        heading.configure(wraplength=px(346))
+        heading.pack(fill="x",pady=(0,px(7)))
+        hint="Profil wählen, um es zu bearbeiten" if self.manage_profiles else "Wähle dein Profil"
+        label(inner,hint,15,MUTED).pack(fill="x",pady=(0,px(17)))
+        # Scroll only the profile column; the cinematic hero never receives focus.
+        self.canvas=tk.Canvas(inner,bg=rail_color,highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True)
+        self.content=tk.Frame(self.canvas,bg=rail_color)
+        handle=self.canvas.create_window((0,0),window=self.content,anchor="nw")
+        self.content.bind("<Configure>",lambda _:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(handle,width=e.width))
         for key,data in self.profiles.data.items():
-            col=tk.Frame(row,bg=BG)
-            col.pack(side="left",padx=12)
-            avatar=Image.new("RGB",(110,110),colors[data["avatar"]])
-            from PIL import ImageDraw
-            draw=ImageDraw.Draw(avatar)
-            draw.ellipse((35,25,75,65),fill="#25252F")
-            draw.ellipse((20,65,90,120),fill="#25252F")
-            photo=ImageTk.PhotoImage(avatar)
-            self.images.append(photo)
-            self.button(col,data["name"],lambda k=key:self.edit_profile(k) if self.manage_profiles else self.choose_profile(k),
-                        "profile:"+key,image=photo,compound="top",wraplength=120).pack()
+            tile=self.button(self.content,data["name"]+("    ✎" if self.manage_profiles else ""),
+                             lambda k=key:self.edit_profile(k) if self.manage_profiles else self.choose_profile(k),
+                             "profile:"+key,True,image=self.avatar_photo(data["avatar"],px(68)),compound="left",anchor="w",padx=px(8),pady=px(8))
+            tile.configure(bg="#201D2C",activebackground="#353047",font=("Sans",px(17),"bold"),highlightbackground=rail_color)
+            def focused(_,widget=tile):
+                self.focus_id=widget.key
+                widget.configure(bg="#353047",highlightbackground="white",highlightcolor="white")
+                self.reveal(widget)
+            tile.bind("<FocusIn>",focused)
+            tile.bind("<FocusOut>",lambda _,widget=tile:widget.configure(bg="#201D2C",highlightbackground=rail_color))
+            tile.pack(fill="x",pady=(0,px(12)))
             if self.manage_profiles:
-                self.button(col,"Löschen",lambda k=key:self.delete_profile(k),"delete:"+key).pack(pady=8)
+                self.button(self.content,"Löschen",lambda k=key:self.delete_profile(k),"delete:"+key,True).pack(anchor="e",pady=(0,px(8)))
         if len(self.profiles.data)<5:
-            self.button(row,"＋ Profil",self.edit_profile,"profile:add").pack(side="left",padx=12)
-        self.button(self.window,"Fertig" if self.manage_profiles else "Profile verwalten",self.toggle_manage,"profile:manage").pack(pady=30)
+            add=self.button(self.content,"＋   Profil hinzufügen",self.edit_profile,"profile:add",True,anchor="w",pady=px(12))
+            add.configure(bg=rail_color,fg=MUTED)
+            add.pack(fill="x")
+        edit=self.button(inner,"✓  Fertig" if self.manage_profiles else "✎  Profile bearbeiten",self.toggle_manage,"profile:manage",pady=px(10))
+        edit.pack(fill="x",pady=(px(14),0))
         self.window.update_idletasks()
-        self.buttons[0].focus_set()
+        target=next((b for b in self.buttons if b.key==old_focus),self.buttons[0])
+        target.focus_set()
+        self.reveal(target)
+        self.render_profile_hero()
+
+    def render_profile_hero(self):
+        self.profile_timer=None
+        if self.profile is not None or not self.profile_hero.winfo_exists():
+            return
+        hero=self.profile_hero
+        for child in hero.winfo_children():
+            child.destroy()
+        candidates=[m for m in self.grouped(self.items) if m.backdrop][:7]
+        if not candidates:
+            return
+        index=self.profile_slide%len(candidates)
+        media=candidates[index]
+        width=max(1,hero.winfo_width())
+        height=max(1,hero.winfo_height())
+        image=picture(media.backdrop,width,height,True).copy()
+        mask=Image.new("L",(1,height))
+        mask.putdata([int(8+224*(y/max(1,height-1))**3) for y in range(height)])
+        image=Image.composite(Image.new("RGB",(width,height),BG),image,mask.resize((width,height)))
+        self.hero_photo=ImageTk.PhotoImage(image)
+        tk.Label(hero,image=self.hero_photo,bd=0).place(x=0,y=0,relwidth=1,relheight=1)
+        meta=media.show_metadata if media.show else media.metadata
+        info=tk.Frame(hero,bg=BG)
+        info.place(relx=.06,rely=.91,relwidth=.86,anchor="sw")
+        tk.Label(info,text="JETZT AUF VELARIS",fg=ACCENT,bg=BG,font=("Sans",13,"bold")).pack(anchor="w")
+        self.text(info,self.display_title(media)[:120],39,wraplength=int(width*.83),justify="left").pack(anchor="w",pady=8)
+        if meta.year: self.text(info,meta.year,15,True).pack(anchor="w")
+        if meta.overview: self.text(info,meta.overview[:300],16,True,wraplength=int(width*.83),justify="left").pack(anchor="w",pady=8)
+        self.text(info,"  ".join("●" if i==index else "○" for i in range(len(candidates))),18).pack(anchor="w",pady=12)
+        if len(candidates)>1:
+            self.profile_slide+=1
+            self.profile_timer=self.window.after(8500,self.render_profile_hero)
 
     def toggle_manage(self):
         self.manage_profiles=not self.manage_profiles
@@ -523,6 +605,9 @@ class App:
             self.session_keys={}
 
     def render(self):
+        if self.profile_timer is not None:
+            self.window.after_cancel(self.profile_timer)
+            self.profile_timer=None
         old_focus = self.focus_id
         for widget in self.window.winfo_children():
             widget.destroy()
