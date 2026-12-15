@@ -51,7 +51,7 @@ def parse(data, suffix):
         if not runtime and isinstance(get("RunTimeTicks"),(int,float)):
             runtime=round(get("RunTimeTicks")/600000000)
         return Metadata(string(get("title","Name")),string(get("overview","Overview","plot")),
-                        string(get("year","ProductionYear")),names(get("genres","Genres")),
+                        string(get("year","ProductionYear")) or string(get("PremiereDate","released"))[:4],names(get("genres","Genres")),
                         string(get("rating","CommunityRating")),string(get("certification","OfficialRating","mpaa")),
                         string(runtime),names(get("cast","People")),number(get("season","ParentIndexNumber")),
                         number(get("episode","IndexNumber")))
@@ -60,8 +60,8 @@ def parse(data, suffix):
     root=ET.fromstring(data)
     def get(*keys):
         return next((string(root.findtext(k)) for k in keys if root.findtext(k)),"")
-    return Metadata(get("title"),get("plot","outline"),get("year"),tuple(string(x.text) for x in root.findall("genre") if x.text),
-                    get("rating","ratings/rating/value"),get("mpaa","certification"),get("runtime"),
+    return Metadata(get("title"),get("plot","outline"),get("year") or get("premiered","releasedate")[:4],tuple(string(x.text) for x in root.findall("genre") if x.text),
+                    get("ratings/rating/value","rating"),get("mpaa","certification"),get("runtime"),
                     tuple(string(x.findtext("name")) for x in root.findall("actor") if x.findtext("name")),
                     number(get("season")),number(get("episode")))
 
@@ -74,7 +74,7 @@ def cached_metadata(cache_path=None):
     token = None
     try:
         try:
-            path = Path(cache_path) if cache_path is not None else Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache")/"velaris-hdmi"/"metadata-v1.sqlite"
+            path = Path(cache_path) if cache_path is not None else Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache")/"velaris-hdmi"/"metadata-v2.sqlite"
             path.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(path, timeout=1)
             db.execute("CREATE TABLE IF NOT EXISTS metadata (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, payload TEXT NOT NULL, used INTEGER NOT NULL)")
@@ -147,3 +147,21 @@ def media_metadata(path,boundary,is_series=False):
         meta=replace(meta,season=meta.season if meta.season is not None else int(match[1] or match[3]),
                      episode=meta.episode if meta.episode is not None else int(match[2] or match[4]))
     return meta
+
+def clean_title(value):
+    """Conservative filename fallback; do not modify explicit metadata."""
+    value = re.split(r"(?i)(?:[ ._]+)(?:1080p|720p|2160p|480p|4k|bluray|blu-ray|web[- .]?dl|webrip|hdtv|x264|x265|hevc)(?=$|[ ._-])", value, maxsplit=1)[0]
+    value = re.sub(r"[._]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip(" -")
+
+def title_for(media):
+    if media.show:
+        return media.show_metadata.title or clean_title(media.show.name) or media.show.name
+    return media.metadata.title or clean_title(media.path.stem) or media.path.stem
+
+def matches(media, query="", genre="", year=""):
+    meta = media.show_metadata if media.show else media.metadata
+    haystack = " ".join((title_for(media), media.metadata.title, media.path.stem, *meta.cast, *meta.genres)).casefold()
+    return (all(term in haystack for term in query.casefold().split())
+            and (not genre or any(genre.casefold() == g.casefold() for g in meta.genres))
+            and (not year or meta.year == year))
