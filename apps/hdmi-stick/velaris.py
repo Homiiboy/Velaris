@@ -119,20 +119,30 @@ class App:
             self.window.after(1500, self.poll_devices)
             return
         if current != self.drives:
+            previous = self.drives
             self.drives = current
+            self.items = [m for m in self.items if owner(m.path, previous) in current]
             self.scan_pending = True
             if self.process is not None:
                 if self.play_drive is not None and self.play_drive not in current:
                     self.removed_during_play = True
-                    if self.process.poll() is None:
-                        self.process.terminate()
-                        process = self.process
+                    process = self.process
+                    if process.poll() is None:
+                        try:
+                            process.terminate()
+                        except ProcessLookupError:
+                            pass
                         def force_stop():
                             if process.poll() is None:
-                                process.kill()
+                                try:
+                                    process.kill()
+                                except ProcessLookupError:
+                                    pass
                         self.window.after(2000, force_stop)
             elif self.scan_task is None:
                 self.refresh()
+            else:
+                self.render()
         self.window.after(1500, self.poll_devices)
 
     def refresh(self):
