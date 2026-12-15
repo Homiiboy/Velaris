@@ -10,6 +10,7 @@ sudo apt-get install -y python3 python3-tk python3-pil.imagetk mpv
 target="$HOME/.local/share/velaris-hdmi"
 mkdir -p "$target" "$HOME/.config/autostart" "$HOME/.local/bin"
 install -m 644 velaris.py library.py "$target/"
+install -m 644 ../../packages/velaris-design/brand.json "$target/brand.json"
 cat > "$HOME/.local/bin/velaris-hdmi" <<'EOF'
 #!/bin/sh
 exec python3 "$HOME/.local/share/velaris-hdmi/velaris.py"
