@@ -59,3 +59,7 @@ Startup profile picker supports up to five profiles, editing/deletion, favorites
 
 ### Phase 6 profile design polish
 The startup picker uses the TV APK's left profile rail, shared avatar PNGs, white focus outlines, and a right-hand local backdrop slideshow (up to seven titles, 8.5 seconds per slide). The installer copies the original assets from the TV app. Without local backdrops the right panel remains dark. The slideshow switches directly instead of Android's fade animation; native Tk widgets approximate the Android layout. No Jellyfin login is required. Visual and hardware verification remains pending.
+
+## Phase 7 — TV visual parity pass
+
+Larger cinematic hero with horizontal and bottom shading, quieter inactive navigation, larger poster cards with white focus borders, and horizontal detail actions. The existing profile picker and MPV overlay remain unchanged. Tkinter approximates Android rendering; exact visual parity, 720p/1080p layouts, D-pad focus and playback regression checks still require runtime testing. Run `python3 -m unittest discover -v` and `python3 -m py_compile *.py` before hardware validation.
