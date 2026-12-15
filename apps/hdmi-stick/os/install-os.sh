@@ -6,12 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends xserver-xorg xinit x11-xserver-utils openbox unclutter python3 python3-tk python3-pil.imagetk mpv cec-utils exfatprogs ntfs-3g plymouth plymouth-themes fonts-dejavu-core
+apt-get install -y --no-install-recommends xserver-xorg xinit x11-xserver-utils openbox unclutter python3 python3-tk python3-pil.imagetk mpv cec-utils exfatprogs ntfs-3g plymouth plymouth-themes fonts-dejavu-core libpam-systemd dbus-user-session
 id velaris >/dev/null 2>&1 || useradd -m -s /bin/bash velaris
 for group in video render audio input; do
   getent group "$group" >/dev/null && usermod -aG "$group" velaris || true
 done
 install -d /opt/velaris/releases/factory /media/velaris /etc/velaris
+# Kiosk account has no password login; recovery requires a separate administrator.
+passwd -l velaris
+install -d /etc/X11
+printf 'allowed_users=console\nneeds_root_rights=auto\n' > /etc/X11/Xwrapper.config
 install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua /opt/velaris/releases/factory/
 install -m 644 ../../packages/velaris-design/brand.json /opt/velaris/releases/factory/
 install -d /opt/velaris/releases/factory/avatars
@@ -29,10 +33,11 @@ install -m 644 ../../assets/logos/NewAppIcon.png /usr/share/plymouth/themes/vela
 plymouth-set-default-theme velaris
 boot=/boot/firmware
 if [[ -f "$boot/cmdline.txt" ]]; then
-  sed -i 's/$/ quiet splash plymouth.ignore-serial-consoles/' "$boot/cmdline.txt"
+  grep -qw splash "$boot/cmdline.txt" || sed -i 's/$/ quiet splash plymouth.ignore-serial-consoles/' "$boot/cmdline.txt"
 fi
 update-initramfs -u -k all
 systemctl enable velaris-kiosk.service
 systemctl disable getty@tty1.service || true
+systemctl set-default multi-user.target
 systemctl enable getty@tty2.service
 echo "Velaris OS provisioning complete. Reboot on target hardware."
