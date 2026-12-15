@@ -13,9 +13,8 @@ truncate -s +3G "$out"
 loop=""
 root=$(mktemp -d)
 cleanup() {
-  set +e
-  mountpoint -q "$root" && umount -R "$root"
-  [[ -n "$loop" ]] && losetup -d "$loop"
+  if mountpoint -q "$root"; then umount -R "$root" || return 1; fi
+  if [[ -n "$loop" ]]; then losetup -d "$loop" || return 1; fi
   rmdir "$root"
 }
 trap cleanup EXIT
@@ -33,7 +32,14 @@ for dir in dev proc sys; do
   mount --make-rslave "$root/$dir"
 done
 mkdir -p "$root/tmp/velaris-build"
-cp -a "$repo/apps" "$repo/packages" "$repo/assets" "$root/tmp/velaris-build/"
+mkdir -p "$root/tmp/velaris-build/apps/tv/app/src/main/res"
+cp -a "$repo/apps/hdmi-stick" "$root/tmp/velaris-build/apps/"
+cp -a "$repo/apps/tv/app/src/main/res/drawable" "$root/tmp/velaris-build/apps/tv/app/src/main/res/"
+cp -a "$repo/packages/velaris-design" "$root/tmp/velaris-build/"
+mkdir -p "$root/tmp/velaris-build/packages"
+mv "$root/tmp/velaris-build/velaris-design" "$root/tmp/velaris-build/packages/"
+mkdir -p "$root/tmp/velaris-build/assets/logos"
+cp "$repo/assets/logos/NewAppIcon.png" "$root/tmp/velaris-build/assets/logos/"
 # Prevent package post-install scripts starting services on the build host.
 [[ ! -e "$root/usr/sbin/policy-rc.d" ]] || { echo "Existing policy-rc.d; abort"; exit 2; }
 printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"
