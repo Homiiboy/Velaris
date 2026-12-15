@@ -23,3 +23,12 @@ Place media in Movies, Series, Anime, Anime Movies, Cartoons or Animation at the
 - Build a flashable OS image with recovery and update workflow.
 
 No hardware purchase, physical test, disk image or packaged appliance is included in this prototype.
+
+## Phase 1 verification
+Run from this directory:
+```sh
+python3 -m unittest -v test_library.py
+python3 -m py_compile library.py velaris.py
+bash -n install.sh
+```
+The catalog scanner runs in a worker thread. Playback returns focus to the previous control and reports nonzero mpv exits. Tests cover categories, artwork inheritance, missing and empty drives, deduplication and symlinks. Physical hardware, desktop autostart and actual codec playback still require validation. Automatic hotplug remains a later phase.
