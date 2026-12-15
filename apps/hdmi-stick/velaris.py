@@ -1,55 +1,13 @@
 #!/usr/bin/env python3
 """Velaris HDMI prototype: local library, TV navigation, native mpv playback."""
-import os
 import subprocess
 import tkinter as tk
-from pathlib import Path
-from dataclasses import dataclass
+from tkinter import messagebox
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
+from library import scan, CATEGORIES
 
-CATEGORIES = {"Movies":"Filme","Series":"Serien","Anime":"Anime","Anime Movies":"Anime Filme","Cartoons":"Cartoons","Animation":"Animation"}
-EXTENSIONS = {".mp4",".mkv",".webm",".mov",".avi",".m4v",".ts",".mpeg",".mpg"}
 BG, SURFACE, ACCENT = "#08080d", "#191923", "#7c5cfc"
-
-@dataclass(frozen=True)
-class Media:
-    path: Path
-    category: str
-    poster: Path | None
-
-def roots():
-    configured = os.environ.get("VELARIS_MEDIA_ROOT")
-    if configured:
-        return [Path(configured)]
-    user = os.environ.get("USER", "")
-    result = []
-    for base in (Path("/media") / user, Path("/run/media") / user):
-        if base.is_dir():
-            result.extend(p for p in base.iterdir() if p.is_dir() and os.path.ismount(p))
-    return list(dict.fromkeys(result))
-
-def scan():
-    result = []
-    for drive in roots():
-        for base in (drive / "Velaris", drive):
-            for folder, category in CATEGORIES.items():
-                root = base / folder
-                if not root.is_dir():
-                    continue
-                for path in sorted(root.rglob("*")):
-                    if not path.is_file() or path.suffix.lower() not in EXTENSIONS:
-                        continue
-                    if not path.resolve().is_relative_to(root.resolve()):
-                        continue
-                    poster = None
-                    for parent in (path.parent, *path.parent.parents):
-                        if parent == root or root not in parent.parents:
-                            break
-                        poster = next((p for p in (parent / (path.stem + ".jpg"), parent / "poster.jpg", parent / "poster.png", parent / "folder.jpg") if p.is_file()), None)
-                        if poster:
-                            break
-                    result.append(Media(path, category, poster))
-    return list({m.path.resolve():m for m in result}.values())
 
 class App:
     def __init__(self):
@@ -59,7 +17,7 @@ class App:
         self.window.attributes("-fullscreen", True)
         self.window.bind("<Escape>", lambda _: self.home())
         self.window.bind("<F11>", lambda _: self.window.attributes("-fullscreen", not self.window.attributes("-fullscreen")))
-        self.window.bind("<Control-q>", lambda _: self.window.destroy())
+        self.window.bind("<Control-q>", lambda _: self.close())
         self.window.bind("<Left>", lambda _: self.move(-1))
         self.window.bind("<Right>", lambda _: self.move(1))
         self.window.bind("<Up>", lambda _: self.move(-self.columns))
@@ -72,15 +30,33 @@ class App:
         self.buttons = []
         self.images = []
         self.process = None
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.scan_task = None
+        self.play_focus = None
+        self.closing = False
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
 
     def refresh(self):
+        if self.scan_task is not None or self.process is not None:
+            return
+        self.status = "Mediathek wird eingelesen …"
+        self.render()
+        self.scan_task = self.pool.submit(scan)
+        self.window.after(100, self.check_scan)
+
+    def check_scan(self):
+        if self.closing:
+            return
+        if not self.scan_task.done():
+            self.window.after(100, self.check_scan)
+            return
         try:
-            self.items = scan()
-            self.status = ""
-        except OSError as error:
-            self.items = []
+            self.items, warnings = self.scan_task.result()
+            self.status = "; ".join(warnings[:2])
+        except Exception as error:
             self.status = str(error)
+        self.scan_task = None
         self.page = 0
         self.render()
 
@@ -133,6 +109,8 @@ class App:
             self.button(nav,cat,lambda c=cat:self.select(c)).pack(side="left",padx=3)
         media = [m for m in self.items if self.category=="Start" or m.category==self.category]
         tk.Label(self.window,text=self.category+"  ·  "+str(len(media))+" lokale Videos",font=("Sans",22,"bold"),fg="white",bg=BG).pack(anchor="w",padx=40,pady=20)
+        if self.status and media:
+            tk.Label(self.window,text=self.status,fg="#cccccc",bg=BG,wraplength=800).pack()
         if not media:
             tk.Label(self.window,text=self.status or "USB-Stick anschließen und USB aktualisieren wählen.",fg="white",bg=BG,font=("Sans",18)).pack(pady=60)
         grid = tk.Frame(self.window,bg=BG)
@@ -174,11 +152,14 @@ class App:
     def play(self, media):
         if self.process is not None:
             return
+        if not media.path.is_file():
+            messagebox.showwarning("Velaris", "Datenträger nicht verfügbar. Bitte aktualisieren.")
+            return
+        self.play_focus = self.window.focus_get()
         try:
-            self.process = subprocess.Popen(["mpv","--fullscreen","--no-terminal","--save-position-on-quit","--hwdec=auto-safe","--",str(media.path)])
+            self.process = subprocess.Popen(["mpv","--fullscreen","--no-terminal","--no-config","--save-position-on-quit","--resume-playback=yes","--hwdec=auto-safe","--",str(media.path)])
         except OSError as error:
             self.status = str(error)
-            from tkinter import messagebox
             messagebox.showerror("Velaris",self.status)
             return
         self.window.withdraw()
@@ -188,9 +169,26 @@ class App:
         if self.process.poll() is None:
             self.window.after(250,self.check_player)
         else:
+            status = self.process.returncode
             self.process = None
             self.window.deiconify()
             self.window.attributes("-fullscreen",True)
+            if self.play_focus is not None and self.play_focus.winfo_exists():
+                self.play_focus.focus_set()
+            if status != 0:
+                messagebox.showerror("Velaris", "Wiedergabe fehlgeschlagen. Prüfe Datei, Codec und USB-Verbindung.")
+
+    def close(self):
+        self.closing = True
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.window.destroy()
 
 if __name__ == "__main__":
     App().window.mainloop()
