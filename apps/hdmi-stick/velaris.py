@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import os
 from remote import Remote, player_key
-from keyboard import ask
+from keyboard import ask, choose
 import json
 from pathlib import Path
 from functools import lru_cache
@@ -131,23 +131,48 @@ class App:
         self.closing = False
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.status = ""
+        self.standby = False
         self.remote = Remote()
         self.ipc_dir = tempfile.TemporaryDirectory(prefix="velaris-")
         self.ipc_path = Path(self.ipc_dir.name)/"mpv.sock"
         self.window.after(80,self.poll_remote)
-        if os.environ.get("VELARIS_CEC_ACTIVE") == "1":
-            self.window.after(4000,lambda:self.remote.send("as"))
+        self.window.bind("<F10>",lambda _:self.set_standby(not self.standby,True))
         self.render()
         self.poll_devices()
         self.auto_scan_timer = self.window.after(60000, self.auto_scan)
+
+    def set_standby(self, sleeping, notify_tv=False):
+        self.standby = sleeping
+        if sleeping:
+            if self.process is not None:
+                player_key(self.ipc_path,"STOP")
+            self.window.withdraw()
+            if notify_tv: self.remote.send("standby 0")
+        else:
+            if notify_tv:
+                self.remote.send("on 0")
+                self.remote.send("as")
+            if self.process is None:
+                self.window.deiconify()
+                self.window.attributes("-fullscreen",True)
 
     def poll_remote(self):
         if self.closing:
             return
         import queue
+        # Schedule before dispatch: modal dialogs run a nested Tk event loop.
+        self.window.after(80,self.poll_remote)
         for _ in range(16):
             try: key = self.remote.events.get_nowait()
             except queue.Empty: break
+            if key == "CEC_READY": continue
+            if key in ("POWER","STANDBY","WAKE","TV_STANDBY","TV_WAKE"):
+                sleeping = not self.standby if key == "POWER" else key in ("STANDBY","TV_STANDBY")
+                self.set_standby(sleeping,key in ("POWER","STANDBY","WAKE"))
+                continue
+            if self.standby:
+                if key in ("ENTER","HOME"): self.set_standby(False)
+                continue
             if self.process is not None:
                 player_key(self.ipc_path,key)
             else:
@@ -163,12 +188,10 @@ class App:
                 elif key == "ENTER": self.activate(None)
                 elif key in ("UP","DOWN","LEFT","RIGHT"):
                     self.move(*{"UP":(0,-1),"DOWN":(0,1),"LEFT":(-1,0),"RIGHT":(1,0)}[key])
-        self.window.after(80,self.poll_remote)
-
     def auto_scan(self):
         if self.closing:
             return
-        if self.drives and self.process is None and self.scan_task is None:
+        if self.drives and not self.standby and self.window.grab_current() is None and self.process is None and self.scan_task is None:
             self.refresh(silent=True)
         self.auto_scan_timer = self.window.after(60000, self.auto_scan)
 
@@ -599,10 +622,9 @@ class App:
 
     def edit_profile(self,key=None):
         data=self.profiles.data.get(key,{})
-        name=simpledialog.askstring("Profil","Profilname:",initialvalue=data.get("name",""),parent=self.window)
+        name=ask(self.window,"Profil","Profilname:",initialvalue=data.get("name",""))
         if name is None: return
-        avatar=simpledialog.askstring("Avatar","Rot: red | Blau: blue | Weiße Robbe: sealWhite | Graue Robbe: sealGray",
-                                      initialvalue=data.get("avatar","red"),parent=self.window)
+        avatar=choose(self.window,"Avatar","Avatar auswählen",[("red","Rot"),("blue","Blau"),("sealWhite","Weiße Robbe"),("sealGray","Graue Robbe")],initial=data.get("avatar","red"),photo=self.avatar_photo)
         if avatar is None: return
         try:
             if key: self.profiles.edit(key,name,avatar)
@@ -612,7 +634,7 @@ class App:
         self.render()
 
     def delete_profile(self,key):
-        if not messagebox.askyesno("Profil löschen","Profil samt Merkliste und Verlauf löschen?"): return
+        if choose(self.window,"Profil löschen","Profil samt Merkliste und Verlauf löschen?",[(False,"Nein"),(True,"Ja, löschen")],initial=False) is not True: return
         try: self.profiles.delete(key)
         except ValueError as error: messagebox.showwarning("Profil",str(error))
         self.render()
@@ -747,6 +769,9 @@ class App:
             self.session_keys={}
 
     def render(self):
+        if self.window.grab_current() is not None:
+            self.window.after(250,self.render)
+            return
         if self.profile_timer is not None:
             self.window.after_cancel(self.profile_timer)
             self.profile_timer=None
@@ -858,8 +883,9 @@ class App:
             status = self.process.returncode
             self.process = None
             self.collect_journal()
-            self.window.deiconify()
-            self.window.attributes("-fullscreen",True)
+            if not self.standby:
+                self.window.deiconify()
+                self.window.attributes("-fullscreen",True)
             if self.play_focus is not None and self.play_focus.winfo_exists():
                 self.play_focus.focus_set()
             self.play_drive = None
