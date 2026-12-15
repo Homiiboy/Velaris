@@ -9,6 +9,21 @@ from pathlib import Path
 AVATARS = ("red","blue","sealWhite","sealGray")
 MAX_PROFILES = 5
 
+from functools import lru_cache
+
+@lru_cache(maxsize=32)
+def volume_identity(drive, dev):
+    try:
+        for link in Path("/dev/disk/by-uuid").iterdir():
+            try:
+                if link.stat().st_rdev == dev:
+                    return "uuid:"+link.name
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return str(drive.path)
+
 def media_key(path, drive):
     # Stable across remounts if the volume UUID is available, otherwise use mount path.
     relative = path.relative_to(drive.path) if drive else path
@@ -16,10 +31,7 @@ def media_key(path, drive):
     if drive:
         try:
             dev = drive.path.stat().st_dev
-            for link in Path("/dev/disk/by-uuid").iterdir():
-                if link.stat().st_rdev == dev:
-                    volume = "uuid:"+link.name
-                    break
+            volume = volume_identity(drive,dev)
         except OSError:
             pass
     return hashlib.sha256((volume+"\0"+str(relative)).encode()).hexdigest()
