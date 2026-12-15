@@ -12,7 +12,7 @@ from collections import OrderedDict
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageTk, ImageOps, ImageDraw
+from PIL import Image, ImageTk, ImageOps, ImageDraw, ImageFont
 from library import scan, CATEGORIES
 from metadata import title_for, matches, clean_title
 from devices import snapshot, owner
@@ -132,6 +132,9 @@ class App:
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.status = ""
         self.standby = False
+        self.render_retry = None
+        self.episode_page = 0
+        self.episode_page_size = 12
         self.remote = Remote()
         self.ipc_dir = tempfile.TemporaryDirectory(prefix="velaris-")
         self.ipc_path = Path(self.ipc_dir.name)/"mpv.sock"
@@ -162,7 +165,7 @@ class App:
         import queue
         # Schedule before dispatch: modal dialogs run a nested Tk event loop.
         self.window.after(80,self.poll_remote)
-        for _ in range(16):
+        for _ in range(8):
             try: key = self.remote.events.get_nowait()
             except queue.Empty: break
             if key == "CEC_READY": continue
@@ -306,6 +309,8 @@ class App:
 
     def select(self, category):
         self.detail = None
+        if category != self.category:
+            self.query = self.genre_filter = self.year_filter = ""
         self.category = category
         self.hero_index = 0
         self.offsets.clear()
@@ -435,7 +440,11 @@ class App:
                 pixels = pixels.copy()
                 draw = ImageDraw.Draw(pixels)
                 draw.rectangle((0,0,w,max(4,h//30)),fill=ACCENT)
-                draw.text((10,h//2),fallback[:22],fill="white")
+                try:
+                    font = ImageFont.truetype("DejaVuSans.ttf",max(10,min(20,w//10)))
+                    draw.text((8,h//2),fallback[:18],fill="white",font=font)
+                except (OSError, UnicodeError):
+                    pass
             image = ImageTk.PhotoImage(pixels)
             cost = w * h * 4
             if cost <= self.photo_budget:
@@ -524,6 +533,7 @@ class App:
         self.detail_origin = self.focus_id
         self.detail = media.path
         self.season = None
+        self.episode_page = 0
         self.focus_id = "detail:play"
         self.render()
 
@@ -534,7 +544,12 @@ class App:
 
     def choose_season(self, season):
         self.season = season
+        self.episode_page = 0
         self.focus_id = "season:"+str(season)
+        self.render()
+
+    def page_episodes(self, delta):
+        self.episode_page = max(0,self.episode_page+delta)
         self.render()
 
     def detail_view(self, media, width):
@@ -578,7 +593,16 @@ class App:
             for number in sorted(seasons):
                 self.button(bar,"Staffel "+str(number) if number>=0 else "Weitere Episoden",
                             lambda n=number:self.choose_season(n),"season:"+str(number),True,number==self.season).pack(side="left",padx=3)
-            for item in seasons[self.season]:
+            episodes = seasons[self.season]
+            self.episode_page = min(self.episode_page, (len(episodes)-1)//self.episode_page_size)
+            start = self.episode_page*self.episode_page_size
+            end = min(start+self.episode_page_size,len(episodes))
+            paging = tk.Frame(self.content,bg=BG)
+            paging.pack(fill="x",pady=6)
+            self.text(paging,f"Episoden {start+1}–{end} / {len(episodes)}",14,True).pack(side="left")
+            if start: self.button(paging,"‹ Vorherige",lambda:self.page_episodes(-1),"episodes:prev",True).pack(side="right",padx=4)
+            if end < len(episodes): self.button(paging,"Weitere ›",lambda:self.page_episodes(1),"episodes:next",True).pack(side="right",padx=4)
+            for item in episodes[start:end]:
                 ep = item.metadata
                 title = (f"E{ep.episode}  ·  " if ep.episode is not None else "")+(ep.title or clean_title(item.path.stem))
                 row = tk.Frame(self.content,bg=BG)
@@ -610,11 +634,13 @@ class App:
 
     def choose_profile(self,key):
         self.profile=key
+        self.query = self.genre_filter = self.year_filter = ""
         self.manage_profiles=False
         self.select("Start")
 
     def picker(self):
         self.profile=None
+        self.query = self.genre_filter = self.year_filter = ""
         self.detail=None
         self.focus_id=None
         self.manage_profiles=False
@@ -715,7 +741,7 @@ class App:
 
     def render_profile_hero(self):
         self.profile_timer=None
-        if self.profile is not None or not self.profile_hero.winfo_exists():
+        if self.closing or self.profile is not None or not self.profile_hero.winfo_exists():
             return
         hero=self.profile_hero
         for child in hero.winfo_children():
@@ -768,10 +794,20 @@ class App:
             self.journal=None
             self.session_keys={}
 
+    def retry_render(self):
+        self.render_retry = None
+        self.render()
+
     def render(self):
-        if self.window.grab_current() is not None:
-            self.window.after(250,self.render)
+        if self.closing:
             return
+        if self.window.grab_current() is not None:
+            if self.render_retry is None:
+                self.render_retry = self.window.after(250,self.retry_render)
+            return
+        if self.render_retry is not None:
+            self.window.after_cancel(self.render_retry)
+            self.render_retry = None
         if self.profile_timer is not None:
             self.window.after_cancel(self.profile_timer)
             self.profile_timer=None
@@ -784,7 +820,7 @@ class App:
         if self.profile is None:
             self.profile_view()
             return
-        width = max(640,self.window.winfo_screenwidth()-64)
+        width = max(320,self.window.winfo_screenwidth()-64)
         header = tk.Frame(self.window,bg=BG)
         header.pack(fill="x",padx=32,pady=(12,4))
         tk.Label(header,text="VELARIS",font=("Sans",25,"bold"),fg=self.accent(),bg=BG).pack(side="left")
@@ -792,7 +828,7 @@ class App:
         self.button(header,"↻  USB",self.refresh,"usb").pack(side="right")
         self.button(header,"Filter",self.filter_dialog,"filter").pack(side="right",padx=4)
         self.button(header,"Suche",self.search_dialog,"search").pack(side="right",padx=4)
-        self.button(header,self.profiles.data[self.profile]["name"],self.picker,"profiles").pack(side="right",padx=8)
+        self.button(header,self.profiles.data[self.profile]["name"][:20],self.picker,"profiles").pack(side="right",padx=8)
         nav = tk.Frame(self.window,bg=BG)
         nav.pack(fill="x",padx=32,pady=(0,8))
         for cat in ["Start", *CATEGORIES.values(),"Meine Liste","Verlauf"]:
@@ -850,7 +886,7 @@ class App:
         self.reveal(target)
 
     def play(self, media):
-        if self.process is not None or (self.scan_task is not None and not self.scan_silent):
+        if self.standby or self.process is not None or (self.scan_task is not None and not self.scan_silent):
             return
         if not media.path.is_file():
             messagebox.showwarning("Velaris", "Datenträger nicht verfügbar. Bitte aktualisieren.")
@@ -891,8 +927,9 @@ class App:
             self.play_drive = None
             if self.removed_during_play:
                 self.removed_during_play = False
-                messagebox.showwarning("Velaris", "USB-Datenträger wurde entfernt.")
-            elif status != 0:
+                if not self.standby:
+                    messagebox.showwarning("Velaris", "USB-Datenträger wurde entfernt.")
+            elif status != 0 and not self.standby:
                 messagebox.showerror("Velaris", "Wiedergabe fehlgeschlagen. Prüfe Datei, Codec und USB-Verbindung.")
             if self.scan_pending:
                 self.refresh()
@@ -902,6 +939,8 @@ class App:
     def close(self):
         self.closing = True
         self.remote.close()
+        if self.render_retry is not None:
+            self.window.after_cancel(self.render_retry)
         if self.auto_scan_timer is not None:
             self.window.after_cancel(self.auto_scan_timer)
         if self.process is not None and self.process.poll() is None:
