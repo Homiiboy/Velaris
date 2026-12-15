@@ -11,9 +11,9 @@ On Debian-based desktop Linux with Python 3.10+ as the regular desktop user:
 bash install.sh
 ~/.local/bin/velaris-hdmi
 ```
-The installer downloads dependencies once and registers desktop autostart. Enable desktop automatic login in the OS separately if unattended startup is desired. The desktop must mount removable drives; use the USB refresh button to rescan. For a manually mounted drive launch with `VELARIS_MEDIA_ROOT=/path/to/drive ~/.local/bin/velaris-hdmi`.
+The installer downloads dependencies once and registers desktop autostart. Enable desktop automatic login in the OS separately if unattended startup is desired. The desktop must mount removable drives; Velaris detects mounted drives automatically. The USB refresh button remains available. For a manually mounted drive launch with `VELARIS_MEDIA_ROOT=/path/to/drive ~/.local/bin/velaris-hdmi`.
 
-Place media in Movies, Series, Anime, Anime Movies, Cartoons or Animation at the drive root or inside Velaris/. Optional poster.jpg / poster.png / folder.jpg alongside videos. Use arrows, Enter, Escape, F11, Ctrl+Q. mpv handles playback; q returns to the library. USB removal during playback is not yet handled explicitly.
+Place media in Movies, Series, Anime, Anime Movies, Cartoons or Animation at the drive root or inside Velaris/. Optional poster.jpg / poster.png / folder.jpg alongside videos. Use arrows, Enter, Escape, F11, Ctrl+Q. mpv handles playback; q returns to the library. Removing the active mounted drive stops the player and triggers a catalog refresh.
 
 ## Next stages
 - Validate boot, removable-drive mounting, playback and navigation on target board.
@@ -31,8 +31,14 @@ python3 -m unittest -v test_library.py
 python3 -m py_compile library.py velaris.py
 bash -n install.sh
 ```
-The catalog scanner runs in a worker thread. Playback returns focus to the previous control and reports nonzero mpv exits. Tests cover categories, artwork inheritance, missing and empty drives, deduplication and symlinks. Physical hardware, desktop autostart and actual codec playback still require validation. Automatic hotplug remains a later phase.
+The catalog scanner runs in a worker thread. Playback returns focus to the previous control and reports nonzero mpv exits. Tests cover categories, artwork inheritance, missing and empty drives, deduplication and symlinks. Physical hardware, desktop autostart and actual codec playback still require validation. See phase 3 below for hotplug support.
 
 ## Phase 2 — shared TV design
 
 The fullscreen UI now uses the shared Velaris brand.json, category accents, manually cycled hero artwork, horizontal paged poster rails and directional focus navigation. Add backdrop.jpg, backdrop.png, fanart.jpg or fanart.png alongside a movie or series poster; nested media inherit artwork. The installer copies the shared brand file from the monorepo. Test the UI at 720p and 1080p, check D-pad navigation across rails, missing artwork and playback return. No automatic hero rotation or HDMI-CEC integration yet. UI and hardware tests remain pending.
+
+## Phase 3 — USB hotplug
+
+Mounted drives under /media/<user> and /run/media/<user> are checked in a worker approximately every 1.5 seconds, with mount identities from Linux mountinfo to distinguish replacement drives. Multiple mounted drives are supported. Changes during a scan trigger a fresh scan; changes during playback are deferred unless the active drive disappears, in which case mpv is stopped. The desktop/OS remains responsible for mounting and filesystem support; no privileged auto-mounter or formatting is included. Manual refresh handles file additions to an already mounted drive.
+
+Run: `python3 -m unittest -v test_library.py test_devices.py` and `python3 -m py_compile library.py devices.py velaris.py`. Hardware checks: attach two drives, remove one while browsing, swap drives with identical labels, remove the active drive during playback, and reconnect. Verify focus, catalog counts and no stale entries. Automated and physical testing remain pending unless separately run.
