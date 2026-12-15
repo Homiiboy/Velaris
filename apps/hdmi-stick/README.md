@@ -63,3 +63,7 @@ The startup picker uses the TV APK's left profile rail, shared avatar PNGs, whit
 ## Phase 7 — TV visual parity pass
 
 Larger cinematic hero with horizontal and bottom shading, quieter inactive navigation, larger poster cards with white focus borders, and horizontal detail actions. The existing profile picker and MPV overlay remain unchanged. Tkinter approximates Android rendering; exact visual parity, 720p/1080p layouts, D-pad focus and playback regression checks still require runtime testing. Run `python3 -m unittest discover -v` and `python3 -m py_compile *.py` before hardware validation.
+
+## Phase 8 — performance pass
+
+Library scanning is submitted before the loading view is rendered. The catalog is indexed by path and category, and media identity keys are memoized until the catalog or drives change. A Tk PhotoImage LRU cache uses an estimated 32 MiB pixel budget (not a total process memory limit), in addition to the bounded Pillow cache. Native Pillow gradient operations replace per-pixel Python loops. Mount changes invalidate artwork caches; normal refreshes retain unchanged images using file timestamps. The existing screen design and mpv player remain unchanged. The two-second startup target is not measured or guaranteed. Run `python3 -m unittest discover -v` and `python3 -m py_compile *.py`; benchmark cold startup, category navigation, memory and USB swaps on Raspberry Pi 4/5. Local validation was blocked by unavailable GitHub DNS in the execution environment.
