@@ -36,10 +36,11 @@ def artwork(path, modified, width, height, hero=False):
         source.thumbnail((max(width * 2, 400), max(height * 2, 400)))
         image = ImageOps.fit(source.convert("RGB"), (width, height))
     if hero:
-        # Keep the left-aligned text legible regardless of artwork.
-        mask = Image.new("L", (width, 1))
-        mask.putdata([int(245 - 205 * x / max(1, width - 1)) for x in range(width)])
-        image = Image.composite(Image.new("RGB", image.size, BG), image, mask.resize(image.size))
+        # TV-style horizontal and bottom cinematic gradients.
+        mask = Image.new("L", (width, height))
+        left = [int(248 - 238 * (x / max(1, width - 1)) ** .65) for x in range(width)]
+        mask.putdata([255 - (255 - a) * (255 - int(240 * (y / max(1, height - 1)) ** 4)) // 255 for y in range(height) for a in left])
+        image = Image.composite(Image.new("RGB", image.size, BG), image, mask)
     return image
 
 def picture(path, width, height, hero=False):
@@ -259,7 +260,9 @@ class App:
         return "break"
 
     def button(self, parent, text, command, key, content=False, selected=False, **kwargs):
-        resting = self.accent() if selected else SURFACE
+        is_nav = key.startswith("nav:")
+        is_poster = key.startswith("rail:")
+        resting = self.accent() if selected else BG if is_nav or is_poster else SURFACE
         button = tk.Button(parent, text=text, command=command, bg=resting,
                            fg=BG if selected and self.category!="Start" else "white",
                            activebackground=self.accent(), activeforeground=BG,
@@ -269,7 +272,7 @@ class App:
         button.in_content = content
         def focused(_):
             self.focus_id = key
-            button.configure(highlightbackground=self.accent())
+            button.configure(highlightbackground="white" if is_poster else self.accent())
             self.reveal(button)
         button.bind("<FocusIn>", focused)
         button.bind("<FocusOut>", lambda _: button.configure(highlightbackground=BG))
@@ -321,7 +324,7 @@ class App:
     def add_rail(self,name,media,width):
         if not media:
             return
-        card_width = max(100,min(160,(width-70)//6))
+        card_width = max(100,min(196,(width-70)//6))
         card_height = int(card_width*1.5)
         limit = max(1,(width-28)//(card_width+16))
         offset = min(self.offsets.get(name,0),max(0,len(media)-limit))
@@ -346,7 +349,7 @@ class App:
                                "rail:"+name+":"+str(offset+index),True,
                                image=image,compound="top",wraplength=card_width,justify="left")
             card.rail,card.rail_index = name,index
-            card.pack(side="left",padx=(0,8),anchor="n")
+            card.pack(side="left",padx=(0,12),anchor="n")
 
     def display_title(self, media):
         if media.show:
@@ -394,11 +397,13 @@ class App:
         self.text(info,meta.overview or "Keine lokale Beschreibung vorhanden.",16,wraplength=width-24,justify="left").pack(anchor="w",pady=10)
         queue = episode_queue(media,self.items,owner(media.path,self.drives))
         first = next((m for m in queue if self.state(m).get("position",0)>0 and not self.state(m).get("seen")),next((m for m in queue if not self.state(m).get("seen")),queue[0]))
-        self.button(info,"▶  Weiterschauen" if self.state(first).get("position",0)>0 and not self.state(first).get("seen") else "▶  Abspielen",lambda:self.play(first),"detail:play",True,True).pack(anchor="w",pady=8)
+        actions = tk.Frame(info,bg=BG)
+        actions.pack(anchor="w",pady=8)
+        self.button(actions,"▶  Weiterschauen" if self.state(first).get("position",0)>0 and not self.state(first).get("seen") else "▶  Abspielen",lambda:self.play(first),"detail:play",True,True).pack(side="left",padx=(0,8))
         favorite=self.key_for(media,True) in self.profiles.data[self.profile]["favorites"]
-        self.button(info,"✓ Meine Liste" if favorite else "+ Meine Liste",lambda:self.toggle_favorite(media),"detail:favorite",True).pack(anchor="w")
+        self.button(actions,"✓ Meine Liste" if favorite else "+ Meine Liste",lambda:self.toggle_favorite(media),"detail:favorite",True).pack(side="left",padx=(0,8))
         if not media.show:
-            self.button(info,"Als ungesehen markieren" if self.state(media).get("seen") else "Als gesehen markieren",lambda:self.mark_seen(media),"detail:seen",True).pack(anchor="w")
+            self.button(actions,"Als ungesehen markieren" if self.state(media).get("seen") else "Als gesehen markieren",lambda:self.mark_seen(media),"detail:seen",True).pack(side="left")
         if meta.cast:
             self.text(info,"Besetzung: "+", ".join(meta.cast[:15]),14,True,wraplength=width-24,justify="left").pack(anchor="w",pady=8)
         if media.show:
@@ -649,7 +654,7 @@ class App:
             self.detail_view(selected,width)
         elif media:
             if self.category!="Verlauf": media = self.grouped(media)
-            self.hero(media,width,max(220,min(350,self.window.winfo_screenheight()//3)))
+            self.hero(media,width,max(240,min(520,int(self.window.winfo_screenheight()*.46))))
             if self.category=="Start":
                 resume=sorted([m for m in self.items if self.state(m).get("position",0)>0 and not self.state(m).get("seen")],key=lambda m:self.state(m).get("updated",0),reverse=True)
                 self.add_rail("Weiterschauen",resume,width)
