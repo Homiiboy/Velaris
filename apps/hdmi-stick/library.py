@@ -18,6 +18,7 @@ class Media:
     show: Path | None = None
     show_metadata: Metadata = Metadata()
     show_poster: Path | None = None
+    episode_thumb: Path | None = None
 
 def roots():
     configured = os.environ.get("VELARIS_MEDIA_ROOT")
@@ -74,14 +75,14 @@ def _scan(drives=None):
                         for parent in (path.parent, *path.parent.parents):
                             if not parent.resolve().is_relative_to(boundary):
                                 break
-                            poster = next((p for p in (parent / (path.stem + ".jpg"), parent / "poster.jpg", parent / "poster.png", parent / "folder.jpg") if p.is_file() and contained(p, boundary)), None)
+                            poster = next((p for p in (parent / (path.stem + "-poster.jpg"), parent / (path.stem + "-poster.png"), parent / (path.stem + ".jpg"), parent / "poster.jpg", parent / "poster.png", parent / "folder.jpg") if p.is_file() and contained(p, boundary)), None)
                             if poster or parent.resolve() == boundary:
                                 break
                         backdrop = None
                         for parent in (path.parent, *path.parent.parents):
                             if not parent.resolve().is_relative_to(boundary):
                                 break
-                            backdrop = next((p for p in (parent / "backdrop.jpg", parent / "backdrop.png", parent / "fanart.jpg", parent / "fanart.png") if p.is_file() and contained(p, boundary)), None)
+                            backdrop = next((p for p in (parent / (path.stem + "-fanart.jpg"), parent / (path.stem + "-fanart.png"), parent / "backdrop.jpg", parent / "backdrop.png", parent / "fanart.jpg", parent / "fanart.png") if p.is_file() and contained(p, boundary)), None)
                             if backdrop or parent.resolve() == boundary:
                                 break
                         relative = path.relative_to(root)
@@ -91,5 +92,6 @@ def _scan(drives=None):
                             shows[show] = (read_candidates([show/"tvshow.nfo",show/"metadata.json"],boundary),
                                            next((p for p in (show/"poster.jpg",show/"poster.png",show/"folder.jpg") if p.is_file() and contained(p,boundary)),None))
                         show_meta, show_poster = shows.get(show,(Metadata(),None))
-                        result.setdefault(path.resolve(), Media(path, category, poster, backdrop,meta,show,show_meta,show_poster))
+                        thumb = next((p for p in (path.with_name(path.stem+"-thumb.jpg"), path.with_name(path.stem+"-thumb.png"), path.with_suffix(".jpg"), path.with_suffix(".png")) if p.is_file() and contained(p,boundary)),None)
+                        result.setdefault(path.resolve(), Media(path, category, poster, backdrop,meta,show,show_meta,show_poster,thumb))
     return sorted(result.values(), key=lambda m: (m.category, str(m.path).casefold())), warnings
