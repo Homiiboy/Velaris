@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageTk, ImageOps
 from library import scan, CATEGORIES
 from devices import snapshot, owner
+from player import command
 
 def load_brand():
     here = Path(__file__).resolve().parent
@@ -379,7 +380,7 @@ class App:
         self.play_drive = owner(media.path, self.drives)
         self.removed_during_play = False
         try:
-            self.process = subprocess.Popen(["mpv","--fullscreen","--no-terminal","--no-config","--save-position-on-quit","--resume-playback=yes","--hwdec=auto-safe","--",str(media.path)])
+            self.process = subprocess.Popen(command(media, self.items, self.play_drive))
         except OSError as error:
             self.status = str(error)
             messagebox.showerror("Velaris",self.status)
