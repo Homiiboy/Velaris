@@ -17,7 +17,8 @@ start)
   opts=ro,nodev,nosuid,noexec
   case "$type" in
     vfat|exfat|ntfs|ntfs3) opts="$opts,uid=$(id -u velaris),gid=$(id -g velaris),umask=022";;
-    ext2|ext3|ext4) opts="$opts,noload";;
+    ext2) ;;
+    ext3|ext4) opts="$opts,noload";;
     *) exit 1;;
   esac
   mount -t "$type" -o "$opts" "$dev" "$target"
