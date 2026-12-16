@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CastButton, MediaPlayerState, useMediaStatus, useRemoteMediaClient, useStreamPosition } from 'react-native-google-cast';
 import { VideoAirPlayButton } from 'expo-video';
 import type { VideoPlayer } from 'expo-video';
@@ -17,12 +17,15 @@ type Props={
 export function CastControls({session,item,source,info,playbackUrl,player}:Props){
  const client=useRemoteMediaClient(); const status=useMediaStatus(); const position=useStreamPosition(5); const loaded=useRef('');
  const positionRef=useRef<number|null>(null);
+ const [error,setError]=useState('');
+ const [attempt,setAttempt]=useState(0);
+ useEffect(()=>{if(!client){loaded.current='';setError('')}},[client]);
  useEffect(()=>{player.allowsExternalPlayback=true},[player]);
  useEffect(()=>{positionRef.current=position},[position]);
 
  useEffect(()=>{
-   if(!client||!source||!playbackUrl||loaded.current===item.Id)return;
-   loaded.current=item.Id; player.pause();
+   if(!client||!playbackUrl||loaded.current===item.Id)return;
+   loaded.current=item.Id; setError('');player.pause();
    const start=(item.UserData?.PlaybackPositionTicks||0)/10_000_000;
    const contentType=playbackUrl.includes('.m3u8')||playbackUrl.includes('TranscodingContainer=ts')?'application/x-mpegURL':'video/mp4';
    client.loadMedia({
@@ -37,17 +40,22 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
          images:[{url:getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag)}]
        }
      }
-   }).then(()=>reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(start),PlayMethod:source.TranscodingUrl?'Transcode':source.DirectStreamUrl?'DirectStream':'DirectPlay'})).catch(()=>{loaded.current=''});
- },[client,source?.Id,playbackUrl,item.Id]);
+   }).then(()=>reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(start),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'})).catch(()=>{loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')});
+ },[client,source?.Id,playbackUrl,item.Id,attempt]);
 
  useEffect(()=>{
-   if(!client||position==null||!source)return;
-   reportPlaybackProgress(session,{ItemId:item.Id,MediaSourceId:source.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(position),IsPaused:status?.playerState===MediaPlayerState.PAUSED,PlayMethod:source.TranscodingUrl?'Transcode':source.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{});
+   if(!client||position==null||loaded.current!==item.Id)return;
+   reportPlaybackProgress(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(position),IsPaused:status?.playerState===MediaPlayerState.PAUSED,PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{});
  },[position]);
 
- useEffect(()=>()=>{const finalPosition=positionRef.current;if(client&&source&&finalPosition!=null)reportPlaybackStopped(session,{ItemId:item.Id,MediaSourceId:source.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(finalPosition),PlayMethod:source.TranscodingUrl?'Transcode':source.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})},[client,source?.Id]);
+ useEffect(()=>()=>{const finalPosition=positionRef.current;if(client&&finalPosition!=null)reportPlaybackStopped(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(finalPosition),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})},[client,source?.Id]);
 
  return <View style={styles.wrap}>
+   {!!error&&<View><Text style={styles.hint}>{error}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(a=>a+1)}><Text style={styles.name}>Erneut versuchen</Text></Pressable></View>}
+   {!!client&&<View style={styles.option}>
+    <Pressable accessibilityRole="button" onPress={()=>{void (status?.playerState===MediaPlayerState.PAUSED?client.play():client.pause()).catch(()=>{})}}><Text style={styles.name}>{status?.playerState===MediaPlayerState.PAUSED?'▶ Weiter':'Ⅱ Pause'}</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>{void client.stop().catch(()=>{})}}><Text style={styles.name}>■ Stopp</Text></Pressable>
+   </View>
    <View style={styles.option}><CastButton style={styles.cast}/><View><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
    {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
  </View>;
