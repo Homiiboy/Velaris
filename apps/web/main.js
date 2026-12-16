@@ -31,7 +31,7 @@ function activeView(revision,user){return revision===viewRevision&&session()?.us
 function stopHero(){if(heroTimer)clearInterval(heroTimer);heroTimer=null}
 const glyphs={home:'⌂',movies:'▣',series:'▤',anime:'✦',animeMovies:'★',animation:'◈',cartoons:'✿',favorites:'♥',collections:'▦',youtube:'▶'};
 
-function header(s){return {'X-Emby-Authorization':'MediaBrowser Client="Velaris Web", Device="Web PWA", DeviceId="'+deviceId+'", Version="3.0.1"'+(s?.token?', Token="'+s.token+'"':'')}} 
+function header(s){return {'X-Emby-Authorization':'MediaBrowser Client="Velaris Web", Device="Web PWA", DeviceId="'+deviceId+'", Version="4.0.0"'+(s?.token?', Token="'+s.token+'"':'')}} 
 function base(s){return s.url.replace(/\/+$/,'')}
 async function api(path,options={},s=session()){const r=await fetch(base(s)+path,{...options,headers:{...header(s),...(options.headers||{})}});if(!r.ok)throw Error('Jellyfin HTTP '+r.status);if(r.status===204)return null;return r.json()}
 function image(item,type='Primary',w=500){const s=session();if(!s||!item?.Id)return '';const tag=type==='Backdrop'?item.BackdropImageTags?.[0]:item.ImageTags?.[type]||(type==='Primary'?item.PrimaryImageTag:null);if(!tag)return '';return base(s)+'/Items/'+encodeURIComponent(item.Id)+'/Images/'+type+'?maxWidth='+w+'&quality=85&tag='+encodeURIComponent(tag)+'&api_key='+encodeURIComponent(s.token)}
@@ -99,7 +99,24 @@ function profilePicker(){
   if(!editing){state.active=i;viewRevision++;await load();return}
   const saved=read(p),name=(typeof saved.name==='string'&&saved.name.trim())?saved.name:p.name;
   const editor=app.querySelector('#profile-editor');editor.hidden=false;
-  editor.innerHTML='<h2>Profil bearbeiten</h2><p class="hint">Anzeigename und Farbe gelten nur in dieser PWA. Dein Jellyfin-Konto bleibt unverändert.</p><label>Anzeigename<input id="profile-display-name" maxlength="30" value="'+esc(name)+'"></label><div class="profile-color-options">'+colors.map(color=>'<button type="button" class="profile-color-choice" data-color="'+color+'" style="background:'+color+'" aria-label="Farbe '+color+'"></button>').join('')+'</div><div class="profile-editor-actions"><button type="button" id="profile-save" class="primary">Speichern</button><button type="button" id="profile-cancel" class="secondary">Abbrechen</button></div>';
+  editor.innerHTML='<h2>Profil bearbeiten</h2><p class="hint">Anzeigename und Farbe gelten nur in dieser PWA. Das Profilbild wird zentral auf Jellyfin gespeichert.</p><label>Anzeigename<input id="profile-display-name" maxlength="30" value="'+esc(name)+'"></label><div class="profile-color-options">'+colors.map(color=>'<button type="button" class="profile-color-choice" data-color="'+color+'" style="background:'+color+'" aria-label="Farbe '+color+'"></button>').join('')+'</div><div class="profile-editor-actions"><button type="button" id="profile-save" class="primary">Speichern</button><button type="button" id="profile-cancel" class="secondary">Abbrechen</button></div>';
+  const upload=document.createElement('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';upload.setAttribute('aria-label','Gemeinsames Profilbild auswählen');
+  const label=document.createElement('label');label.textContent='Gemeinsames Profilbild (Jellyfin)';label.appendChild(upload);editor.querySelector('.profile-editor-actions').before(label);
+  upload.onchange=async()=>{
+   const file=upload.files?.[0];if(!file)return;
+   upload.disabled=true;
+   try{
+    if(file.size>8*1024*1024)throw Error('Profilbild zu groß (maximal 8 MB).');
+    const bitmap=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+    const edge=Math.min(bitmap.width,bitmap.height);canvas.getContext('2d').drawImage(bitmap,(bitmap.width-edge)/2,(bitmap.height-edge)/2,edge,edge,0,0,512,512);bitmap.close();
+    const encoded=canvas.toDataURL('image/jpeg',.9).split(',')[1];
+    const response=await fetch(base(p)+'/Users/'+encodeURIComponent(p.userId)+'/Images/Primary',{method:'POST',headers:{...header(p),'Content-Type':'image/jpeg'},body:encoded});
+    if(!response.ok)throw Error('Jellyfin HTTP '+response.status);
+    profileImages.delete(profileImageKey(p));refresh();
+   }catch(error){alert('Profilbild konnte nicht gespeichert werden: '+error.message)}
+   finally{upload.disabled=false;upload.value=''}
+  };
   let chosen=colors.includes(saved.color)?saved.color:colors[i%colors.length];
   const mark=()=>editor.querySelectorAll('[data-color]').forEach(el=>el.classList.toggle('selected',el.dataset.color===chosen));mark();
   editor.querySelector('.profile-color-options').onclick=e=>{const button=e.target.closest('[data-color]');if(button){chosen=button.dataset.color;mark()}};
@@ -457,7 +474,7 @@ async function detail(id){
     try{
      if(!canPlay)return fail('Bitte zuerst einen Film oder eine Episode auswählen.');
      if(typeof VelarisCastBridge==='undefined'||typeof VelarisCastBridge.open!=='function'){
-      return fail('Cast Bridge nicht geladen. Bitte Velaris aktualisieren (Version 3.0.1).');
+      return fail('Cast Bridge nicht geladen. Bitte Velaris aktualisieren (Version 4.0.0).');
      }
      VelarisCastBridge.open(item,account);
     }catch(error){
