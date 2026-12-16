@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { CastButton, useRemoteMediaClient } from 'react-native-google-cast';
 import { colors, design } from '@/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useVelarisTheme } from '@/context/ThemeContext';
@@ -41,6 +42,7 @@ export function VelarisHeader({scope='home',collectionId,home=false,overlay=fals
   const scroller=useRef<ScrollView>(null);
   const tabEnds=useRef<number[]>([]);
   const {session,profiles}=useAuth();
+  const castClient=useRemoteMediaClient();
   const {accentColor}=useVelarisTheme();
   const sectionAccents = design.categoryAccents;
   const sectionKey = scope === 'animeMovies' ? 'animeMovies' : scope;
@@ -86,6 +88,7 @@ export function VelarisHeader({scope='home',collectionId,home=false,overlay=fals
         </Pressable>
       </View>
       <View style={styles.actions}>
+        <CastButton accessibilityLabel="Chromecast verbinden oder trennen" style={[styles.castButton,{tintColor:castClient?sectionAccent:'#FFFFFF'}]}/>
         <Pressable accessibilityRole="button" accessibilityLabel={`Suche in ${sectionName}`}
           style={({pressed})=>[styles.actionTouch,pressed&&styles.actionTouchPressed]} onPress={search}>
           <SearchGlyph/>
@@ -144,6 +147,7 @@ const styles=StyleSheet.create({
   back:{fontSize:31,color:colors.text,fontWeight:'600',lineHeight:36,textAlign:'center',includeFontPadding:false},
   brand:{fontSize:18,color:colors.text,fontWeight:'900',letterSpacing:1.0,flexShrink:1},
   brandPurple:{color:colors.accent},
+  castButton:{width:40,height:44,backgroundColor:'transparent'},
   actions:{flexDirection:'row',alignItems:'center',gap:1,flexShrink:0},
   actionTouch:{width:37,height:40,borderRadius:12,alignItems:'center',justifyContent:'center'},
   actionTouchPressed:{opacity:0.72,transform:[{scale:1.10}]},
