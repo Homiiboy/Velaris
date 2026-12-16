@@ -24,6 +24,7 @@ Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräte
 - Cineastische Startseite mit Hero, Weiterschauen, Empfehlungen und Top 10.
 - Filme, Serien, Anime, Anime Filme, Animation, Cartoons und Sammlungen.
 - Detailansichten, Suche, Staffel- und Episodenauswahl.
+- Global Clean Minimal: transparente, randlose Aktionen in Web/PWA, Smartphone und TV; sichtbarer Tastatur-/D-Pad-Fokus.
 - Clean-Minimal-Player mit weißen, randlosen Bedienelementen, 10-Sekunden-Sprüngen, Audio- und Untertitelauswahl.
 - Intro-/Abspann-Skip und automatische nächste Folge, soweit von Server und Client unterstützt.
 - Chromecast auf Web/PWA und Smartphone; AirPlay auf nativen iOS-Geräten.
