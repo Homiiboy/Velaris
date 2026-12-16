@@ -79,7 +79,7 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
     <Pressable accessibilityRole="button" onPress={()=>{void (status?.playerState===MediaPlayerState.PAUSED?client.play():client.pause()).catch(()=>{})}}><Text style={styles.name}>{status?.playerState===MediaPlayerState.PAUSED?'▶ Weiter':'Ⅱ Pause'}</Text></Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="10 Sekunden vor" onPress={()=>{void client.seek({position:Math.min(item.RunTimeTicks?item.RunTimeTicks/10_000_000:Infinity,(position??0)+10)}).catch(()=>{})}}><Text style={styles.name}>10 ↷</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={()=>{stoppedByUser.current=true;void client.stop().then(()=>setIdle(true)).catch(()=>{stoppedByUser.current=false;setError('Stopp fehlgeschlagen.')})}}><Text style={styles.name}>■ Stopp</Text></Pressable>
-   </View>
+   </View>}
    {!!client&&!idle&&<View style={styles.option}>
     <Pressable accessibilityRole="button" onPress={()=>setTrackMenu(trackMenu==='audio'?null:'audio')}><Text style={styles.name}>Audio</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={()=>setTrackMenu(trackMenu==='text'?null:'text')}><Text style={styles.name}>Untertitel</Text></Pressable>
