@@ -1271,3 +1271,5 @@ button:disabled{cursor:wait;opacity:.65}
 /* Cast phase 3: active connection indicator, independent of media playback. */
 .shell>.top .top-actions #velaris-cast-home.cast-connected .velaris-cast-icon{stroke:var(--accent,#7c5cfc)!important}
 #velaris-cast-dialog #velaris-cast-disconnect[hidden]{display:none!important}
+
+.shell>.top .top-actions #velaris-cast-home.cast-status-unknown .velaris-cast-icon{stroke:#aaa!important;opacity:.65}
