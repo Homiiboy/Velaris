@@ -1,0 +1,47 @@
+name: Repair mobile Expo SDK 57 dependencies
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mobile-sdk57-repair.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mobile-sdk57-repair
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update dependencies and lockfile together
+        run: |
+          npm install --package-lock-only --ignore-scripts expo@~57.0.34 expo-build-properties@~57.0.24 expo-constants@~57.0.25 expo-linking@~57.0.14 expo-image-picker@~57.0.22 expo-router@~57.0.32
+          npm ci
+      - name: Commit resolved dependencies
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Fix Expo SDK 57 patch dependencies and lockfile"
+            git push origin HEAD:main
+          fi
+      - name: Verify Expo and TypeScript
+        run: |
+          npx expo install --check
+          npx -y expo-doctor
+          npm run typecheck
+      - name: Verify generated Android Gradle pin
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          grep -F 'androidx.mediarouter:mediarouter:1.8.1' android/build.gradle
