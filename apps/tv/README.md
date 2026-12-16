@@ -5,7 +5,11 @@
   <img src="branding/VelarisBannerTV.png" alt="Velaris TV Banner" width="320" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 2.2.2**, versionCode 12.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.0.0**, versionCode 13.
+
+## Unified Profiles
+
+Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über den Editor zentral gespeichert werden. Lokale Avatare bleiben als Fallback. Geräteabnahme steht aus.
 
 ## Funktionen
 
@@ -50,7 +54,7 @@ Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern di
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 2.2.2 / 12 |
+| Version / Code | 4.0.0 / 13 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
