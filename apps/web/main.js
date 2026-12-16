@@ -35,6 +35,42 @@ function header(s){return {'X-Emby-Authorization':'MediaBrowser Client="Velaris 
 function base(s){return s.url.replace(/\/+$/,'')}
 async function api(path,options={},s=session()){const r=await fetch(base(s)+path,{...options,headers:{...header(s),...(options.headers||{})}});if(!r.ok)throw Error('Jellyfin HTTP '+r.status);if(r.status===204)return null;return r.json()}
 function image(item,type='Primary',w=500){const s=session();if(!s||!item?.Id)return '';const tag=type==='Backdrop'?item.BackdropImageTags?.[0]:item.ImageTags?.[type]||(type==='Primary'?item.PrimaryImageTag:null);if(!tag)return '';return base(s)+'/Items/'+encodeURIComponent(item.Id)+'/Images/'+type+'?maxWidth='+w+'&quality=85&tag='+encodeURIComponent(tag)+'&api_key='+encodeURIComponent(s.token)}
+// Jellyfin user images are account-wide, unlike local Velaris appearance settings.
+const profileImages=new Map();
+function profileImageKey(p){return JSON.stringify([p.url,p.userId,p.token])}
+function profileAvatar(p,name=p?.name){
+ if(!p)return '';
+ const cached=profileImages.get(profileImageKey(p));
+ return '<span class="velaris-profile-initial">'+esc(name?.slice(0,1).toUpperCase()||'?')+'</span><img class="velaris-profile-image" alt="" data-profile-image="'+esc(String(state.sessions.indexOf(p)))+'"'+(cached?.url?' src="'+esc(cached.url)+'"':' hidden')+'>';
+}
+function hydrateProfileImages(root=app){
+ for(const img of root.querySelectorAll('img[data-profile-image]')){
+  const p=state.sessions[Number(img.dataset.profileImage)];if(!p)continue;
+  const key=profileImageKey(p);
+  const show=url=>{if(img.isConnected&&state.sessions[Number(img.dataset.profileImage)]===p&&url){img.src=url;img.hidden=false}};
+  let entry=profileImages.get(key);
+  if(!entry||Date.now()-entry.checked>60000){
+   const previous=entry;
+   entry={checked:Date.now(),url:previous?.url};
+   profileImages.set(key,entry);
+   entry.promise=(async()=>{
+    try{
+     const user=await api('/Users/Me',{},p);
+     const tag=user?.PrimaryImageTag;
+     if(!tag){entry.url=null;return null}
+     if(previous?.tag===tag&&previous.url){entry.tag=tag;return previous.url}
+     const response=await fetch(base(p)+'/Users/'+encodeURIComponent(p.userId)+'/Images/Primary?maxWidth=256&quality=90&tag='+encodeURIComponent(tag),{headers:header(p)});
+     if(!response.ok)throw Error('Profile image unavailable');
+     const blob=await response.blob();if(!blob.type.startsWith('image/'))throw Error('Invalid profile image');
+     entry.tag=tag;entry.url=URL.createObjectURL(blob);return entry.url;
+    }catch{return entry.url||null}
+   })();
+  }
+  if(entry.url)show(entry.url);
+  void entry.promise?.then(url=>{if(url)show(url);else if(img.isConnected){img.hidden=true;img.removeAttribute('src')}});
+  img.onerror=()=>{img.hidden=true};
+ }
+}
 function save(){
  try{
   if(state.sessions.length)localStorage.setItem(storageKey,JSON.stringify(state.sessions));
@@ -52,10 +88,11 @@ function profilePicker(){
  const colors=['#7c5cfc','#46d369','#ff6fae','#7dd3fc','#ffd43b','#ff8a00'];
  const key=(p)=>'velaris-profile-appearance-'+encodeURIComponent(p.url)+'-'+encodeURIComponent(p.userId);
  const read=(p)=>{try{return JSON.parse(localStorage.getItem(key(p))||'{}')||{}}catch{return {}}};
- const cards=()=>state.sessions.map((p,i)=>{const saved=read(p),color=colors.includes(saved.color)?saved.color:colors[i%colors.length],name=(typeof saved.name==='string'&&saved.name.trim())?saved.name.trim().slice(0,30):p.name;return '<button class="profile" data-profile="'+i+'" style="--profile-color:'+color+'"><div class="avatar profile-avatar">'+esc(name?.slice(0,1).toUpperCase()||'?')+'</div><span class="profile-name">'+esc(name)+'</span></button>'}).join('');
+ const cards=()=>state.sessions.map((p,i)=>{const saved=read(p),color=colors.includes(saved.color)?saved.color:colors[i%colors.length],name=(typeof saved.name==='string'&&saved.name.trim())?saved.name.trim().slice(0,30):p.name;return '<button class="profile" data-profile="'+i+'" style="--profile-color:'+color+'"><div class="avatar profile-avatar">'+profileAvatar(p,name)+'</div><span class="profile-name">'+esc(name)+'</span></button>'}).join('');
  app.innerHTML='<main class="auth-wrap profiles-screen profiles-cinematic-v42"><section class="profile-panel"><div class="logo">VELARIS</div><div class="eyebrow">DEIN PROFIL. DEINE WELT.</div><h1>Wer schaut gerade?</h1><p class="hint" id="profile-hint">Wähle dein Jellyfin-Profil.</p><div class="profiles">'+cards()+'</div><div class="profile-editor" id="profile-editor" hidden></div><div class="profile-actions"><button id="edit-profile" class="secondary add-profile" type="button">✎ Profile bearbeiten</button><button id="add-profile" class="secondary add-profile" type="button">＋ Profil hinzufügen</button><button id="remove-profile" class="secondary add-profile" type="button">Aktuelles Profil abmelden</button></div></section></main>';
  let editing=false;
- const refresh=()=>{app.querySelector('.profiles').innerHTML=cards();app.querySelector('#profile-hint').textContent=editing?'Profil auswählen und bearbeiten':'Wähle dein Jellyfin-Profil.';app.querySelector('#edit-profile').textContent=editing?'✓ Fertig':'✎ Profile bearbeiten'};
+ hydrateProfileImages();
+ const refresh=()=>{app.querySelector('.profiles').innerHTML=cards();hydrateProfileImages();app.querySelector('#profile-hint').textContent=editing?'Profil auswählen und bearbeiten':'Wähle dein Jellyfin-Profil.';app.querySelector('#edit-profile').textContent=editing?'✓ Fertig':'✎ Profile bearbeiten'};
  app.querySelector('.profiles').onclick=async event=>{
   const target=event.target.closest('[data-profile]');if(!target)return;
   const i=Number(target.dataset.profile),p=state.sessions[i];if(!p)return;
@@ -123,7 +160,7 @@ function openMobileCategories(){
  overlay.querySelector('#mobile-category-close').focus();
 }
 
-function layout(inner){viewRevision++;const sectionNames={home:'',movies:'FILME',series:'SERIEN',anime:'ANIME',animeMovies:'ANIME FILME',animation:'ANIMATION',cartoons:'CARTOONS',favorites:'MEINE LISTE',collections:'SAMMLUNGEN',youtube:'YOUTUBE'};const suffix=sectionNames[state.tab]||'';app.innerHTML='<div class="shell"><header class="top"><div class="logo category-logo">VELARIS'+(suffix?' <span class="brand-section">'+suffix+'</span>':'')+'</div>'+desktopNav()+'<div class="top-actions"><button type="button" class="pill velaris-cast-home" id="velaris-cast-home" aria-label="Chromecast-Geräte öffnen" title="Mit Chromecast verbinden">'+(typeof VelarisCastBridge!=='undefined'?VelarisCastBridge.icon:'▣')+'</button><button class="pill p9-settings-trigger" id="p9-settings" aria-label="Wiedergabeeinstellungen">▶</button><button class="pill p8-settings-trigger" id="p8-settings" aria-label="Startseite anpassen">⚙</button><button class="pill search-trigger" id="search" aria-label="Suche öffnen">⌕ <span>Suche</span></button><button class="avatar" id="profile" title="Profil wechseln">'+esc(session()?.name?.slice(0,1).toUpperCase())+'</button></div></header>'+mobileNav()+inner+'</div>';app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render()});app.querySelectorAll('[data-mobile-action]').forEach(b=>b.onclick=()=>{const id=b.dataset.mobileAction;if(id==='categories')return openMobileCategories();if(id==='profile')return profilePicker();state.tab=id;render()});app.querySelector('#profile').onclick=()=>{state.active=Math.max(0,Math.min(state.active,state.sessions.length-1));profilePicker()};app.querySelector('#search').onclick=searchUI;app.querySelector('#p8-settings').onclick=p8Customize;app.querySelector('#p9-settings').onclick=p9Settings;app.querySelector('#velaris-cast-home').onclick=()=>{if(typeof VelarisCastBridge==='undefined')return alert('Cast Bridge ist nicht verfügbar.');VelarisCastBridge.open(null,session())};p8Theme();
+function layout(inner){viewRevision++;const sectionNames={home:'',movies:'FILME',series:'SERIEN',anime:'ANIME',animeMovies:'ANIME FILME',animation:'ANIMATION',cartoons:'CARTOONS',favorites:'MEINE LISTE',collections:'SAMMLUNGEN',youtube:'YOUTUBE'};const suffix=sectionNames[state.tab]||'';app.innerHTML='<div class="shell"><header class="top"><div class="logo category-logo">VELARIS'+(suffix?' <span class="brand-section">'+suffix+'</span>':'')+'</div>'+desktopNav()+'<div class="top-actions"><button type="button" class="pill velaris-cast-home" id="velaris-cast-home" aria-label="Chromecast-Geräte öffnen" title="Mit Chromecast verbinden">'+(typeof VelarisCastBridge!=='undefined'?VelarisCastBridge.icon:'▣')+'</button><button class="pill p9-settings-trigger" id="p9-settings" aria-label="Wiedergabeeinstellungen">▶</button><button class="pill p8-settings-trigger" id="p8-settings" aria-label="Startseite anpassen">⚙</button><button class="pill search-trigger" id="search" aria-label="Suche öffnen">⌕ <span>Suche</span></button><button class="avatar" id="profile" title="Profil wechseln">'+profileAvatar(session())+'</button></div></header>'+mobileNav()+inner+'</div>';app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render()});app.querySelectorAll('[data-mobile-action]').forEach(b=>b.onclick=()=>{const id=b.dataset.mobileAction;if(id==='categories')return openMobileCategories();if(id==='profile')return profilePicker();state.tab=id;render()});app.querySelector('#profile').onclick=()=>{state.active=Math.max(0,Math.min(state.active,state.sessions.length-1));profilePicker()};app.querySelector('#search').onclick=searchUI;app.querySelector('#p8-settings').onclick=p8Customize;app.querySelector('#p9-settings').onclick=p9Settings;app.querySelector('#velaris-cast-home').onclick=()=>{if(typeof VelarisCastBridge==='undefined')return alert('Cast Bridge ist nicht verfügbar.');VelarisCastBridge.open(null,session())};hydrateProfileImages();p8Theme();
  installDesktopAtmosphere(app.querySelector('.shell'));
  // UI-Pass 6: a newly selected desktop category should never be hidden in the horizontal rail.
  if(window.matchMedia('(min-width:850px)').matches){
