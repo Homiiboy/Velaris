@@ -146,7 +146,7 @@ export default function HomeScreen() {
               {!!hero.Overview && <Text style={styles.heroOverview} numberOfLines={width<380?2:3}>{hero.Overview}</Text>}
               <View style={styles.heroButtons}>
                 <Pressable accessibilityRole="button" style={({pressed}) => [styles.play, pressed && styles.pressed]} onPress={() => router.push({ pathname: '/player/[id]', params: { id: hero.Id } })}>
-                  <PlayGlyph size={17} color="#101016"/><Text style={styles.playText}>Abspielen</Text>
+                  <PlayGlyph size={17} color="#FFFFFF"/><Text style={styles.playText}>Abspielen</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" style={({pressed}) => [styles.info, pressed && styles.pressed]} onPress={() => router.push({ pathname: '/details/[id]', params: { id: hero.Id } })}>
                   <View style={styles.infoIcon}><Text style={styles.infoIconText}>i</Text></View><Text style={styles.infoText}>Mehr Infos</Text>
