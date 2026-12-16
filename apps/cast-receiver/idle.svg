@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+<defs><radialGradient id="bg"><stop stop-color="#251840"/><stop offset="1" stop-color="#08080d"/></radialGradient><linearGradient id="logo"><stop stop-color="#b39bff"/><stop offset="1" stop-color="#7955f5"/></linearGradient></defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<g text-anchor="middle" font-family="Arial,sans-serif"><text x="960" y="506" font-size="168" font-weight="900" letter-spacing="32" fill="url(#logo)">VELARIS</text>
+<text x="960" y="595" font-size="30" letter-spacing="12" fill="#d0c4eb">DEIN STREAMING. DEINE WELT.</text>
+<text x="960" y="828" font-size="32" font-weight="bold" fill="#f3efff">Bereit zum Streamen</text><text x="960" y="879" font-size="24" fill="#b9b1cc">Wähle einen Film oder eine Serie auf deinem Gerät.</text></g>
+<g transform="translate(920 704)" fill="none" stroke="#ad95ff" stroke-width="7" stroke-linecap="round"><path d="M0 16V0H80V60H44 M0 32Q28 32 28 60 M0 46Q14 46 14 60"/><circle cx="0" cy="60" r="3" fill="#ad95ff"/></g>
+</svg>
