@@ -37,6 +37,8 @@ if _RECEIVER_ID and (len(_RECEIVER_ID) != 8 or any(c not in "0123456789ABCDEF" f
 _OWNER_LOCKS = {}
 _SESSION_APP = {}
 _PERSISTENT = set()  # Explicitly connected device IDs; stop media is not disconnect.
+_MEDIA_ITEMS = {}
+_THEMES = {'purple','green','yellow','red','orange','blue'}
 _DEFAULT_RECEIVER = "CC1AD845"
 
 
@@ -70,7 +72,7 @@ _CAST_PROFILE = {
 }
 
 
-def jellyfin_playback_info(item_id, user_id, token):
+def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None):
     body = json.dumps({
         "UserId": user_id,
         "IsPlayback": True,
@@ -80,6 +82,8 @@ def jellyfin_playback_info(item_id, user_id, token):
         "EnableTranscoding": True,
         "MaxStreamingBitrate": 12_000_000,
         "DeviceProfile": _CAST_PROFILE,
+        **({"AudioStreamIndex": audio} if audio is not None else {}),
+        **({"SubtitleStreamIndex": subtitle} if subtitle is not None else {}),
     }).encode("utf-8")
     req = Request(
         JELLYFIN_LOCAL + "/Items/" + quote(item_id) + "/PlaybackInfo",
@@ -94,7 +98,7 @@ def jellyfin_playback_info(item_id, user_id, token):
         return json.load(response)
 
 
-def cast_media_source(item_id, token, playback):
+def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
     """Return LAN URL and receiver MIME; never return an unplayable source path."""
     sources = playback.get("MediaSources") or []
     if not sources:
@@ -113,7 +117,7 @@ def cast_media_source(item_id, token, playback):
         and codecs.get("video") == "h264"
         and codecs.get("audio") in ("aac", "mp3")
     )
-    if can_direct:
+    if can_direct and audio is None and subtitle is None:
         params = {"Static": "true", "api_key": token}
         if source_id:
             params["MediaSourceId"] = source_id
@@ -121,7 +125,7 @@ def cast_media_source(item_id, token, playback):
         return url, "video/mp4", "Direct Play"
 
     transcoding = source.get("TranscodingUrl") or ""
-    if transcoding:
+    if transcoding and audio is None and subtitle is None:
         # A negotiated path is trusted only if it belongs to our Jellyfin
         # server. Never send credentials to an external playback endpoint.
         parts = urlsplit(urljoin(JELLYFIN_LOCAL + "/", transcoding))
@@ -148,6 +152,12 @@ def cast_media_source(item_id, token, playback):
         "api_key": token, "VideoCodec": "h264", "AudioCodec": "aac",
         "TranscodingContainer": "ts", "MaxStreamingBitrate": "12000000",
     }
+    if audio is not None:
+        params["AudioStreamIndex"] = audio
+    if subtitle is not None:
+        params["SubtitleStreamIndex"] = subtitle
+        if subtitle >= 0:
+            params["SubtitleMethod"] = "Encode"
     if source_id:
         params["MediaSourceId"] = source_id
     if session_id:
@@ -226,6 +236,7 @@ def stop_discovery():
             _ACTIVE.clear()
             _PERSISTENT.clear()
             _SESSION_APP.clear()
+            _MEDIA_ITEMS.clear()
         for cast in casts:
             try:
                 if cast.socket_client.is_alive():
@@ -331,6 +342,7 @@ def forget_session(device_id):
         _ACTIVE.pop(device_id, None)
         _PERSISTENT.discard(device_id)
         _SESSION_APP.pop(device_id, None)
+        _MEDIA_ITEMS.pop(device_id, None)
 
 
 def release_other_sessions(user_id, keep):
@@ -369,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(size)) if size else {}
 
     def handle_request(self, method):
-        if self.path not in ("/devices", "/status", "/connect", "/disconnect", "/play", "/control"):
+        if self.path not in ("/devices", "/status", "/connect", "/disconnect", "/play", "/control", "/tracks"):
             return self.answer(404, {"error": "Nicht gefunden."})
         token = self.headers.get("X-Velaris-Jellyfin-Token", "")
         if not token or len(token) > 512:
@@ -405,7 +417,10 @@ class Handler(BaseHTTPRequestHandler):
                                         "state": getattr(status, "player_state", None) or ("IDLE" if persistent else "UNKNOWN"),
                                         "idleReason": getattr(status, "idle_reason", None),
                                         "position": getattr(status, "current_time", None) or 0,
-                                        "duration": getattr(status, "duration", None) or 0})
+                                        "duration": getattr(status, "duration", None) or 0,
+                                        "tracks": _MEDIA_ITEMS.get(device_id, {}).get("tracks", []),
+                                        "audio": _MEDIA_ITEMS.get(device_id, {}).get("audio"),
+                                        "subtitle": _MEDIA_ITEMS.get(device_id, {}).get("subtitle")})
                 return self.answer(200, {"sessions": results})
             if method != "POST":
                 return self.answer(405, {"error": "Methode nicht erlaubt."})
@@ -440,10 +455,25 @@ class Handler(BaseHTTPRequestHandler):
                     if owner == user_id:
                         forget_session(device_id)
                     return self.answer(200, {"ok": True})
-            if self.path == "/play":
+            if self.path in ("/play", "/tracks"):
                 with owner_lock(user_id), device_lock(device_id):
                     cast = device_for(device_id, user_id, allow_new=True)
-                    item_id = str(data.get("itemId", ""))
+                    previous = _MEDIA_ITEMS.get(device_id, {})
+                    changing = self.path == "/tracks"
+                    if changing:
+                        device_for(device_id, user_id)
+                        if not previous:
+                            raise ValueError("Keine aktive Medienquelle.")
+                    item_id = str(previous.get("itemId") if changing else data.get("itemId", ""))
+                    audio = data.get("audio", previous.get("audio") if changing else None)
+                    subtitle = data.get("subtitle", previous.get("subtitle") if changing else None)
+                    theme = data.get("theme", previous.get("theme", "purple"))
+                    if not isinstance(theme, str) or theme not in _THEMES:
+                        theme = "purple"
+                    if any(v is not None and (type(v) is not int or v < -1 or v > 10000) for v in (audio, subtitle)):
+                        raise ValueError("Ungültige Spur.")
+                    if audio == -1:
+                        raise ValueError("Ungültige Audiospur.")
                     if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
                         raise ValueError("Ungültige Jellyfin-Medien-ID.")
                     item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
@@ -453,16 +483,26 @@ class Handler(BaseHTTPRequestHandler):
                     cast = connected_cast(device_id, user_id)
                     # Select a playable receiver source before sending LOAD. The TV
                     # fetches it over LAN; the PWA's Tailscale URL is not usable there.
-                    playback = jellyfin_playback_info(item_id, user_id, token)
-                    url, mime, mode = cast_media_source(item_id, token, playback)
+                    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle)
+                    streams = (playback.get("MediaSources") or [{}])[0].get("MediaStreams") or []
+                    tracks = [{"index": t.get("Index"), "type": t.get("Type"), "name": t.get("DisplayTitle") or t.get("Language") or str(t.get("Index"))}
+                              for t in streams if t.get("Type") in ("Audio", "Subtitle") and isinstance(t.get("Index"), int)]
+                    if audio is not None and not any(t["index"] == audio and t["type"] == "Audio" for t in tracks):
+                        raise ValueError("Audiospur nicht verfügbar.")
+                    if subtitle is not None and subtitle != -1 and not any(t["index"] == subtitle and t["type"] == "Subtitle" for t in tracks):
+                        raise ValueError("Untertitel nicht verfügbar.")
+                    url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
+                    position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000)
                     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
-                    target = launch_receiver(cast) if _RECEIVER_ID or device_id in _PERSISTENT else _DEFAULT_RECEIVER
+                    target = launch_receiver(cast)
                     cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
-                                                     app_id=target,
+                                                     media_info={"customData": {"theme": theme}},
+                                                     current_time=position,
                                                      stream_type="BUFFERED")
                     with _LOCK:
                         _ACTIVE[device_id] = user_id
                         _SESSION_APP[device_id] = target
+                        _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme}
                     return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
                                              "mode": mode})
             if self.path == "/control":
@@ -475,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                         cast.media_controller.play()
                     elif action == "stop":
                         cast.media_controller.stop()
+                        _MEDIA_ITEMS.pop(device_id, None)
                         if device_id not in _PERSISTENT:
                             forget_session(device_id)
                     elif action == "seek":
