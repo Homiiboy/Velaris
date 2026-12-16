@@ -6,7 +6,7 @@
   <img src="assets/banners/VelarisBannerTV.png" alt="Velaris TV Banner" width="320" />
 </p>
 
-Velaris ist ein plattformübergreifender Streaming-Client für den eigenen Jellyfin-Server – mit einer einheitlichen, cineastischen Oberfläche für Fernseher, Smartphone und Browser.
+Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients für Fernseher, Smartphone und Browser sowie einem eigenständigen HDMI-Stick für lokale Offline-Medien.
 
 ## Versionen
 
@@ -15,6 +15,7 @@ Velaris ist ein plattformübergreifender Streaming-Client für den eigenen Jelly
 | [Android TV / Google TV](apps/tv/README.md) | **4.0.0** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **4.0.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **4.0.0** | HTML / CSS / JavaScript |
+| [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
 
 Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräteabnahme sind separate Schritte. Die zuletzt bestätigte Web/PWA-Stable-Basis ist [3.0.0](apps/web/RELEASE_3.0.0.md).
 
@@ -22,7 +23,7 @@ Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräte
 
 Jellyfin ist die zentrale Quelle für das Profilbild pro Benutzerkonto. Web/PWA laden und ändern das Bild im Profileditor; Smartphone lädt das Serverbild und kann eigene Fotos oder Velaris-Avatare hochladen; TV lädt das Serverbild in der Profilauswahl und kann integrierte Avatare hochladen. Bestehende lokale Bilder bleiben als Fallback erhalten, solange kein Serverbild vorhanden ist. Eine automatische Migration lokaler Bilder erfolgt nicht, damit vorhandene Serverbilder nicht überschrieben werden. Anzeigename und Theme bleiben gerätespezifisch.
 
-Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die untere Navigation, Chromecast-Thread-Recovery und aktualisierter PWA-Cache. 4.0.0 ist der Quellcode-Stand; Build-, Geräte- und Synchronisationstests stehen aus. Die Portable-Version ist nicht Teil dieses verifizierten Updates.
+Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die untere Navigation, Chromecast-Thread-Recovery und aktualisierter PWA-Cache. 4.0.0 ist der Quellcode-Stand; Build-, Geräte- und Synchronisationstests stehen aus. Der HDMI Stick besitzt eine separate Versionierung und lokale Offline-Profile.
 
 ## Funktionen
 
@@ -37,6 +38,18 @@ Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die u
 - Native Smartphone-Downloads für die Offline-Nutzung.
 
 **TV 4.0.0:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
+
+## Velaris HDMI Stick 1.0.0
+
+Eigenständige Linux-Medienoberfläche für Raspberry Pi 4/5 oder kompatible Debian-Mini-PCs mit HDMI-Ausgang. Spielt lokale Filme und Serien von USB-Medien ohne Jellyfin oder Internetverbindung ab.
+
+- TV-orientierte Oberfläche mit Hero, Kategorien, Postern, Suche und Detailseiten.
+- Lokale Profile, Favoriten, Verlauf und Wiedergabefortschritt.
+- Nativer mpv-Player mit transparenten Bedienelementen, Audio- und Untertitelauswahl.
+- USB-Hotplug, lokale NFO-/JSON-Metadaten und optionales HDMI-CEC.
+- Velaris-OS-Provisionierung mit Kiosk-Modus, Boot-Logo und Update-/Rollback-Skripten.
+
+Version 1.0.0 bezeichnet den Quellcode-Stand. Ein fertiges OS-Image, Software-Testlauf und physische Hardwareabnahme stehen noch aus. Das zentrale Jellyfin-Profilbildsystem der Version 4.0.0 ist nicht Bestandteil des Offline-Sticks.
 
 ## Installation und Entwicklung
 
@@ -75,6 +88,18 @@ docker compose up -d --build
 
 [Docker, Tailscale, PWA und Cast Bridge](apps/web/README.md) · [ZimaOS-App-Verwaltung](zimaos/README.md)
 
+### HDMI Stick
+
+Auf einem Debian-basierten Linux-System mit grafischer Sitzung:
+
+```bash
+cd apps/hdmi-stick
+bash install.sh
+~/.local/bin/velaris-hdmi
+```
+
+[Stick-Installation, Velaris OS und Testplan](apps/hdmi-stick/README.md)
+
 ## Projektstruktur
 
 | Ordner | Inhalt |
@@ -82,6 +107,7 @@ docker compose up -d --build
 | `apps/tv` | Native TV-App |
 | `apps/mobile` | Native Smartphone-App |
 | `apps/web` | Web/PWA und Cast Bridge |
+| `apps/hdmi-stick` | Eigenständiger HDMI-Stick und Velaris-OS-Provisionierung |
 | `packages/velaris-design` | Gemeinsames Designsystem |
 | `assets` | Logos, Banner und Avatare |
 | `scripts` | Asset-Synchronisation und Konsistenztests |
@@ -89,7 +115,7 @@ docker compose up -d --build
 | `services` | Ergänzende Dienste und experimentelle Integrationen |
 | `zimaos` | ZimaOS-App-Definition |
 
-Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kategorienavigation. Die Clients teilen [Designregeln](packages/velaris-design/brand.json), aber keine gemeinsame UI-Runtime. Jellyfin bleibt die zentrale Quelle für Benutzer, Medien und Fortschritt.
+Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kategorienavigation. Die Clients teilen [Designregeln](packages/velaris-design/brand.json), aber keine gemeinsame UI-Runtime. Für die vernetzten Clients bleibt Jellyfin die zentrale Quelle für Benutzer, Medien und Fortschritt. Der HDMI Stick speichert Profile und Fortschritt lokal.
 
 ## Hinweise
 
