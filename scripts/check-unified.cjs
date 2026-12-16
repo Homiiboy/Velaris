@@ -71,8 +71,8 @@ check(!tvMain.includes('if(focused)v.bringToFront()'),
 check(webStyles.includes('.shell .rows .media-section>.rail>.poster') &&
   webStyles.includes('calc((100% - 3 * var(--desktop-rail-gap)) / 4)'),
   'Desktop standard row must target four posters');
-check(webMain.includes('function resumeCard(item)') &&
-  webStyles.includes('.resume-art') && webStyles.includes('aspect-ratio:16/9'),
+check(/function\s+resumeCard\s*\(\s*item\s*(?:,|\))/.test(webMain) &&
+  webStyles.includes('.resume-art') && /\.resume-art\s*\{[^}]*aspect-ratio\s*:\s*16\s*\/\s*9\b/.test(webStyles),
   'Desktop Continue Watching must use landscape cards');
 check(webStyles.includes('@media(max-width:849px){.resume-pair'),
   'Mobile PWA resume layout must be preserved');
