@@ -1,4 +1,4 @@
-# Velaris Cast Receiver – Phase 1–5
+# Velaris Cast Receiver – Phase 1–7
 
 Experimental custom Google Cast Web Receiver, separate from the existing 4.0.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Existing sender application IDs are deliberately unchanged.
 
@@ -21,10 +21,14 @@ The shared Android/iOS header now includes the native CastButton. The existing r
 ## Phase 5 — Web/PWA lifecycle
 Foreground polling, visibility/online refresh, deduplicated status requests, guarded controls, account-scoped indicators and serialized bridge device switches. Logout attempts to disconnect the account's sessions; profile selection stops monitoring without automatically stopping playback. A lost receiver requires explicit reconnection. No physical or runtime validation yet.
 
+## Phase 6 — standby lifecycle
+Explicit standby overlay follows CAF IDLE, LOAD and playback events. Sender status distinguishes media end, stop and errors; standard SDK shutdown still applies.
+
+## Phase 7 — playback polish
+Read-only TV overlay with title, subtitle, progress, elapsed/duration, pause/loading indicators and ten-second visibility timeout during playback. Native and bridge controls use ten-second seeks. Receiver supports a whitelisted theme name in media customData; sender theme propagation and remote audio/subtitle selection are not yet wired. CAF retains its own transport UI; exact visual parity and overlap require device testing.
+
 ## Next phases
 
-6. Verify stop, end of media, errors and return to idle without disconnect.
-7. Polish receiver playback UI.
 8. Test on Chromecast and Google TV, including HLS, direct play, CORS and network reachability.
 
 No credentials are embedded, no application ID is fabricated, and no existing sender is switched to this receiver. This is unregistered, undeployed source code; hardware tests are pending.
