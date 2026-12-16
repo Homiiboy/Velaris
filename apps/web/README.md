@@ -1,6 +1,10 @@
 # Velaris Web & PWA
 
-Installierbarer Jellyfin-Client für Desktop und Smartphone-Browser. **Version 3.0.1**. Die zuletzt bestätigte Stable-Basis ist [3.0.0](RELEASE_3.0.0.md).
+Installierbarer Jellyfin-Client für Desktop und Smartphone-Browser. **Version 4.0.0**. Die zuletzt bestätigte Stable-Basis ist [3.0.0](RELEASE_3.0.0.md).
+
+## Unified Profiles
+
+Kopfzeile und Profilauswahl zeigen das zentrale Jellyfin-Profilbild. Im Profileditor kann ein eigenes Bild hochgeladen werden. Ohne Serverbild bleibt der Initialbuchstabe sichtbar. Die Upload-Funktion benötigt passende Jellyfin-Rechte.
 
 ## Funktionen
 
@@ -70,6 +74,6 @@ Lokaler UI-Test aus `apps/web`: `python3 -m http.server 8080`. Für vollständig
 
 Safari nutzt natives HLS, andere Browser hls.js 1.7.3. Jellyfin entscheidet über Direct Play und Transcoding. Sitzungs-Tokens liegen im lokalen Browserspeicher; Passwörter werden nicht gespeichert. Nur vertrauenswürdige Geräte und HTTPS nutzen. Offline-Streaming ist nicht implementiert.
 
-3.0.1 ist der aktuelle Quellcode; Deployment und erneute Browser-/iPhone-/Chromecast-Abnahme stehen separat aus.
+4.0.0 ist der aktuelle Quellcode; Deployment und erneute Browser-/iPhone-/Chromecast-Abnahme stehen separat aus.
 
 [Zur Projektübersicht](../../README.md)
