@@ -28,6 +28,13 @@ def load_brand():
             continue
     return {}
 
+def load_version():
+    try:
+        return (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip() or "unknown"
+    except OSError:
+        return "unknown"
+
+VERSION = load_version()
 BRAND = load_brand()
 THEME = BRAND.get("theme", {})
 BG = THEME.get("background", "#08080d")
@@ -76,7 +83,7 @@ def nearest(origin, candidates, direction):
 class App:
     def __init__(self):
         self.window = tk.Tk()
-        self.window.title("Velaris HDMI")
+        self.window.title(f"Velaris HDMI {VERSION}")
         self.window.configure(bg=BG)
         self.window.attributes("-fullscreen", True)
         self.window.bind("<Escape>", lambda _: self.home())
