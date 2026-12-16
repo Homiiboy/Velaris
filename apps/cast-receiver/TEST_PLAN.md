@@ -1,10 +1,12 @@
 # Cast acceptance plan
 
-Status: not executed. Software checks and hardware acceptance are separate.
+Status: software checks configured in GitHub Actions; results not yet confirmed. Hardware not executed. Software checks and hardware acceptance are separate.
 
 ## Software checks
 From repository root:
 - node --check apps/cast-receiver/receiver.js
+- node --test apps/cast-receiver/receiver.test.cjs
+- python -m unittest discover -s apps/web/cast-bridge -p test_server.py -v
 - node --check apps/web/cast-bridge.js
 - node --check apps/web/cast9.js
 - node --check apps/web/main.js
