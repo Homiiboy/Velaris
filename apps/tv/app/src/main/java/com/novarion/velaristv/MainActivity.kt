@@ -3147,16 +3147,9 @@ class MainActivity : Activity() {
     }
     private fun styleNavButton(button:Button,focused:Boolean) {
         val selected=button.isSelected
-        button.background=GradientDrawable().apply {
-            setColor(when {
-                selected -> VelarisDesign.color("accent",0xFF7C5CFC.toInt())
-                focused -> 0x442B2941
-                else -> Color.TRANSPARENT
-            })
-            cornerRadius=dp(24).toFloat()
-            if(focused)setStroke(dp(2),VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
-        }
-        button.setTextColor(if(selected && VelarisDesign.darkTextOnAccent()) 0xFF101016.toInt() else if(selected||focused)Color.WHITE else 0xCCDCDCE4.toInt())
+        button.background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+        button.setTextColor(if(focused) Color.WHITE else if(selected) VelarisDesign.color("accent",0xFF7C5CFC.toInt()) else 0xCCDCDCE4.toInt())
+        button.paint.isUnderlineText=focused
         button.typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
@@ -3189,7 +3182,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            view.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+            view.animate().scaleX(if(focused)1.06f else 1f).scaleY(if(focused)1.06f else 1f).setDuration(100).start()
         }
     }
 
@@ -3201,23 +3194,16 @@ class MainActivity : Activity() {
         stateListAnimator=null;elevation=0f
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
-            background=GradientDrawable().apply {
-                setColor(when {
-                    focused -> VelarisDesign.color("focus",0xFF7E57FF.toInt())
-                    primary -> Color.WHITE
-                    else -> 0xD034343B.toInt()
-                })
-                cornerRadius=dp(10).toFloat()
-                if(focused)setStroke(dp(2),VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
-            }
-            setTextColor(if(focused||!primary)Color.WHITE else 0xFF101016.toInt())
+            background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+            setTextColor(if(focused) Color.WHITE else if(primary) Color.WHITE else 0xFFE0E0E8.toInt())
+            paint.isUnderlineText=focused
         }
         style(false)
         setOnClickListener{click()}
         setOnFocusChangeListener{v,focused->
             style(focused)
             // Focus ring, no overscan/cropped scaling at screen edges.
-            v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+            v.animate().scaleX(if(focused)1.06f else 1f).scaleY(if(focused)1.06f else 1f).setDuration(110).start()
         }
     }
 
@@ -3229,13 +3215,9 @@ class MainActivity : Activity() {
         stateListAnimator=null;elevation=0f
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
-            background=GradientDrawable().apply {
-                setColor(if(focused)VelarisDesign.color("focus",0xFF7E57FF.toInt())
-                    else VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
-                cornerRadius=dp(10).toFloat()
-                if(focused)setStroke(dp(2),VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
-            }
-            setTextColor(Color.WHITE)
+            background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+            setTextColor(if(focused) Color.WHITE else 0xFFE0E0E8.toInt())
+            paint.isUnderlineText=focused
         }
         style(false)
         setOnClickListener{click()}
