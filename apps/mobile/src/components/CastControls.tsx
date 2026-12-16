@@ -19,13 +19,22 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
  const positionRef=useRef<number|null>(null);
  const [error,setError]=useState('');
  const [attempt,setAttempt]=useState(0);
+ const [idle,setIdle]=useState(false);
+ const observedPlayback=useRef(false);
+ const stoppedByUser=useRef(false);
+ useEffect(()=>{setIdle(false);observedPlayback.current=false;stoppedByUser.current=false},[item.Id,client]);
+ useEffect(()=>{
+  const state=status?.playerState;
+  if(state===MediaPlayerState.PLAYING||state===MediaPlayerState.PAUSED||state===MediaPlayerState.BUFFERING){observedPlayback.current=true;setIdle(false)}
+  else if(state===MediaPlayerState.IDLE&&(observedPlayback.current||stoppedByUser.current)){setIdle(true)}
+ },[status?.playerState]);
  useEffect(()=>{if(!client){loaded.current='';setError('')}},[client]);
  useEffect(()=>{player.allowsExternalPlayback=true},[player]);
  useEffect(()=>{positionRef.current=position},[position]);
 
  useEffect(()=>{
    if(!client||!playbackUrl||loaded.current===item.Id)return;
-   loaded.current=item.Id; setError('');player.pause();
+   loaded.current=item.Id; setError('');setIdle(false);observedPlayback.current=false;stoppedByUser.current=false;player.pause();
    const start=(item.UserData?.PlaybackPositionTicks||0)/10_000_000;
    const contentType=playbackUrl.includes('.m3u8')||playbackUrl.includes('TranscodingContainer=ts')?'application/x-mpegURL':'video/mp4';
    client.loadMedia({
@@ -44,17 +53,18 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
  },[client,source?.Id,playbackUrl,item.Id,attempt]);
 
  useEffect(()=>{
-   if(!client||position==null||loaded.current!==item.Id)return;
+   if(!client||position==null||loaded.current!==item.Id||idle||status?.playerState===MediaPlayerState.IDLE)return;
    reportPlaybackProgress(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(position),IsPaused:status?.playerState===MediaPlayerState.PAUSED,PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{});
- },[position]);
+ },[position,idle,status?.playerState]);
 
  useEffect(()=>()=>{const finalPosition=positionRef.current;if(client&&finalPosition!=null)reportPlaybackStopped(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(finalPosition),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})},[client,source?.Id]);
 
  return <View style={styles.wrap}>
    {!!error&&<View><Text style={styles.hint}>{error}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(a=>a+1)}><Text style={styles.name}>Erneut versuchen</Text></Pressable></View>}
-   {!!client&&<View style={styles.option}>
+   {!!client&&idle&&<View style={styles.option}><Text style={styles.hint}>Verbunden · Bereit zum Streamen</Text></View>}
+   {!!client&&!idle&&<View style={styles.option}>
     <Pressable accessibilityRole="button" onPress={()=>{void (status?.playerState===MediaPlayerState.PAUSED?client.play():client.pause()).catch(()=>{})}}><Text style={styles.name}>{status?.playerState===MediaPlayerState.PAUSED?'▶ Weiter':'Ⅱ Pause'}</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={()=>{void client.stop().catch(()=>{})}}><Text style={styles.name}>■ Stopp</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>{stoppedByUser.current=true;void client.stop().then(()=>setIdle(true)).catch(()=>{stoppedByUser.current=false;setError('Stopp fehlgeschlagen.')})}}><Text style={styles.name}>■ Stopp</Text></Pressable>
    </View>
    <View style={styles.option}><CastButton style={styles.cast}/><View><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
    {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
