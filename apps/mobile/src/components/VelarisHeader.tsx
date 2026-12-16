@@ -88,7 +88,7 @@ export function VelarisHeader({scope='home',collectionId,home=false,overlay=fals
         </Pressable>
       </View>
       <View style={styles.actions}>
-        <CastButton accessibilityLabel="Chromecast verbinden oder trennen" style={[styles.castButton,{tintColor:castClient?sectionAccent:'#FFFFFF'}]}/>
+        <CastButton accessibilityLabel="Chromecast verbinden oder trennen" style={styles.castButton} tintColor={castClient?sectionAccent:'#FFFFFF'}/>
         <Pressable accessibilityRole="button" accessibilityLabel={`Suche in ${sectionName}`}
           style={({pressed})=>[styles.actionTouch,pressed&&styles.actionTouchPressed]} onPress={search}>
           <SearchGlyph/>
