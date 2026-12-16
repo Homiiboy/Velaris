@@ -1,5 +1,5 @@
-/* Velaris Web Google Cast sender — default media receiver, no custom receiver. */
-const P9_CAST_RECEIVER_ID='CC1AD845';
+/* Velaris Web Google Cast sender — registered Velaris custom receiver. */
+const P9_CAST_RECEIVER_ID='8D3B0BB9';
 // The Google Cast Web Sender SDK is not supported by Safari/iOS PWA.
 // Never put this third-party script in the critical path of local playback.
 function p9CastClientEligible(){
