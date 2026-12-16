@@ -34,6 +34,8 @@ _MAX_BODY = 4096
 _RECEIVER_ID = os.getenv("VELARIS_CAST_APP_ID", "").strip().upper()
 if _RECEIVER_ID and (len(_RECEIVER_ID) != 8 or any(c not in "0123456789ABCDEF" for c in _RECEIVER_ID)):
     raise ValueError("VELARIS_CAST_APP_ID must be an eight-digit Cast application ID")
+_OWNER_LOCKS = {}
+_SESSION_APP = {}
 _PERSISTENT = set()  # Explicitly connected device IDs; stop media is not disconnect.
 _DEFAULT_RECEIVER = "CC1AD845"
 
@@ -223,6 +225,7 @@ def stop_discovery():
             _DEVICES.clear()
             _ACTIVE.clear()
             _PERSISTENT.clear()
+            _SESSION_APP.clear()
         for cast in casts:
             try:
                 if cast.socket_client.is_alive():
@@ -242,6 +245,9 @@ def device_for(device_id, user_id, allow_new=False):
         owner = _ACTIVE.get(device_id)
     if cast is None:
         raise ValueError("Chromecast nicht gefunden. Bitte Geräte erneut suchen.")
+    if owner is not None and not session_alive(device_id, cast):
+        forget_session(device_id)
+        owner = None
     if owner is not None and owner != user_id:
         raise PermissionError("Dieses Gerät wird von einem anderen Profil verwendet.")
     if owner is None and not allow_new:
@@ -254,6 +260,11 @@ def device_lock(device_id):
         return _DEVICE_LOCKS.setdefault(device_id, threading.RLock())
 
 
+def owner_lock(user_id):
+    with _LOCK:
+        return _OWNER_LOCKS.setdefault(user_id, threading.RLock())
+
+
 def connected_cast(device_id, user_id):
     """Call only under the device lock; Python threads cannot be restarted."""
     cast = device_for(device_id, user_id, allow_new=True)
@@ -263,6 +274,7 @@ def connected_cast(device_id, user_id):
             with _LOCK:
                 _ACTIVE.pop(device_id, None)
                 _PERSISTENT.discard(device_id)
+                _SESSION_APP.pop(device_id, None)
                 cast = pychromecast.get_chromecast_from_cast_info(
                     cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
                 )
@@ -280,6 +292,7 @@ def connected_cast(device_id, user_id):
             with _LOCK:
                 _ACTIVE.pop(device_id, None)
                 _PERSISTENT.discard(device_id)
+                _SESSION_APP.pop(device_id, None)
                 cast = pychromecast.get_chromecast_from_cast_info(
                     cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
                 )
@@ -309,15 +322,30 @@ def launch_receiver(cast):
 def session_alive(device_id, cast):
     if not cast.socket_client.is_alive():
         return False
-    if device_id in _PERSISTENT:
-        return receiver_app(cast) == (_RECEIVER_ID or _DEFAULT_RECEIVER)
-    return receiver_app(cast) is not None
+    expected = _SESSION_APP.get(device_id)
+    return bool(expected and receiver_app(cast) == expected)
 
 
 def forget_session(device_id):
     with _LOCK:
         _ACTIVE.pop(device_id, None)
         _PERSISTENT.discard(device_id)
+        _SESSION_APP.pop(device_id, None)
+
+
+def release_other_sessions(user_id, keep):
+    """Call under the owner lock, never while holding another device lock."""
+    with _LOCK:
+        ids = [key for key, owner in _ACTIVE.items() if owner == user_id and key != keep]
+    for key in ids:
+        with device_lock(key):
+            with _LOCK:
+                if _ACTIVE.get(key) != user_id:
+                    continue
+                cast = _DEVICES.get(key)
+            if cast is not None and session_alive(key, cast):
+                cast.quit_app()
+            forget_session(key)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -365,8 +393,8 @@ class Handler(BaseHTTPRequestHandler):
                         with _LOCK:
                             if _ACTIVE.get(device_id) != user_id:
                                 continue
-                        cast = device_for(device_id, user_id)
-                        if not session_alive(device_id, cast):
+                            cast = _DEVICES.get(device_id)
+                        if cast is None or not session_alive(device_id, cast):
                             forget_session(device_id)
                             continue
                         status = cast.media_controller.status
@@ -386,24 +414,34 @@ class Handler(BaseHTTPRequestHandler):
             if not device_id or len(device_id) > 80:
                 raise ValueError("Ungültige Chromecast-ID.")
             if self.path == "/connect":
-                with device_lock(device_id):
-                    cast = connected_cast(device_id, user_id)
-                    target = launch_receiver(cast)
-                    with _LOCK:
-                        _ACTIVE[device_id] = user_id
-                        _PERSISTENT.add(device_id)
-                    return self.answer(200, {"ok": True, "device": cast.name,
-                                             "deviceId": device_id, "receiver": target,
-                                             "customReceiver": bool(_RECEIVER_ID)})
+                with owner_lock(user_id):
+                    with device_lock(device_id):
+                        device_for(device_id, user_id, allow_new=True)
+                    release_other_sessions(user_id, device_id)
+                    with device_lock(device_id):
+                        cast = connected_cast(device_id, user_id)
+                        target = launch_receiver(cast)
+                        with _LOCK:
+                            _ACTIVE[device_id] = user_id
+                            _PERSISTENT.add(device_id)
+                            _SESSION_APP[device_id] = target
+                        return self.answer(200, {"ok": True, "device": cast.name,
+                                                 "deviceId": device_id, "receiver": target,
+                                                 "customReceiver": bool(_RECEIVER_ID)})
             if self.path == "/disconnect":
-                with device_lock(device_id):
-                    cast = device_for(device_id, user_id)
-                    if session_alive(device_id, cast):
+                with owner_lock(user_id), device_lock(device_id):
+                    with _LOCK:
+                        owner = _ACTIVE.get(device_id)
+                        cast = _DEVICES.get(device_id)
+                    if owner is not None and owner != user_id:
+                        raise PermissionError("Dieses Gerät wird von einem anderen Profil verwendet.")
+                    if owner == user_id and cast is not None and session_alive(device_id, cast):
                         cast.quit_app()
-                    forget_session(device_id)
+                    if owner == user_id:
+                        forget_session(device_id)
                     return self.answer(200, {"ok": True})
             if self.path == "/play":
-                with device_lock(device_id):
+                with owner_lock(user_id), device_lock(device_id):
                     cast = device_for(device_id, user_id, allow_new=True)
                     item_id = str(data.get("itemId", ""))
                     if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
@@ -424,10 +462,11 @@ class Handler(BaseHTTPRequestHandler):
                                                      stream_type="BUFFERED")
                     with _LOCK:
                         _ACTIVE[device_id] = user_id
+                        _SESSION_APP[device_id] = target
                     return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
                                              "mode": mode})
             if self.path == "/control":
-                with device_lock(device_id):
+                with owner_lock(user_id), device_lock(device_id):
                     cast = device_for(device_id, user_id)
                     action = data.get("action")
                     if action == "pause":
