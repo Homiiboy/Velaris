@@ -4,3 +4,9 @@ cast-media-player{width:100%;height:100%;display:block;--background-color:#08080
 #preview[hidden]{display:none}
 #preview img{width:100%;height:100%;object-fit:contain}
 #preview-note{position:absolute;bottom:2%;width:100%;text-align:center;color:#aaa;font-size:14px}
+
+#standby{position:fixed;inset:0;pointer-events:none;background:#08080d;display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .35s ease}
+#standby img{width:100%;height:100%;object-fit:contain}
+#standby[hidden]{display:none}
+#standby-message{position:absolute;bottom:7%;width:100%;text-align:center;color:#ddd;font-size:clamp(14px,1.4vw,27px)}
+@media(prefers-reduced-motion:reduce){#standby{transition:none}}
