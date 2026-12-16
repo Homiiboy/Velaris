@@ -125,5 +125,19 @@
       "posterAspectRatio": "2:3"
     },
     "note": "YouTube is displayed only when supported by the individual platform."
+  },
+  "controls": {
+    "style": "clean-minimal",
+    "background": "transparent",
+    "borderWidth": 0,
+    "textColor": "#FFFFFF",
+    "activeColor": "theme-accent",
+    "focus": "visible-on-keyboard-and-dpad",
+    "preserve": [
+      "touch-targets",
+      "media-cards",
+      "form-fields",
+      "dialog-surfaces"
+    ]
   }
 }
