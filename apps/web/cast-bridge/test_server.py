@@ -144,5 +144,41 @@ class CastDiscoveryLifecycleTests(unittest.TestCase):
             self.assertEqual(bridge.discover(force=True)[0]["id"], "later-device")
 
 
+class CastSessionTests(unittest.TestCase):
+    def tearDown(self):
+        bridge.stop_discovery()
+
+    def test_track_selection(self):
+        info = {"MediaSources": [{"Id":"source","Container":"mp4"}]}
+        url, mime, _ = bridge.cast_media_source(ITEM, TOKEN, info, 2, 3)
+        self.assertIn("AudioStreamIndex=2", url)
+        self.assertIn("SubtitleStreamIndex=3", url)
+        self.assertIn("SubtitleMethod=Encode", url)
+        self.assertEqual(mime, "application/vnd.apple.mpegurl")
+
+    def test_subtitle_off(self):
+        info = {"MediaSources": [{"Id":"source","Container":"mp4"}]}
+        url, _, _ = bridge.cast_media_source(ITEM, TOKEN, info, None, -1)
+        self.assertIn("SubtitleStreamIndex=-1", url)
+        self.assertNotIn("SubtitleMethod=Encode", url)
+
+    def test_owner_isolation_and_stale_cleanup(self):
+        cast = types.SimpleNamespace(socket_client=types.SimpleNamespace(is_alive=lambda: True, disconnect=lambda **kw: None),
+                                     status=types.SimpleNamespace(app_id="CC1AD845"))
+        bridge._DEVICES["test"] = cast
+        bridge._ACTIVE["test"] = "alice"
+        bridge._SESSION_APP["test"] = "CC1AD845"
+        bridge._PERSISTENT.add("test")
+        bridge._MEDIA_ITEMS["test"] = {"itemId": ITEM}
+        self.assertIs(bridge.device_for("test", "alice"), cast)
+        with self.assertRaises(PermissionError):
+            bridge.device_for("test", "bob", True)
+        cast.status.app_id = "OTHER"
+        self.assertIs(bridge.device_for("test", "bob", True), cast)
+        self.assertNotIn("test", bridge._PERSISTENT)
+        self.assertNotIn("test", bridge._MEDIA_ITEMS)
+        bridge._DEVICES.clear()
+
+
 if __name__ == "__main__":
     unittest.main()
