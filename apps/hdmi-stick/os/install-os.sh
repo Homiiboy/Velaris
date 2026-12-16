@@ -16,7 +16,7 @@ install -d /opt/velaris/releases/factory /media/velaris /etc/velaris
 passwd -l velaris
 install -d /etc/X11
 printf 'allowed_users=console\nneeds_root_rights=auto\n' > /etc/X11/Xwrapper.config
-install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua /opt/velaris/releases/factory/
+install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua VERSION /opt/velaris/releases/factory/
 install -m 644 ../../packages/velaris-design/brand.json /opt/velaris/releases/factory/
 install -d /opt/velaris/releases/factory/avatars
 for avatar in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
