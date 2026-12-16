@@ -22,6 +22,11 @@ case "${1:-}" in
   for f in velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua brand.json; do
     install -m 644 "$src/$f" "$stage/$f"
   done
+  if [[ -f "$src/VERSION" ]]; then
+    [[ $(cat "$src/VERSION") == "$version" ]] || exit 2
+  fi
+  printf '%s\n' "$version" > "$stage/VERSION"
+  chmod 644 "$stage/VERSION"
   install -d "$stage/avatars"
   for f in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
     install -m 644 "$src/avatars/$f.png" "$stage/avatars/"
