@@ -11,11 +11,31 @@ const VelarisCastBridge=(()=>{
   if(!response.ok)throw Error(json.error||'Cast Bridge HTTP '+response.status);
   return json;
  }
+ const accountKey=a=>JSON.stringify([a.url,a.userId]);
+ const selectedDevices=new Map();
+ let closeDialog=null;
+ function markConnected(account,entry){
+  if(entry)selectedDevices.set(accountKey(account),entry);else selectedDevices.delete(accountKey(account));
+  const button=document.querySelector('#velaris-cast-home');
+  if(button){button.classList.toggle('cast-connected',!!entry);button.setAttribute('aria-pressed',String(!!entry));}
+ }
+ async function current(account){
+  const result=await call(account,'status');
+  const sessions=result.sessions||[];
+  const previous=selectedDevices.get(accountKey(account));
+  const entry=sessions.find(x=>x.deviceId===previous?.deviceId)||sessions.find(x=>x.persistent)||null;
+  markConnected(account,entry);return entry;
+ }
+ async function playConnected(item,account){
+  const entry=await current(account);
+  if(!entry)return false;
+  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id});return true;
+ }
  const icon='<svg class="velaris-cast-icon" viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round" role="img" aria-label="Chromecast"><path d="M2 7V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-7"/><path d="M2 13a9 9 0 0 1 9 9"/><path d="M2 18a4 4 0 0 1 4 4"/><path d="M2 22h.01"/></svg>';
  function open(item,account,onStarted){
   if(!account?.token)return;
   const hasMedia=!!item?.Id;
-  document.getElementById('velaris-cast-dialog')?.remove();
+  closeDialog?.();
   // Keep this modal independently positioned even if an older PWA CSS file
   // is cached by iOS Safari. Scoped styles are installed once.
   if(!document.getElementById('velaris-cast-modal-styles')){
@@ -59,7 +79,7 @@ const VelarisCastBridge=(()=>{
   overlay.className='velaris-cast-overlay';
   overlay.innerHTML='<section class="velaris-cast-panel" role="dialog" aria-modal="true" aria-labelledby="velaris-cast-title">'
    +'<header><h2 id="velaris-cast-title">'+(hasMedia?'Auf Chromecast abspielen':'Chromecast-Geräte')+'</h2><button type="button" id="velaris-cast-close" class="secondary">Schließen</button></header>'
-   +'<p class="hint">'+(hasMedia?'Wähle einen Chromecast für '+escText(item.Name||'das Video')+'.':'Wähle dein TV-Gerät. Zum Abspielen öffne einen Film und tippe dort auf Cast.')+'</p>'
+   +'<p class="hint">'+(hasMedia?'Wähle einen Chromecast für '+escText(item.Name||'das Video')+'.':'Verbinde dein TV-Gerät und wähle anschließend einen Film oder eine Serie.')+'</p>'
    +'<div id="velaris-cast-feedback" role="status" aria-live="polite">Chromecast-Geräte werden gesucht …</div>'
    +'<div id="velaris-cast-devices"></div>'
    +'<div id="velaris-cast-controls" hidden><button id="velaris-cast-pause" class="secondary">Pause</button>'
@@ -68,6 +88,7 @@ const VelarisCastBridge=(()=>{
    +'<button id="velaris-cast-next" class="secondary">+30 s</button>'
    +'<button id="velaris-cast-stop" class="secondary">Stopp</button>'
    +'<p id="velaris-cast-position" class="hint"></p></div>'
+   +'<button id="velaris-cast-disconnect" class="secondary" hidden>Verbindung trennen</button>'
    +'<p class="hint">ZimaOS und Chromecast müssen im selben Netzwerk sein. Der Chromecast muss die lokale Jellyfin-Adresse erreichen können.</p>'
    +'</section>';
   const oldBodyOverflow=document.body.style.overflow;
@@ -75,11 +96,13 @@ const VelarisCastBridge=(()=>{
   document.body.appendChild(overlay);
   const devices=overlay.querySelector('#velaris-cast-devices'),feedback=overlay.querySelector('#velaris-cast-feedback');
   const controls=overlay.querySelector('#velaris-cast-controls'),positionNode=overlay.querySelector('#velaris-cast-position');
-  let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false;
+  const disconnect=overlay.querySelector('#velaris-cast-disconnect');
+  let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false,persistent=false,awaitingMedia=false;
   const info=value=>{if(!closed)feedback.textContent=value};
   const onKeyDown=event=>{if(event.key==='Escape')close()};
   const close=()=>{if(closed)return;closed=true;if(interval)clearInterval(interval);
-   document.removeEventListener('keydown',onKeyDown);document.body.style.overflow=oldBodyOverflow;overlay.remove()};
+   document.removeEventListener('keydown',onKeyDown);document.body.style.overflow=oldBodyOverflow;overlay.remove();if(closeDialog===close)closeDialog=null};
+  closeDialog=close;
   document.addEventListener('keydown',onKeyDown);
   overlay.querySelector('#velaris-cast-close').focus();
   overlay.querySelector('#velaris-cast-close').onclick=close;
@@ -90,24 +113,28 @@ const VelarisCastBridge=(()=>{
     const result=await call(account,'status');
     if(closed)return;
     const entry=result.sessions?.find(x=>x.deviceId===selected);
-    if(!entry){controls.hidden=true;selected=null;info('Keine aktive Cast-Sitzung.');return}
+    if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
+    persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);
     position=entry.position||0;
     const state=String(entry.state||'UNKNOWN').toUpperCase();
     const idle=String(entry.idleReason||'').toUpperCase();
     startPolls++;
-    if(state==='PLAYING'&&!localPaused){
+    if(state==='PLAYING'&&awaitingMedia&&!localPaused){
      localPaused=true;
      if(typeof onStarted==='function')onStarted();
     }
     if(state==='PLAYING'||state==='PAUSED'||state==='BUFFERING'){
+     controls.hidden=false;
      if(!confirmed){
       confirmed=true;
       
       info(state==='PLAYING'?'Wiedergabe auf dem Fernseher gestartet.':'Chromecast hat das Video angenommen ('+state+').');
      }
-    }else if(state==='IDLE'&&(idle==='ERROR'||idle==='CANCELLED'||startPolls>=4&&!confirmed)){
+    }else if(state==='IDLE'&&awaitingMedia&&!confirmed&&(idle==='ERROR'||idle==='CANCELLED'||startPolls>=4)){
      info('Chromecast konnte den Videostream nicht starten'+(idle?' ('+idle+')':'')+'. Bitte LAN-Jellyfin-Adresse und Codec/Transcoding prüfen.');
      controls.hidden=true;
+    }else if(state==='IDLE'&&persistent&&(!awaitingMedia||confirmed)){
+     awaitingMedia=false;controls.hidden=true;info('Verbunden · Bereit zum Streamen.');
     }else if(!confirmed){
      info('Chromecast-Verbindung steht – warte auf Videostart … ('+state+')');
     }
@@ -118,7 +145,7 @@ const VelarisCastBridge=(()=>{
    if(!selected)return;
    try{
     await call(account,'control',{deviceId:selected,action,...extra});
-    if(action==='stop'){selected=null;controls.hidden=true;info('Cast-Wiedergabe beendet.')}
+    if(action==='stop'){awaitingMedia=false;confirmed=false;controls.hidden=true;if(!persistent){selected=null;disconnect.hidden=true;markConnected(account,null)}info(persistent?'Verbunden · Bereit zum Streamen.':'Cast-Wiedergabe beendet.')}
     else await updateStatus();
    }catch(error){info('Steuerung fehlgeschlagen: '+error.message)}
   };
@@ -127,6 +154,13 @@ const VelarisCastBridge=(()=>{
   overlay.querySelector('#velaris-cast-back').onclick=()=>control('seek',{position:Math.max(0,position-30)});
   overlay.querySelector('#velaris-cast-next').onclick=()=>control('seek',{position:position+30});
   overlay.querySelector('#velaris-cast-stop').onclick=()=>control('stop');
+  disconnect.onclick=async()=>{
+   if(!selected)return;
+   disconnect.disabled=true;
+   try{await call(account,'disconnect',{deviceId:selected});selected=null;persistent=false;awaitingMedia=false;controls.hidden=true;disconnect.hidden=true;markConnected(account,null);info('Chromecast getrennt.')}
+   catch(error){info('Trennen fehlgeschlagen: '+error.message)}
+   finally{disconnect.disabled=false}
+  };
   const loadDevices=async()=>{
    try{
     const result=await call(account,'devices');
@@ -144,16 +178,24 @@ const VelarisCastBridge=(()=>{
      button.onclick=async()=>{
       devices.querySelectorAll('button').forEach(b=>b.disabled=true);
       if(!hasMedia){
-        selected=device.id;controls.hidden=true;
-        info((device.name||'Chromecast')+' ausgewählt. Öffne einen Film und tippe im Player auf Cast.');
-        devices.querySelectorAll('button').forEach(b=>b.disabled=false);
-        return;
-       }
+       info('Verbinde mit '+(device.name||'Chromecast')+' …');
+       try{
+        if(selected&&selected!==device.id)await call(account,'disconnect',{deviceId:selected});
+        const result=await call(account,'connect',{deviceId:device.id});
+        if(closed)return;
+        selected=device.id;persistent=true;awaitingMedia=false;confirmed=false;controls.hidden=true;disconnect.hidden=false;
+        markConnected(account,{deviceId:device.id,persistent:true,name:result.device});
+        info(result.customReceiver?'Verbunden · Bereit zum Streamen.':'Verbunden (Standard-Receiver).');
+        if(!interval)interval=setInterval(updateStatus,5000);
+       }catch(error){info('Verbindung fehlgeschlagen: '+error.message)}
+       finally{if(!closed)devices.querySelectorAll('button').forEach(b=>b.disabled=false)}
+       return;
+      }
        info('Starte '+(item.Name||'Film')+' auf '+(device.name||'Chromecast')+' …');
       try{
        const result=await call(account,'play',{deviceId:device.id,itemId:item.Id});
        if(closed)return;
-       selected=device.id;controls.hidden=false;confirmed=false;localPaused=false;startPolls=0;
+       selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;localPaused=false;startPolls=0;
        info('Wiedergabeauftrag an '+(result.device||device.name)+' gesendet. Warte auf den Player-Status …');
        await updateStatus();
        if(!interval)interval=setInterval(updateStatus,5000);
@@ -165,7 +207,7 @@ const VelarisCastBridge=(()=>{
     }
    }catch(error){if(!closed)info('Cast Bridge nicht erreichbar: '+error.message+'. Prüfe den Docker-Container velaris-cast-bridge.')}
   };
-  void loadDevices();
+  void (async()=>{try{const entry=await current(account);if(!closed&&entry){selected=entry.deviceId;persistent=!!entry.persistent;disconnect.hidden=false;await updateStatus();if(!interval)interval=setInterval(updateStatus,5000)}}catch{}if(!closed)await loadDevices()})();
  }
- return {open,icon};
+ return {open,icon,current,playConnected};
 })();
