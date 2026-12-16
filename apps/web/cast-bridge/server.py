@@ -286,6 +286,7 @@ def connected_cast(device_id, user_id):
                 _ACTIVE.pop(device_id, None)
                 _PERSISTENT.discard(device_id)
                 _SESSION_APP.pop(device_id, None)
+                _MEDIA_ITEMS.pop(device_id, None)
                 cast = pychromecast.get_chromecast_from_cast_info(
                     cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
                 )
@@ -378,7 +379,10 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length", "0"))
         if size > _MAX_BODY or size < 0:
             raise ValueError("Ungültige Anfragegröße.")
-        return json.loads(self.rfile.read(size)) if size else {}
+        data = json.loads(self.rfile.read(size)) if size else {}
+        if not isinstance(data, dict):
+            raise ValueError("JSON-Objekt erforderlich.")
+        return data
 
     def handle_request(self, method):
         if self.path not in ("/devices", "/status", "/connect", "/disconnect", "/play", "/control", "/tracks"):
@@ -462,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
                     changing = self.path == "/tracks"
                     if changing:
                         device_for(device_id, user_id)
-                        if not previous:
+                        if not previous or getattr(cast.media_controller.status, "player_state", None) not in ("PLAYING", "PAUSED", "BUFFERING"):
                             raise ValueError("Keine aktive Medienquelle.")
                     item_id = str(previous.get("itemId") if changing else data.get("itemId", ""))
                     audio = data.get("audio", previous.get("audio") if changing else None)
@@ -498,6 +502,7 @@ class Handler(BaseHTTPRequestHandler):
                     cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
                                                      media_info={"customData": {"theme": theme}},
                                                      current_time=position,
+                                                     autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
                                                      stream_type="BUFFERED")
                     with _LOCK:
                         _ACTIVE[device_id] = user_id
@@ -528,7 +533,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.answer(200, {"ok": True})
             return self.answer(404, {"error": "Nicht gefunden."})
         except RuntimeError as exc:
-            return self.answer(502, {"error": str(exc)})
+            LOG.warning("Cast runtime failure: %s", type(exc).__name__)
+            return self.answer(502, {"error": "Cast-Vorgang fehlgeschlagen. Verbindung und Jellyfin prüfen."})
         except (ValueError, TypeError) as exc:
             return self.answer(400, {"error": str(exc)})
         except PermissionError as exc:
