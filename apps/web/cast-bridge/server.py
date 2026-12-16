@@ -25,6 +25,7 @@ JELLYFIN_CAST = os.getenv("JELLYFIN_CAST_URL", "http://192.168.0.74:8097").rstri
 KNOWN_HOSTS = [host.strip() for host in os.getenv("CAST_KNOWN_HOSTS", "").split(",") if host.strip()]
 _LOCK = threading.RLock()
 _DEVICES = {}
+_DEVICE_LOCKS = {}
 _DISCOVERY_LOCK = threading.Lock()
 _DISCOVERY_BROWSER = None  # Keep Zeroconf alive while Chromecast sockets need mDNS.
 _DISCOVERY_READY = threading.Event()
@@ -169,7 +170,7 @@ def _remember_cast(cast):
     if cast.uuid is None:
         return
     with _LOCK:
-        _DEVICES[str(cast.uuid)] = cast
+        _DEVICES.setdefault(str(cast.uuid), cast)
     _DISCOVERY_READY.set()
 
 
@@ -241,6 +242,43 @@ def device_for(device_id, user_id, allow_new=False):
     return cast
 
 
+def device_lock(device_id):
+    with _LOCK:
+        return _DEVICE_LOCKS.setdefault(device_id, threading.RLock())
+
+
+def connected_cast(device_id, user_id):
+    """Call only under the device lock; Python threads cannot be restarted."""
+    cast = device_for(device_id, user_id, allow_new=True)
+    for attempt in range(2):
+        client = cast.socket_client
+        if client.ident is not None and not client.is_alive():
+            with _LOCK:
+                _ACTIVE.pop(device_id, None)
+                cast = pychromecast.get_chromecast_from_cast_info(
+                    cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
+                )
+                _DEVICES[device_id] = cast
+            LOG.info("Recreated stopped Chromecast connection for %s", device_id)
+        try:
+            cast.wait(timeout=12)
+            if not cast.socket_client.is_alive():
+                raise RuntimeError("Chromecast connection ended")
+            return cast
+        except RuntimeError as exc:
+            if attempt or "threads can only be started once" not in str(exc).lower():
+                raise
+            # A socket may terminate between is_alive() and wait().
+            with _LOCK:
+                _ACTIVE.pop(device_id, None)
+                cast = pychromecast.get_chromecast_from_cast_info(
+                    cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
+                )
+                _DEVICES[device_id] = cast
+            LOG.info("Recreated Chromecast after thread restart race for %s", device_id)
+    raise RuntimeError("Chromecast konnte nicht verbunden werden.")
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         LOG.info("%s %s", self.client_address[0], fmt % args)
@@ -295,45 +333,47 @@ class Handler(BaseHTTPRequestHandler):
             data = self.input()
             device_id = str(data.get("deviceId", ""))
             if self.path == "/play":
-                cast = device_for(device_id, user_id, allow_new=True)
-                item_id = str(data.get("itemId", ""))
-                if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
-                    raise ValueError("Ungültige Jellyfin-Medien-ID.")
-                item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
-                if item.get("Type") not in ("Movie", "Episode"):
-                    raise ValueError("Nur Filme und Episoden können abgespielt werden.")
-                check_cast_jellyfin_url()
-                cast.wait(timeout=12)
-                # Select a playable receiver source before sending LOAD. The TV
-                # fetches it over LAN; the PWA's Tailscale URL is not usable there.
-                playback = jellyfin_playback_info(item_id, user_id, token)
-                url, mime, mode = cast_media_source(item_id, token, playback)
-                LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
-                cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
-                                                 stream_type="BUFFERED")
-                with _LOCK:
-                    _ACTIVE[device_id] = user_id
-                return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
-                                         "mode": mode})
-            if self.path == "/control":
-                cast = device_for(device_id, user_id)
-                action = data.get("action")
-                if action == "pause":
-                    cast.media_controller.pause()
-                elif action == "resume":
-                    cast.media_controller.play()
-                elif action == "stop":
-                    cast.media_controller.stop()
+                with device_lock(device_id):
+                    cast = device_for(device_id, user_id, allow_new=True)
+                    item_id = str(data.get("itemId", ""))
+                    if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
+                        raise ValueError("Ungültige Jellyfin-Medien-ID.")
+                    item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
+                    if item.get("Type") not in ("Movie", "Episode"):
+                        raise ValueError("Nur Filme und Episoden können abgespielt werden.")
+                    check_cast_jellyfin_url()
+                    cast = connected_cast(device_id, user_id)
+                    # Select a playable receiver source before sending LOAD. The TV
+                    # fetches it over LAN; the PWA's Tailscale URL is not usable there.
+                    playback = jellyfin_playback_info(item_id, user_id, token)
+                    url, mime, mode = cast_media_source(item_id, token, playback)
+                    LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
+                    cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
+                                                     stream_type="BUFFERED")
                     with _LOCK:
-                        _ACTIVE.pop(device_id, None)
-                elif action == "seek":
-                    position = float(data.get("position", 0))
-                    if not 0 <= position <= 86400:
-                        raise ValueError("Ungültige Position.")
-                    cast.media_controller.seek(position)
-                else:
-                    raise ValueError("Unbekannter Wiedergabebefehl.")
-                return self.answer(200, {"ok": True})
+                        _ACTIVE[device_id] = user_id
+                    return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
+                                             "mode": mode})
+            if self.path == "/control":
+                with device_lock(device_id):
+                    cast = device_for(device_id, user_id)
+                    action = data.get("action")
+                    if action == "pause":
+                        cast.media_controller.pause()
+                    elif action == "resume":
+                        cast.media_controller.play()
+                    elif action == "stop":
+                        cast.media_controller.stop()
+                        with _LOCK:
+                            _ACTIVE.pop(device_id, None)
+                    elif action == "seek":
+                        position = float(data.get("position", 0))
+                        if not 0 <= position <= 86400:
+                            raise ValueError("Ungültige Position.")
+                        cast.media_controller.seek(position)
+                    else:
+                        raise ValueError("Unbekannter Wiedergabebefehl.")
+                    return self.answer(200, {"ok": True})
             return self.answer(404, {"error": "Nicht gefunden."})
         except RuntimeError as exc:
             return self.answer(502, {"error": str(exc)})
