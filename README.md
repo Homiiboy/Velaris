@@ -12,11 +12,17 @@ Velaris ist ein plattformübergreifender Streaming-Client für den eigenen Jelly
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **2.2.2** | Kotlin / Media3 |
-| [Android / iOS](apps/mobile/README.md) | **2.2.2** | React Native / Expo |
-| [Web / iPhone-PWA](apps/web/README.md) | **3.0.1** | HTML / CSS / JavaScript |
+| [Android TV / Google TV](apps/tv/README.md) | **4.0.0** | Kotlin / Media3 |
+| [Android / iOS](apps/mobile/README.md) | **4.0.0** | React Native / Expo |
+| [Web / iPhone-PWA](apps/web/README.md) | **4.0.0** | HTML / CSS / JavaScript |
 
 Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräteabnahme sind separate Schritte. Die zuletzt bestätigte Web/PWA-Stable-Basis ist [3.0.0](apps/web/RELEASE_3.0.0.md).
+
+## Velaris 4.0.0 – Unified Profiles
+
+Jellyfin ist die zentrale Quelle für das Profilbild pro Benutzerkonto. Web/PWA laden und ändern das Bild im Profileditor; Smartphone lädt das Serverbild und kann eigene Fotos oder Velaris-Avatare hochladen; TV lädt das Serverbild in der Profilauswahl und kann integrierte Avatare hochladen. Bestehende lokale Bilder bleiben als Fallback erhalten, solange kein Serverbild vorhanden ist. Eine automatische Migration lokaler Bilder erfolgt nicht, damit vorhandene Serverbilder nicht überschrieben werden. Anzeigename und Theme bleiben gerätespezifisch.
+
+Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die untere Navigation, Chromecast-Thread-Recovery und aktualisierter PWA-Cache. 4.0.0 ist der Quellcode-Stand; Build-, Geräte- und Synchronisationstests stehen aus. Die Portable-Version ist nicht Teil dieses verifizierten Updates.
 
 ## Funktionen
 
@@ -30,7 +36,7 @@ Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräte
 - Chromecast auf Web/PWA und Smartphone; AirPlay auf nativen iOS-Geräten.
 - Native Smartphone-Downloads für die Offline-Nutzung.
 
-**TV 2.2.2:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
+**TV 4.0.0:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
 
 ## Installation und Entwicklung
 
