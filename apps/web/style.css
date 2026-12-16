@@ -1228,3 +1228,36 @@ button:disabled{cursor:wait;opacity:.65}
 @media(prefers-reduced-motion:reduce){
  .p9-player button,.yt-player button,#velaris-cast-home,#velaris-cast-dialog button{transition:none!important}
 }
+
+/* Global Clean Minimal: player-style actions, preserve media cards and form fields. */
+.shell>.top .top-actions :is(.pill,.avatar),
+.shell>.top .desktop-navigation button,
+.shell>.mobile-navigation button,
+.shell .detail-actions button,
+.shell .detail-return,
+.shell .hero-copy .actions button,
+.shell .hero .actions button,
+.velaris-category-panel-head button,
+.velaris-category-grid button,
+#velaris-cast-dialog .velaris-cast-device{
+ background:transparent!important;border:0!important;box-shadow:none!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:#fff!important;
+ text-shadow:0 1px 5px #000;transition:opacity .13s ease,transform .13s ease;
+}
+.shell>.top .top-actions .pill{min-width:44px;min-height:44px}
+.shell>.top .top-actions .search-trigger span{display:none}
+.shell>.top .desktop-navigation button.selected,
+.shell>.mobile-navigation button.selected,
+.shell .detail-favorite[aria-pressed="true"],
+.velaris-category-grid button.selected{color:var(--accent,#7c5cfc)!important}
+.shell>.top .desktop-navigation button.selected:before,
+.shell>.mobile-navigation button.selected:before{display:none!important}
+.shell>.top .top-actions button:focus-visible,
+.shell>.top .desktop-navigation button:focus-visible,
+.shell>.mobile-navigation button:focus-visible,
+.shell .detail-actions button:focus-visible,
+.shell .hero .actions button:focus-visible,
+.shell .hero-copy .actions button:focus-visible,
+.velaris-category-grid button:focus-visible{outline:2px solid currentColor!important;outline-offset:3px}
+.shell .hero-copy .actions button:active,.shell .detail-actions button:active{opacity:.72}
+@media(prefers-reduced-motion:reduce){.shell button,.velaris-category-grid button{transition:none!important}}
