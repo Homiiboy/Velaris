@@ -6,6 +6,7 @@ import type { VideoPlayer } from 'expo-video';
 import type { JellyfinItem, JellyfinMediaSource, JellyfinPlaybackInfo, Session } from '@/types/jellyfin';
 import { getPrimaryImageUrl, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped } from '@/services/jellyfin';
 import { colors } from '@/theme';
+import { useVelarisTheme } from '@/context/ThemeContext';
 
 const ticks=(seconds:number)=>Math.max(0,Math.floor(seconds*10_000_000));
 
@@ -15,9 +16,18 @@ type Props={
 };
 
 export function CastControls({session,item,source,info,playbackUrl,player}:Props){
+ const {accent,accentColor}=useVelarisTheme();
  const client=useRemoteMediaClient(); const status=useMediaStatus(); const position=useStreamPosition(5); const loaded=useRef('');
  const positionRef=useRef<number|null>(null);
  const [error,setError]=useState('');
+ const [trackMenu,setTrackMenu]=useState<'audio'|'text'|null>(null);
+ const remoteTracks=status?.mediaInfo?.mediaTracks??[];
+ const activeIds=status?.activeTrackIds??[];
+ async function chooseTrack(kind:'audio'|'text',id:number|null){
+  if(!client)return;
+  try{const sameKind=remoteTracks.filter(t=>t.type===kind).map(t=>t.id);await client.setActiveMediaTracks([...activeIds.filter(i=>!sameKind.includes(i)),...(id===null?[]:[id])]);setTrackMenu(null);setError('')}
+  catch{setError('Spurwechsel fehlgeschlagen.')}
+ }
  const [attempt,setAttempt]=useState(0);
  const [idle,setIdle]=useState(false);
  const observedPlayback=useRef(false);
@@ -40,7 +50,7 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
    client.loadMedia({
      autoplay:true,startTime:start,
      mediaInfo:{
-       contentUrl:playbackUrl,contentType,
+       contentUrl:playbackUrl,contentType,customData:{theme:accent},
        streamDuration:item.RunTimeTicks?item.RunTimeTicks/10_000_000:undefined,
        metadata:{
          type:'generic',
@@ -68,6 +78,15 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
     <Pressable accessibilityRole="button" accessibilityLabel="10 Sekunden vor" onPress={()=>{void client.seek({position:Math.min(item.RunTimeTicks?item.RunTimeTicks/10_000_000:Infinity,(position??0)+10)}).catch(()=>{})}}><Text style={styles.name}>10 ↷</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={()=>{stoppedByUser.current=true;void client.stop().then(()=>setIdle(true)).catch(()=>{stoppedByUser.current=false;setError('Stopp fehlgeschlagen.')})}}><Text style={styles.name}>■ Stopp</Text></Pressable>
    </View>
+   {!!client&&!idle&&<View style={styles.option}>
+    <Pressable accessibilityRole="button" onPress={()=>setTrackMenu(trackMenu==='audio'?null:'audio')}><Text style={styles.name}>Audio</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>setTrackMenu(trackMenu==='text'?null:'text')}><Text style={styles.name}>Untertitel</Text></Pressable>
+   </View>}
+   {!!client&&!idle&&!!trackMenu&&<View style={{gap:12,paddingHorizontal:14}}>
+    {trackMenu==='text'&&<Pressable onPress={()=>void chooseTrack('text',null)}><Text style={styles.name}>Aus</Text></Pressable>}
+    {remoteTracks.filter(t=>t.type===trackMenu).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>void chooseTrack(trackMenu,t.id)}><Text style={[styles.name,activeIds.includes(t.id)&&{color:accentColor}]}>{t.name||t.language||String(t.id)}</Text></Pressable>)}
+    {!remoteTracks.some(t=>t.type===trackMenu)&&<Text style={styles.hint}>Keine separat auswählbare Cast-Spur verfügbar.</Text>}
+   </View>}
    <View style={styles.option}><CastButton style={styles.cast}/><View><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
    {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
  </View>;
