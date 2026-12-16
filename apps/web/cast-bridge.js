@@ -166,11 +166,11 @@ const VelarisCastBridge=(()=>{
       
       info(state==='PLAYING'?'Wiedergabe auf dem Fernseher gestartet.':'Chromecast hat das Video angenommen ('+state+').');
      }
-    }else if(state==='IDLE'&&awaitingMedia&&!confirmed&&(idle==='ERROR'||idle==='CANCELLED'||startPolls>=4)){
+    }else if(state==='IDLE'&&(idle==='ERROR'||(awaitingMedia&&!confirmed&&(idle==='CANCELLED'||startPolls>=4)))){
      info('Chromecast konnte den Videostream nicht starten'+(idle?' ('+idle+')':'')+'. Bitte LAN-Jellyfin-Adresse und Codec/Transcoding prüfen.');
-     controls.hidden=true;
+     controls.hidden=true;awaitingMedia=false;confirmed=false;
     }else if(state==='IDLE'&&persistent&&(!awaitingMedia||confirmed)){
-     awaitingMedia=false;controls.hidden=true;info('Verbunden · Bereit zum Streamen.');
+     awaitingMedia=false;confirmed=false;controls.hidden=true;info(idle==='FINISHED'?'Film beendet · Bereit zum Streamen.':idle==='CANCELLED'?'Wiedergabe beendet · Bereit zum Streamen.':'Verbunden · Bereit zum Streamen.');
     }else if(!confirmed){
      info('Chromecast-Verbindung steht – warte auf Videostart … ('+state+')');
     }
