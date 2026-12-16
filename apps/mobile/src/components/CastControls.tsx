@@ -25,7 +25,7 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
  const activeIds=status?.activeTrackIds??[];
  async function chooseTrack(kind:'audio'|'text',id:number|null){
   if(!client)return;
-  try{const sameKind=remoteTracks.filter(t=>t.type===kind).map(t=>t.id);await client.setActiveMediaTracks([...activeIds.filter(i=>!sameKind.includes(i)),...(id===null?[]:[id])]);setTrackMenu(null);setError('')}
+  try{const sameKind=remoteTracks.filter(t=>String(t.type).toLowerCase()===kind).map(t=>t.id);await client.setActiveMediaTracks([...activeIds.filter(i=>!sameKind.includes(i)),...(id===null?[]:[id])]);setTrackMenu(null);setError('')}
   catch{setError('Spurwechsel fehlgeschlagen.')}
  }
  const [attempt,setAttempt]=useState(0);
@@ -44,6 +44,7 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
 
  useEffect(()=>{
    if(!client||!playbackUrl||loaded.current===item.Id)return;
+   let cancelled=false;
    loaded.current=item.Id; setError('');setIdle(false);observedPlayback.current=false;stoppedByUser.current=false;player.pause();
    const start=(item.UserData?.PlaybackPositionTicks||0)/10_000_000;
    const contentType=playbackUrl.includes('.m3u8')||playbackUrl.includes('TranscodingContainer=ts')?'application/x-mpegURL':'video/mp4';
@@ -59,7 +60,8 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
          images:[{url:getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag)}]
        }
      }
-   }).then(()=>reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(start),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'})).catch(()=>{loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')});
+   }).then(()=>{if(cancelled)return;return reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(start),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})}).catch(()=>{if(!cancelled){loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')}});
+   return()=>{cancelled=true};
  },[client,source?.Id,playbackUrl,item.Id,attempt]);
 
  useEffect(()=>{
@@ -84,8 +86,8 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
    </View>}
    {!!client&&!idle&&!!trackMenu&&<View style={{gap:12,paddingHorizontal:14}}>
     {trackMenu==='text'&&<Pressable onPress={()=>void chooseTrack('text',null)}><Text style={styles.name}>Aus</Text></Pressable>}
-    {remoteTracks.filter(t=>t.type===trackMenu).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>void chooseTrack(trackMenu,t.id)}><Text style={[styles.name,activeIds.includes(t.id)&&{color:accentColor}]}>{t.name||t.language||String(t.id)}</Text></Pressable>)}
-    {!remoteTracks.some(t=>t.type===trackMenu)&&<Text style={styles.hint}>Keine separat auswählbare Cast-Spur verfügbar.</Text>}
+    {remoteTracks.filter(t=>String(t.type).toLowerCase()===trackMenu).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>void chooseTrack(trackMenu,t.id)}><Text style={[styles.name,activeIds.includes(t.id)&&{color:accentColor}]}>{t.name||t.language||String(t.id)}</Text></Pressable>)}
+    {!remoteTracks.some(t=>String(t.type).toLowerCase()===trackMenu)&&<Text style={styles.hint}>Keine separat auswählbare Cast-Spur verfügbar.</Text>}
    </View>}
    <View style={styles.option}><CastButton style={styles.cast}/><View><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
    {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
