@@ -17,17 +17,19 @@ const VelarisCastBridge=(()=>{
  function markConnected(account,entry){
   if(entry)selectedDevices.set(accountKey(account),entry);else selectedDevices.delete(accountKey(account));
   const button=document.querySelector('#velaris-cast-home');
+  if(button?.dataset.castAccount!==accountKey(account))return;
   if(button){button.classList.toggle('cast-connected',!!entry);button.setAttribute('aria-pressed',String(!!entry));}
  }
  async function current(account){
   const result=await call(account,'status');
   const sessions=result.sessions||[];
   const previous=selectedDevices.get(accountKey(account));
-  const entry=sessions.find(x=>x.deviceId===previous?.deviceId)||sessions.find(x=>x.persistent)||null;
+  const entry=sessions.find(x=>x.deviceId===previous?.deviceId&&x.persistent)||sessions.find(x=>x.persistent)||null;
   markConnected(account,entry);return entry;
  }
  async function playConnected(item,account){
-  const entry=await current(account);
+  let entry;
+  try{entry=await current(account)}catch(error){if(!selectedDevices.has(accountKey(account)))return false;throw error}
   if(!entry)return false;
   await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id});return true;
  }
