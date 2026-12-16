@@ -100,6 +100,12 @@ bash install.sh
 
 [Stick-Installation, Velaris OS und Testplan](apps/hdmi-stick/README.md)
 
+## Velaris Cast Receiver (in Entwicklung)
+
+Ein eigener Google Cast Web Receiver mit Velaris-Logo beim Start und im Idle-Zustand. Phase 1/2 liegt als separater HTML/CSS/JavaScript-Receiver vor; die bisherigen Chromecast-Sender bleiben unverändert. HTTPS-Hosting, Cast Application ID, Senderintegration und Gerätetests stehen aus.
+
+[Receiver-Dokumentation und Entwicklungsplan](apps/cast-receiver/README.md)
+
 ## Projektstruktur
 
 | Ordner | Inhalt |
@@ -107,6 +113,7 @@ bash install.sh
 | `apps/tv` | Native TV-App |
 | `apps/mobile` | Native Smartphone-App |
 | `apps/web` | Web/PWA und Cast Bridge |
+| `apps/cast-receiver` | Experimenteller Google Cast Web Receiver |
 | `apps/hdmi-stick` | Eigenständiger HDMI-Stick und Velaris-OS-Provisionierung |
 | `packages/velaris-design` | Gemeinsames Designsystem |
 | `assets` | Logos, Banner und Avatare |
