@@ -1,4 +1,6 @@
-# Velaris HDMI
+# Velaris HDMI Stick 1.0.0
+
+**Version 1.0.0 – Quellcode-Stand.** Die Version wird in `VERSION` geführt und bei Desktop-Installation, OS-Provisionierung und lokalen Releases übernommen. Software-Testlauf, Image-Erstellung und Hardwareabnahme stehen noch aus. Die Profile sind lokal und unabhängig vom Jellyfin-Profilbildsystem der vernetzten Velaris-Apps.
 
 Independent Linux HDMI media appliance prototype. No installation on the television, Jellyfin or network required for playback. Unlike a passive USB stick, it requires a powered computer.
 
