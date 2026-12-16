@@ -35,14 +35,14 @@ x-casaos:
     en_US: Your Jellyfin streaming experience
     de_DE: Deine Jellyfin-Streaming-App
   description:
-    en_US: Velaris Web & PWA Stable 3.0.0.
-    de_DE: Velaris Web & PWA Stable 3.0.0.
+    en_US: Velaris Web & PWA Stable 4.0.0.
+    de_DE: Velaris Web & PWA Stable 4.0.0.
   author: Velaris
   developer: Velaris
   category: Entertainment
   architectures:
     - amd64
     - arm64
-  version: "3.0.0"
+  version: "4.0.0"
   update_at: "2026-11-26"
   repo: https://github.com/Homiiboy/Velaris
