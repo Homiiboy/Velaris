@@ -40,7 +40,7 @@ function SearchGlyph(){
 export function VelarisHeader({scope='home',collectionId,home=false,overlay=false,back=false}:Props) {
   const scroller=useRef<ScrollView>(null);
   const tabEnds=useRef<number[]>([]);
-  const {session}=useAuth();
+  const {session,profiles}=useAuth();
   const {accentColor}=useVelarisTheme();
   const sectionAccents = design.categoryAccents;
   const sectionKey = scope === 'animeMovies' ? 'animeMovies' : scope;
@@ -67,7 +67,7 @@ export function VelarisHeader({scope='home',collectionId,home=false,overlay=fals
   useEffect(()=>{
     getActiveProfile().then(p=>setProfile(p??null));
     if(home&&session)getGenres(session).then(setGenres).catch(()=>setGenres([]));
-  },[home,session]);
+  },[home,session,profiles]);
   const search=useCallback(()=>{
     router.push({pathname:'/(tabs)/search',params:{
       scope, ...(collectionId?{collectionId}:{})
