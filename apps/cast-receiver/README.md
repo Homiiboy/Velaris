@@ -1,4 +1,4 @@
-# Velaris Cast Receiver – Phase 1–7
+# Velaris Cast Receiver – Phase 1–8
 
 Experimental custom Google Cast Web Receiver, separate from the existing 4.0.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Existing sender application IDs are deliberately unchanged.
 
@@ -25,10 +25,9 @@ Foreground polling, visibility/online refresh, deduplicated status requests, gua
 Explicit standby overlay follows CAF IDLE, LOAD and playback events. Sender status distinguishes media end, stop and errors; standard SDK shutdown still applies.
 
 ## Phase 7 — playback polish
-Read-only TV overlay with title, subtitle, progress, elapsed/duration, pause/loading indicators and ten-second visibility timeout during playback. Native and bridge controls use ten-second seeks. Receiver supports a whitelisted theme name in media customData; sender theme propagation and remote audio/subtitle selection are not yet wired. CAF retains its own transport UI; exact visual parity and overlap require device testing.
+Read-only TV overlay with title, subtitle, progress, elapsed/duration, pause/loading indicators and ten-second visibility timeout during playback. Native and bridge controls use ten-second seeks. Receiver supports a whitelisted theme name in media customData; senders pass theme on LOAD; bridge track selection reloads Jellyfin streams, native selection uses advertised Cast tracks. CAF retains its own transport UI; exact visual parity and overlap require device testing.
 
-## Next phases
-
-8. Test on Chromecast and Google TV, including HLS, direct play, CORS and network reachability.
+## Phase 8 — software review
+Added request validation, stale state cleanup, pause preservation, receiver lifecycle mocks and bridge regression tests. GitHub Actions runs syntax checks, offline tests and mobile typecheck. CI results must be confirmed before release. See [test plan](TEST_PLAN.md) for registration and separate hardware acceptance.
 
 No credentials are embedded, no application ID is fabricated, and no existing sender is switched to this receiver. This is unregistered, undeployed source code; hardware tests are pending.
