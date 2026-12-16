@@ -117,9 +117,9 @@ export function VelarisHeader({scope='home',collectionId,home=false,overlay=fals
         <View style={styles.modalPanel}>
           <View style={styles.modalHead}><Text style={styles.modalTitle}>Kategorien</Text><Pressable onPress={()=>setCategoriesOpen(false)} accessibilityLabel="Kategorien schließen" accessibilityRole="button" style={styles.modalClose}><Text style={styles.modalCloseText}>✕</Text></Pressable></View>
           <ScrollView contentContainerStyle={styles.categoryGrid} nestedScrollEnabled>
-            {menu.map(item=><Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} onPress={()=>{setCategoriesOpen(false);router.push(item.href as any)}} style={[styles.categoryTile,scope===item.key&&{borderColor:design.categoryAccents[item.key as keyof typeof design.categoryAccents]}]}>
+            {menu.map(item=><Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} onPress={()=>{setCategoriesOpen(false);router.push(item.href as any)}} style={[styles.categoryTile,scope===item.key&&{opacity:0.8}]}>
               <View style={[styles.categoryTileMarker,{backgroundColor:design.categoryAccents[item.key as keyof typeof design.categoryAccents]}]}/>
-              <Text style={styles.categoryTileText}>{item.label}</Text>
+              <Text style={[styles.categoryTileText,scope===item.key&&{color:sectionAccent}]}>{item.label}</Text>
             </Pressable>)}
           </ScrollView>
         </View>
@@ -146,14 +146,14 @@ const styles=StyleSheet.create({
   brandPurple:{color:colors.accent},
   actions:{flexDirection:'row',alignItems:'center',gap:1,flexShrink:0},
   actionTouch:{width:37,height:40,borderRadius:12,alignItems:'center',justifyContent:'center'},
-  actionTouchPressed:{backgroundColor:'rgba(124,92,252,.22)',transform:[{scale:0.96}]},
+  actionTouchPressed:{opacity:0.72,transform:[{scale:1.10}]},
   smallAction:{fontSize:23,color:colors.text,fontWeight:'700',lineHeight:28,textAlign:'center',includeFontPadding:false},
   searchGlyph:{width:26,height:26},
   searchRing:{position:'absolute',left:3,top:2,width:16,height:16,borderRadius:8,borderWidth:2,borderColor:colors.text},
   searchHandle:{position:'absolute',left:17,top:18,width:10,height:2,backgroundColor:colors.text,borderRadius:1,transform:[{rotate:'45deg'}]},
-  avatar:{width:31,height:31,borderRadius:7,overflow:'hidden',borderWidth:1,borderColor:colors.border},
+  avatar:{width:31,height:31,borderRadius:7,overflow:'hidden',borderWidth:0},
   avatarImage:{width:'100%',height:'100%'},
-  categoryTrigger:{marginHorizontal:16,marginTop:14,minHeight:46,paddingHorizontal:14,borderRadius:18,backgroundColor:'rgba(28,26,39,.88)',borderWidth:1,borderColor:'#343645',flexDirection:'row',alignItems:'center',gap:10},
+  categoryTrigger:{marginHorizontal:16,marginTop:14,minHeight:46,paddingHorizontal:14,borderRadius:18,backgroundColor:'transparent',borderWidth:0,flexDirection:'row',alignItems:'center',gap:10},
   categoryDot:{width:8,height:8,borderRadius:4},
   categoryTriggerText:{color:colors.text,fontWeight:'800',fontSize:14,flex:1},
   categoryChevron:{color:colors.text,fontSize:22},
@@ -161,10 +161,10 @@ const styles=StyleSheet.create({
   modalPanel:{maxHeight:'90%',backgroundColor:'#191724',borderTopLeftRadius:28,borderTopRightRadius:28,paddingHorizontal:16,paddingTop:16,paddingBottom:35},
   modalHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:12},
   modalTitle:{fontSize:22,color:colors.text,fontWeight:'900'},
-  modalClose:{width:44,height:44,alignItems:'center',justifyContent:'center',backgroundColor:'#292B37',borderRadius:10},
+  modalClose:{width:44,height:44,alignItems:'center',justifyContent:'center',backgroundColor:'transparent',borderWidth:0},
   modalCloseText:{fontSize:20,color:colors.text},
   categoryGrid:{flexDirection:'row',flexWrap:'wrap',gap:10,paddingBottom:14},
-  categoryTile:{width:'48%',minHeight:88,padding:14,backgroundColor:'rgba(255,255,255,.07)',borderColor:'rgba(255,255,255,.16)',borderWidth:1,borderRadius:20,justifyContent:'space-between'},
+  categoryTile:{width:'48%',minHeight:88,padding:14,backgroundColor:'transparent',borderWidth:0,borderRadius:20,justifyContent:'space-between'},
   categoryTileMarker:{width:24,height:4,borderRadius:3},
   categoryTileText:{color:colors.text,fontWeight:'800',fontSize:13},
   strip:{marginTop:14,height:46,flexDirection:'row',alignItems:'center',paddingRight:14},
