@@ -2,7 +2,11 @@
 
 <p align="center"><img src="assets/NewAppIcon.png" alt="Velaris Logo" width="160" /></p>
 
-Native Jellyfin-App für Android und iOS. **Version 2.2.2** (Android versionCode 12, iOS buildNumber 12 im Quellcode).
+Native Jellyfin-App für Android und iOS. **Version 4.0.0** (Android versionCode 13, iOS buildNumber 13 im Quellcode).
+
+## Unified Profiles
+
+Profilbilder werden über Jellyfin geladen und eigene Fotos sowie die vier integrierten Avatare zentral gespeichert. Lokale Altbilder dienen als Fallback; keine automatische Migration. Serverrechte und Gerätebuild müssen geprüft werden.
 
 ## Funktionen
 
