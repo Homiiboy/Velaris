@@ -64,7 +64,8 @@
           "expandedController": true,
           "iosStartDiscoveryAfterFirstTapOnCastButton": true
         }
-      ]
+      ],
+      "./plugins/withCastMediaRouter"
     ],
     "experiments": {
       "typedRoutes": true
