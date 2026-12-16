@@ -102,7 +102,7 @@ bash install.sh
 
 ## Velaris Cast Receiver (in Entwicklung)
 
-Ein eigener Google Cast Web Receiver mit Velaris-Logo beim Start und im Idle-Zustand. Phase 1/2 liegt als separater HTML/CSS/JavaScript-Receiver vor; die bisherigen Chromecast-Sender bleiben unverändert. HTTPS-Hosting, Cast Application ID, Senderintegration und Gerätetests stehen aus.
+Ein eigener Google Cast Web Receiver mit Velaris-Logo beim Start und im Idle-Zustand. Phase 1–3 umfasst den separaten Receiver und persistente Cast-Sitzungen in Web/PWA. Ohne registrierte Application ID bleibt der Standard-Receiver aktiv. Native Senderintegration, HTTPS-Hosting und Gerätetests stehen aus.
 
 [Receiver-Dokumentation und Entwicklungsplan](apps/cast-receiver/README.md)
 
