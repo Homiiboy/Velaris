@@ -13,7 +13,7 @@ const VelarisCastBridge=(()=>{
   return json;
  }
  const theme=()=>{try{const t=typeof p8Prefs==='function'?p8Prefs().theme:'purple';return t==='violet'?'purple':t}catch{return 'purple'}};
- const accountKey=a=>JSON.stringify([a.url,a.userId,a.token]);
+ const accountKey=a=>JSON.stringify([a.url,a.userId]);
  const selectedDevices=new Map();
  const pendingStatus=new Map();
  let watchedAccount=null,watchTimer=null,watchEpoch=0;
@@ -25,7 +25,7 @@ const VelarisCastBridge=(()=>{
   if(button){button.classList.remove('cast-status-unknown');button.classList.toggle('cast-connected',!!entry);button.setAttribute('aria-pressed',String(!!entry));}
  }
  async function statusFor(account){
-  const key=accountKey(account);
+  const key=JSON.stringify([accountKey(account),account.token]);
   if(pendingStatus.has(key))return pendingStatus.get(key);
   const promise=call(account,'status').finally(()=>{if(pendingStatus.get(key)===promise)pendingStatus.delete(key)});
   pendingStatus.set(key,promise);return promise;
