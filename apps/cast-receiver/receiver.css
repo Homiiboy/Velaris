@@ -1,0 +1,6 @@
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#08080d;color:white;font-family:Arial,sans-serif}
+cast-media-player{width:100%;height:100%;display:block;--background-color:#08080d;--logo-image:url('launch.svg');--logo-size:contain;--splash-image:url('idle.svg');--splash-size:contain;--splash-color:#08080d;--progress-color:#7c5cfc;--theme-hue:252;--font-family:Arial,sans-serif}
+#preview{position:fixed;inset:0;background:#08080d}
+#preview[hidden]{display:none}
+#preview img{width:100%;height:100%;object-fit:contain}
+#preview-note{position:absolute;bottom:2%;width:100%;text-align:center;color:#aaa;font-size:14px}
