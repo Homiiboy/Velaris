@@ -11,7 +11,7 @@ sudo apt-get install -y python3 python3-tk python3-pil.imagetk mpv
 sudo apt-get install -y cec-utils || echo 'CEC unavailable; continuing with keyboard support.'
 target="$HOME/.local/share/velaris-hdmi"
 mkdir -p "$target" "$HOME/.config/autostart" "$HOME/.local/bin"
-install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua "$target/"
+install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua VERSION "$target/"
 install -m 644 ../../packages/velaris-design/brand.json "$target/brand.json"
 mkdir -p "$target/avatars"
 for avatar in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
