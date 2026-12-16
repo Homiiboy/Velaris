@@ -2,6 +2,10 @@
 (() => {
  const standby=document.getElementById('standby');
  const message=document.getElementById('standby-message');
+ const chrome=document.getElementById('playback-chrome');
+ const byId=id=>document.getElementById(id);
+ const format=t=>{const n=Math.max(0,Math.floor(Number(t)||0));return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(n>=3600?2:1,'0')+':'+String(n%60).padStart(2,'0')};
+ const accents={purple:'#a88aff',green:'#56d990',yellow:'#f6d54a',red:'#ff6464',orange:'#ff9d43',blue:'#64a8ff'};
  const fallback=()=>{
   standby.hidden=true;
   document.getElementById('preview').hidden=false;
@@ -13,9 +17,25 @@
   const context=framework.CastReceiverContext.getInstance();
   const manager=context.getPlayerManager();
   const events=framework.events.EventType;
-  let loadingUntil=0,noticeUntil=0;
+  let loadingUntil=0,noticeUntil=0,chromeUntil=0,lastState='',lastTime=null;
+  function refreshChrome(state){
+   const media=manager.getMediaInformation()||{};
+   const now=Number(manager.getCurrentTimeSec())||0;
+   const duration=Number(manager.getDurationSec())||0;
+   if(state!==lastState||(lastTime!==null&&Math.abs(now-lastTime)>3))chromeUntil=Date.now()+10000;
+   lastState=state;lastTime=now;
+   const paused=state===framework.messages.PlayerState.PAUSED;
+   const buffering=state===framework.messages.PlayerState.BUFFERING;
+   chrome.hidden=!(paused||buffering||Date.now()<chromeUntil);
+   byId('media-title').textContent=media.metadata?.title||'Velaris';
+   byId('media-subtitle').textContent=media.metadata?.subtitle||'';
+   byId('media-state').textContent=paused?'Ⅱ':buffering?'Wird geladen …':'';
+   byId('media-elapsed').textContent=format(now);
+   byId('media-duration').textContent=duration>0?format(duration):'–';
+   byId('media-progress').style.width=(duration>0?Math.max(0,Math.min(100,now/duration*100)):0)+'%';
+  }
   function showIdle(notice=''){
-   standby.hidden=false;
+   standby.hidden=false;chrome.hidden=true;
    message.textContent=notice;
    noticeUntil=notice?Date.now()+7000:0;
   }
@@ -24,12 +44,14 @@
    const state=manager.getPlayerState();
    if(state===framework.messages.PlayerState.IDLE){
     if(Date.now()<loadingUntil)return;
-    standby.hidden=false;
+    standby.hidden=false;chrome.hidden=true;lastState='';lastTime=null;
     if(Date.now()>noticeUntil)message.textContent='';
-   }else if(state){hideIdle()}
+   }else if(state){hideIdle();refreshChrome(state)}
   }
   manager.setMessageInterceptor(framework.messages.MessageType.LOAD,request=>{
-   loadingUntil=Date.now()+15000;hideIdle();return request;
+   loadingUntil=Date.now()+15000;chromeUntil=Date.now()+10000;lastTime=null;hideIdle();
+   document.documentElement.style.setProperty('--velaris-accent',accents[request.media?.customData?.theme]||accents.purple);
+   return request;
   });
   const listen=(name,fn)=>{if(events[name])manager.addEventListener(events[name],fn)};
   for(const name of ['PLAYING','PAUSE','BUFFERING','PLAYER_LOAD_COMPLETE','MEDIA_STATUS'])
