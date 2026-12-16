@@ -4,7 +4,7 @@
  const message=document.getElementById('standby-message');
  const chrome=document.getElementById('playback-chrome');
  const byId=id=>document.getElementById(id);
- const format=t=>{const n=Math.max(0,Math.floor(Number(t)||0));return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(n>=3600?2:1,'0')+':'+String(n%60).padStart(2,'0')};
+ const format=t=>{const n=Number.isFinite(Number(t))?Math.max(0,Math.floor(Number(t))):0;return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(n>=3600?2:1,'0')+':'+String(n%60).padStart(2,'0')};
  const accents={purple:'#a88aff',green:'#56d990',yellow:'#f6d54a',red:'#ff6464',orange:'#ff9d43',blue:'#64a8ff'};
  const fallback=()=>{
   standby.hidden=true;
@@ -21,12 +21,14 @@
   function refreshChrome(state){
    const media=manager.getMediaInformation()||{};
    const now=Number(manager.getCurrentTimeSec())||0;
-   const duration=Number(manager.getDurationSec())||0;
+   const rawDuration=Number(manager.getDurationSec());
+   const duration=Number.isFinite(rawDuration)?rawDuration:0;
    if(state!==lastState||(lastTime!==null&&Math.abs(now-lastTime)>3))chromeUntil=Date.now()+10000;
    lastState=state;lastTime=now;
    const paused=state===framework.messages.PlayerState.PAUSED;
    const buffering=state===framework.messages.PlayerState.BUFFERING;
    chrome.hidden=!(paused||buffering||Date.now()<chromeUntil);
+   if(chrome.hidden)return;
    byId('media-title').textContent=media.metadata?.title||'Velaris';
    byId('media-subtitle').textContent=media.metadata?.subtitle||'';
    byId('media-state').textContent=paused?'Ⅱ':buffering?'Wird geladen …':'';
@@ -46,11 +48,11 @@
     if(Date.now()<loadingUntil)return;
     standby.hidden=false;chrome.hidden=true;lastState='';lastTime=null;
     if(Date.now()>noticeUntil)message.textContent='';
-   }else if(state){hideIdle();refreshChrome(state)}
+   }else if(state){loadingUntil=0;hideIdle();refreshChrome(state)}
   }
   manager.setMessageInterceptor(framework.messages.MessageType.LOAD,request=>{
    loadingUntil=Date.now()+15000;chromeUntil=Date.now()+10000;lastTime=null;hideIdle();
-   document.documentElement.style.setProperty('--velaris-accent',accents[request.media?.customData?.theme]||accents.purple);
+   document.documentElement.style.setProperty('--velaris-accent',Object.prototype.hasOwnProperty.call(accents,request.media?.customData?.theme)?accents[request.media.customData.theme]:accents.purple);
    return request;
   });
   const listen=(name,fn)=>{if(events[name])manager.addEventListener(events[name],fn)};
