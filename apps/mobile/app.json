@@ -60,7 +60,7 @@
       [
         "react-native-google-cast",
         {
-          "receiverAppId": "CC1AD845",
+          "receiverAppId": "8D3B0BB9",
           "expandedController": true,
           "iosStartDiscoveryAfterFirstTapOnCastButton": true
         }
