@@ -119,8 +119,8 @@ const VelarisCastBridge=(()=>{
    +'<div id="velaris-cast-devices"></div>'
    +'<div id="velaris-cast-controls" hidden><button id="velaris-cast-pause" class="secondary">Pause</button>'
    +'<button id="velaris-cast-resume" class="secondary">Weiter</button>'
-   +'<button id="velaris-cast-back" class="secondary">−30 s</button>'
-   +'<button id="velaris-cast-next" class="secondary">+30 s</button>'
+   +'<button id="velaris-cast-back" class="secondary">−10 s</button>'
+   +'<button id="velaris-cast-next" class="secondary">+10 s</button>'
    +'<button id="velaris-cast-stop" class="secondary">Stopp</button>'
    +'<p id="velaris-cast-position" class="hint"></p></div>'
    +'<button id="velaris-cast-disconnect" class="secondary" hidden>Verbindung trennen</button>'
@@ -132,6 +132,7 @@ const VelarisCastBridge=(()=>{
   const devices=overlay.querySelector('#velaris-cast-devices'),feedback=overlay.querySelector('#velaris-cast-feedback');
   const controls=overlay.querySelector('#velaris-cast-controls'),positionNode=overlay.querySelector('#velaris-cast-position');
   const disconnect=overlay.querySelector('#velaris-cast-disconnect');
+  let duration=0;
   let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false,persistent=false,awaitingMedia=false,busy=false,polling=false;
   const info=value=>{if(!closed)feedback.textContent=value};
   const onKeyDown=event=>{if(event.key==='Escape')close()};
@@ -151,7 +152,7 @@ const VelarisCastBridge=(()=>{
     const entry=result.sessions?.find(x=>x.deviceId===selected);
     if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
     persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);
-    position=entry.position||0;
+    position=entry.position||0;duration=entry.duration||0;
     const state=String(entry.state||'UNKNOWN').toUpperCase();
     const idle=String(entry.idleReason||'').toUpperCase();
     startPolls++;
@@ -174,7 +175,7 @@ const VelarisCastBridge=(()=>{
     }else if(!confirmed){
      info('Chromecast-Verbindung steht – warte auf Videostart … ('+state+')');
     }
-    positionNode.textContent=(entry.name||'Chromecast')+' · '+state+' · '+Math.floor(position)+' s';
+    positionNode.textContent=(entry.name||'Chromecast')+' · '+state+' · '+Math.floor(position/60)+':'+String(Math.floor(position%60)).padStart(2,'0')+' / '+Math.floor(duration/60)+':'+String(Math.floor(duration%60)).padStart(2,'0');
    }catch(error){info('Verbindung vorübergehend nicht erreichbar. Erneute Prüfung folgt.');}finally{polling=false}
   };
   const control=async(action,extra={})=>{
@@ -187,8 +188,8 @@ const VelarisCastBridge=(()=>{
   };
   overlay.querySelector('#velaris-cast-pause').onclick=()=>control('pause');
   overlay.querySelector('#velaris-cast-resume').onclick=()=>control('resume');
-  overlay.querySelector('#velaris-cast-back').onclick=()=>control('seek',{position:Math.max(0,position-30)});
-  overlay.querySelector('#velaris-cast-next').onclick=()=>control('seek',{position:position+30});
+  overlay.querySelector('#velaris-cast-back').onclick=()=>control('seek',{position:Math.max(0,position-10)});
+  overlay.querySelector('#velaris-cast-next').onclick=()=>control('seek',{position:Math.min(duration||Infinity,position+10)});
   overlay.querySelector('#velaris-cast-stop').onclick=()=>control('stop');
   disconnect.onclick=async()=>{
    if(!selected||busy)return;
