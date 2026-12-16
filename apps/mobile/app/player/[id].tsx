@@ -8,6 +8,7 @@ import type { JellyfinItem, JellyfinMediaSource, JellyfinPlaybackInfo } from '@/
 import { colors } from '@/theme';
 import { useVelarisTheme } from '@/context/ThemeContext';
 import { defaultPluginSettings,loadPluginSettings,type PluginSettings } from '@/services/pluginSettings';
+import { useRemoteMediaClient } from 'react-native-google-cast';
 import { CastControls } from '@/components/CastControls';
 import { downloadItem, isDownloaded, removeDownload } from '@/services/downloads';
 
@@ -24,6 +25,7 @@ const formatTime=(seconds:number)=>{
 export default function PlayerScreen(){
  const {id}=useLocalSearchParams<{id:string}>(); const {session}=useAuth();
  const {accentColor}=useVelarisTheme();
+ const castClient=useRemoteMediaClient();
  const {width:viewportWidth,height:viewportHeight}=useWindowDimensions();
  const goBack=()=>{if(router.canGoBack())router.back();else router.replace('/(tabs)/home')};
  const [downloaded,setDownloaded]=useState(false); const [downloading,setDownloading]=useState(false); const [downloadProgress,setDownloadProgress]=useState(0); const [downloadError,setDownloadError]=useState(''); const [item,setItem]=useState<JellyfinItem|null>(null); const [info,setInfo]=useState<JellyfinPlaybackInfo|null>(null); const [url,setUrl]=useState('');
@@ -65,18 +67,18 @@ export default function PlayerScreen(){
     getNextEpisode(session,x).then(setNextEpisode).catch(()=>{});
     if(x.SeriesId)getSeasons(session,x.SeriesId).then(async result=>{const lists=await Promise.allSettled(result.Items.map(season=>getEpisodes(session,x.SeriesId!,season.Id)));setEpisodeOptions(lists.flatMap(list=>list.status==='fulfilled'?list.value.Items:[]))}).catch(()=>setEpisodeOptions([]));
    }resumeAt.current=(x.UserData?.PlaybackPositionTicks||0)/10_000_000;didResume.current=false;prepare().catch(()=>{})}).catch(()=>setError('Medium konnte nicht geladen werden.'));return()=>{}},[session,id]);
- useEffect(()=>{if(!url||!session||!item)return; stopped.current=false; const method=source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay';
+ useEffect(()=>{if(!url||!session||!item||castClient)return; stopped.current=false; const method=source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay';
    reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(player.currentTime),PlayMethod:method}).catch(()=>{});
    const interval=setInterval(()=>{const now=Date.now();if(now-lastReport.current<4000)return;lastReport.current=now;reportPlaybackProgress(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(player.currentTime),IsPaused:!player.playing,PlayMethod:method}).catch(()=>{})},5000);
    return()=>{clearInterval(interval);if(!stopped.current){stopped.current=true;reportPlaybackStopped(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(player.currentTime),PlayMethod:method}).catch(()=>{})}}
- },[url,session,item,source?.Id,info?.PlaySessionId]);
- useEffect(()=>{if(url){didResume.current=false;player.replace(url);player.play()}},[url]);
- useEffect(()=>{const sub=player.addListener('statusChange',({status})=>{if(status==='readyToPlay'&&!didResume.current){didResume.current=true;const target=pendingSeek.current??resumeAt.current;pendingSeek.current=null;if(target>0)player.currentTime=target;player.play()}});return()=>sub.remove()},[player]);
+ },[url,session,item,source?.Id,info?.PlaySessionId,castClient]);
+ useEffect(()=>{if(url){didResume.current=false;player.replace(url);if(castClient)player.pause();else player.play()}},[url,castClient]);
+ useEffect(()=>{const sub=player.addListener('statusChange',({status})=>{if(status==='readyToPlay'&&!didResume.current&&!castClient){didResume.current=true;const target=pendingSeek.current??resumeAt.current;pendingSeek.current=null;if(target>0)player.currentTime=target;player.play()}});return()=>sub.remove()},[player,castClient]);
  useEffect(()=>{const sub=player.addListener('timeUpdate',({currentTime})=>setPosition(currentTime));return()=>sub.remove()},[player]);
  useEffect(()=>{const sub=player.addListener('playingChange',({isPlaying})=>{setPlaying(isPlaying);if(!isPlaying)setControlsVisible(true)});return()=>sub.remove()},[player]);
  // Playback ticks must not reset the inactivity timer.
  useEffect(()=>{if(!fullscreen||!controlsVisible||!playing||settingsSheet||episodeSheet)return;const timer=setTimeout(()=>setControlsVisible(false),10000);return()=>clearTimeout(timer)},[fullscreen,controlsVisible,playing,settingsSheet,episodeSheet]);
- useEffect(()=>{const sub=player.addListener('playToEnd',()=>{if(autoPlay&&plugins.autoNext&&nextEpisode)router.replace({pathname:'/player/[id]',params:{id:nextEpisode.Id}})});return()=>sub.remove()},[player,autoPlay,nextEpisode]);
+ useEffect(()=>{const sub=player.addListener('playToEnd',()=>{if(!castClient&&autoPlay&&plugins.autoNext&&nextEpisode)router.replace({pathname:'/player/[id]',params:{id:nextEpisode.Id}})});return()=>sub.remove()},[player,autoPlay,nextEpisode,castClient]);
  useEffect(()=>{
    const segment=segments.find(candidate=>position>=candidate.StartTicks/10_000_000 &&
      position<candidate.EndTicks/10_000_000);
@@ -178,7 +180,7 @@ export default function PlayerScreen(){
    </View>}
    {preparing&&<Text style={styles.preparing}>Stream wird vorbereitet …</Text>}
    {!!item&&<Pressable disabled={downloading} style={styles.offlineButton} onPress={async()=>{if(downloaded){await removeDownload(session,item.Id);setDownloaded(false)}else{setDownloading(true);setDownloadProgress(0);setDownloadError('');try{await downloadItem(session,item,setDownloadProgress);setDownloaded(true)}catch(e){setDownloadError(e instanceof Error?e.message:'Download fehlgeschlagen.')}finally{setDownloading(false)}}}}><Text style={styles.offlineText}>{downloaded?'✓ Offline verfügbar':downloading?`⇩ ${Math.round(downloadProgress*100)} %`:'⇩ Für offline herunterladen'}</Text></Pressable>}{!!downloadError&&<Text style={styles.downloadError}>{downloadError}</Text>}
-   {!!item&&!!url&&!!source&&plugins.cast&&<CastControls session={session} item={item} source={source} info={info} playbackUrl={url} player={player} />}
+   {!!item&&!!url&&(plugins.cast||!!castClient)&&<CastControls session={session} item={item} source={source} info={info} playbackUrl={url} player={player} />}
    {!!nextEpisode&&<View style={styles.nextBox}><View style={{flex:1}}><Text style={[styles.nextLabel,{color:accentColor}]}>Als Nächstes</Text><Text style={styles.nextTitle}>{nextEpisode.Name}</Text><Text style={styles.nextMeta}>{nextEpisode.SeasonName??''}{nextEpisode.IndexNumber!=null?` · Episode ${nextEpisode.IndexNumber}`:''}</Text></View><Pressable style={({pressed})=>[styles.nextButton,pressed&&styles.controlPressed]} onPress={()=>router.replace({pathname:'/player/[id]',params:{id:nextEpisode.Id}})}><Text style={styles.nextButtonText}>▶</Text></Pressable></View>}
    {!!nextEpisode&&<Pressable onPress={()=>setAutoPlay(v=>!v)} style={styles.autoRow}><Text style={styles.autoText}>Nächste Episode automatisch abspielen</Text><Text style={[styles.autoState,autoPlay&&styles.autoOn]}>{autoPlay?'AN':'AUS'}</Text></Pressable>}
    <Text style={styles.section}>Wiedergabeoptionen</Text>
