@@ -22,7 +22,10 @@
   "profiles": {
     "maxProfiles": 5,
     "showPickerOnStartup": true,
-    "accountBacked": true
+    "accountBacked": true,
+    "imageSource": "jellyfin-user-primary",
+    "localFallback": true,
+    "imageSync": "on-profile-load"
   },
   "navigation": {
     "home": "Start",
