@@ -2521,27 +2521,68 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun profileImageConnection(profile:JSONObject,path:String):HttpURLConnection {
+        val conn=URL(profile.optString("server").trimEnd('/')+path).openConnection() as HttpURLConnection
+        conn.connectTimeout=6000;conn.readTimeout=8000
+        conn.setRequestProperty("X-Emby-Token",profile.optString("token"))
+        conn.instanceFollowRedirects=false
+        return conn
+    }
+
+    private fun loadSharedProfileImage(profile:JSONObject,view:ImageView) {
+        imageIo.execute {
+            val bitmap=runCatching {
+                val userConn=profileImageConnection(profile,"/Users/Me")
+                val user=try { JSONObject(userConn.inputStream.bufferedReader().use{it.readText()}) } finally {userConn.disconnect()}
+                val tag=user.optString("PrimaryImageTag")
+                if(tag.isBlank()) return@runCatching null
+                val id=Uri.encode(profile.optString("userId"))
+                val conn=profileImageConnection(profile,"/Users/$id/Images/Primary?maxWidth=256&tag="+Uri.encode(tag))
+                try { conn.inputStream.use{android.graphics.BitmapFactory.decodeStream(it)} } finally {conn.disconnect()}
+            }.getOrNull()
+            if(bitmap!=null)runOnUiThread{if(!destroyed)view.setImageBitmap(bitmap)}
+        }
+    }
+
+    private fun uploadSharedAvatar(profile:JSONObject,index:Int) {
+        val avatars=intArrayOf(R.drawable.velaris_avatar_red,R.drawable.velaris_avatar_blue,R.drawable.avatar_seal_white,R.drawable.avatar_seal_gray)
+        val bitmap=android.graphics.BitmapFactory.decodeResource(resources,avatars[index.coerceIn(0,3)])
+        val output=java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,output)
+        val encoded=android.util.Base64.encode(output.toByteArray(),android.util.Base64.NO_WRAP)
+        val id=Uri.encode(profile.optString("userId"))
+        val conn=profileImageConnection(profile,"/Users/$id/Images/Primary")
+        try {
+            conn.requestMethod="POST";conn.doOutput=true
+            conn.setRequestProperty("Content-Type","image/png")
+            conn.setFixedLengthStreamingMode(encoded.size)
+            conn.outputStream.use{it.write(encoded)}
+            if(conn.responseCode !in 200..299)error("Jellyfin HTTP "+conn.responseCode)
+        } finally {conn.disconnect()}
+    }
+
     private fun showProfileAvatarEditor(profile:JSONObject) {
         val labels=arrayOf("Rot","Blau","Weiße Robbe","Graue Robbe")
         val avatar=profile.optInt("avatar",0).coerceIn(0,labels.lastIndex)
         AlertDialog.Builder(this)
             .setTitle("Avatar für ${profile.optString("name","Profil")} auswählen")
             .setSingleChoiceItems(labels,avatar) { dialog,selected ->
-                val all=readProfiles()
-                val target=profile.optString("id")
-                val found=(0 until all.length()).firstOrNull {
-                    all.optJSONObject(it)?.optString("id")==target
-                }
-                if(found!=null) {
-                    all.optJSONObject(found)?.put("avatar",selected)
-                    prefs.edit().putString("velaris_profiles",all.toString()).apply()
-                    if(profile.optString("userId")==userId && profile.optString("server")==server)
-                        prefs.edit().putInt("active_profile_avatar",selected).apply()
-                    dialog.dismiss()
-                    showProfiles(true)
-                } else {
-                    dialog.dismiss()
-                    toast("Profil wurde nicht gefunden")
+                dialog.dismiss()
+                io.execute {
+                    val result=runCatching{uploadSharedAvatar(profile,selected)}
+                    runOnUiThread {
+                        if(destroyed)return@runOnUiThread
+                        if(result.isFailure){toast("Profilbild konnte nicht auf Jellyfin gespeichert werden");return@runOnUiThread}
+                        val all=readProfiles()
+                        val found=(0 until all.length()).firstOrNull{all.optJSONObject(it)?.optString("id")==profile.optString("id")}
+                        if(found!=null){
+                            all.optJSONObject(found)?.put("avatar",selected)
+                            prefs.edit().putString("velaris_profiles",all.toString()).apply()
+                            if(profile.optString("userId")==userId && profile.optString("server")==server)
+                                prefs.edit().putInt("active_profile_avatar",selected).apply()
+                        }
+                        showProfiles(true)
+                    }
                 }
             }
             .setNegativeButton("Abbrechen",null)
@@ -2609,6 +2650,7 @@ class MainActivity : Activity() {
             val profile=profiles.optJSONObject(i)?:continue
             val name=profile.optString("name","Profil")
             val picture=avatarFrame(profile.optInt("avatar",i),name)
+            (picture.getChildAt(0) as? ImageView)?.let{loadSharedProfileImage(profile,it)}
             val editIcon=TextView(this).apply {
                 text="✎";textSize=23f
                 setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
