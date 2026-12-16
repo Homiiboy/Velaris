@@ -12,6 +12,7 @@ const VelarisCastBridge=(()=>{
   if(!response.ok)throw Error(json.error||'Cast Bridge HTTP '+response.status);
   return json;
  }
+ const theme=()=>{try{const t=typeof p8Prefs==='function'?p8Prefs().theme:'purple';return t==='violet'?'purple':t}catch{return 'purple'}};
  const accountKey=a=>JSON.stringify([a.url,a.userId]);
  const selectedDevices=new Map();
  const pendingStatus=new Map();
@@ -64,7 +65,7 @@ const VelarisCastBridge=(()=>{
   let entry;
   try{entry=await current(account)}catch(error){if(!selectedDevices.has(accountKey(account)))return false;throw error}
   if(!entry)return false;
-  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id});return true;
+  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme()});return true;
  }
  const icon='<svg class="velaris-cast-icon" viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round" role="img" aria-label="Chromecast"><path d="M2 7V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-7"/><path d="M2 13a9 9 0 0 1 9 9"/><path d="M2 18a4 4 0 0 1 4 4"/><path d="M2 22h.01"/></svg>';
  function open(item,account,onStarted){
@@ -122,7 +123,7 @@ const VelarisCastBridge=(()=>{
    +'<button id="velaris-cast-back" class="secondary">−10 s</button>'
    +'<button id="velaris-cast-next" class="secondary">+10 s</button>'
    +'<button id="velaris-cast-stop" class="secondary">Stopp</button>'
-   +'<p id="velaris-cast-position" class="hint"></p></div>'
+   +'<p id="velaris-cast-position" class="hint"></p><label>Audio <select id="velaris-cast-audio" aria-label="Audiospur"></select></label><label>Untertitel <select id="velaris-cast-subtitle" aria-label="Untertitel"></select></label></div>'
    +'<button id="velaris-cast-disconnect" class="secondary" hidden>Verbindung trennen</button>'
    +'<p class="hint">ZimaOS und Chromecast müssen im selben Netzwerk sein. Der Chromecast muss die lokale Jellyfin-Adresse erreichen können.</p>'
    +'</section>';
@@ -131,6 +132,14 @@ const VelarisCastBridge=(()=>{
   document.body.appendChild(overlay);
   const devices=overlay.querySelector('#velaris-cast-devices'),feedback=overlay.querySelector('#velaris-cast-feedback');
   const controls=overlay.querySelector('#velaris-cast-controls'),positionNode=overlay.querySelector('#velaris-cast-position');
+  const audioSelect=overlay.querySelector('#velaris-cast-audio'),subtitleSelect=overlay.querySelector('#velaris-cast-subtitle');
+  function trackOptions(select,tracks,type,value){
+   const options=[{index:type==='Subtitle'?-1:'',name:type==='Subtitle'?'Aus':'Standard'},...tracks.filter(t=>t.type===type)];
+   const signature=JSON.stringify(options);
+   if(select.dataset.signature!==signature){select.replaceChildren(...options.map(t=>{const o=document.createElement('option');o.value=String(t.index);o.textContent=t.name;return o}));select.dataset.signature=signature}
+   select.value=String(value??(type==='Subtitle'?-1:''));
+   select.disabled=busy||!tracks.some(t=>t.type===type);
+  }
   const disconnect=overlay.querySelector('#velaris-cast-disconnect');
   let duration=0;
   let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false,persistent=false,awaitingMedia=false,busy=false,polling=false;
@@ -153,6 +162,7 @@ const VelarisCastBridge=(()=>{
     if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
     persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);
     position=entry.position||0;duration=entry.duration||0;
+    trackOptions(audioSelect,entry.tracks||[],'Audio',entry.audio);trackOptions(subtitleSelect,entry.tracks||[],'Subtitle',entry.subtitle);
     const state=String(entry.state||'UNKNOWN').toUpperCase();
     const idle=String(entry.idleReason||'').toUpperCase();
     startPolls++;
@@ -178,6 +188,15 @@ const VelarisCastBridge=(()=>{
     positionNode.textContent=(entry.name||'Chromecast')+' · '+state+' · '+Math.floor(position/60)+':'+String(Math.floor(position%60)).padStart(2,'0')+' / '+Math.floor(duration/60)+':'+String(Math.floor(duration%60)).padStart(2,'0');
    }catch(error){info('Verbindung vorübergehend nicht erreichbar. Erneute Prüfung folgt.');}finally{polling=false}
   };
+  async function changeTracks(key,value){
+   if(!selected||busy)return;
+   busy=true;audioSelect.disabled=true;subtitleSelect.disabled=true;
+   try{await call(account,'tracks',{deviceId:selected,[key]:value===''?null:Number(value),theme:theme()});info('Spur wird gewechselt …');}
+   catch(error){info('Spurwechsel fehlgeschlagen: '+error.message)}
+   finally{busy=false;void updateStatus()}
+  }
+  audioSelect.onchange=()=>changeTracks('audio',audioSelect.value);
+  subtitleSelect.onchange=()=>changeTracks('subtitle',subtitleSelect.value);
   const control=async(action,extra={})=>{
    if(!selected||busy)return;
    busy=true;
@@ -231,7 +250,7 @@ const VelarisCastBridge=(()=>{
       }
        info('Starte '+(item.Name||'Film')+' auf '+(device.name||'Chromecast')+' …');
       try{
-       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id});
+       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme()});
        if(closed)return;
        selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;localPaused=false;startPolls=0;
        info('Wiedergabeauftrag an '+(result.device||device.name)+' gesendet. Warte auf den Player-Status …');
