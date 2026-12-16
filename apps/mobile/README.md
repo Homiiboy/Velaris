@@ -30,6 +30,10 @@ npm run start
 
 Google Cast benötigt einen nativen Build; Expo Go genügt dafür nicht.
 
+## Cast Phase 4
+
+Der gemeinsame Header enthält den nativen Cast-Button; beim Medienstart wird eine bestehende Cast-Sitzung übernommen. Der Standard-Receiver bleibt bis zur Registrierung aktiv. Eine Änderung der Receiver-ID in app.json erfordert einen neuen nativen Build. Laufzeit- und Gerätetests stehen aus.
+
 ## Geräte-Builds
 
 Aus `apps/mobile` mit Zugriff auf das bestehende Expo-Projekt:
