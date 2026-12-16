@@ -242,13 +242,13 @@ const styles = StyleSheet.create({
   heroGenres: { color: '#C5BFDB', fontSize: 12, fontWeight: '700', marginTop: 8, textAlign:'left' },
   heroOverview: { color: '#E6E3ED', fontSize: 13, lineHeight: 19, marginTop: 12, textAlign:'left', maxWidth:490 },
   heroButtons: { flexDirection: 'row', gap: 12, marginTop: 22, alignSelf: 'stretch' },
-  play: { flex: 1, height: 48, borderRadius: 13, backgroundColor: '#FFFFFF', flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center' },
-  info: { flex: 1, height: 48, borderRadius: 13, backgroundColor: 'rgba(37,36,47,0.70)', flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center' },
+  play: { flex: 1, height: 48, borderRadius: 13, backgroundColor: 'transparent', borderWidth:0, flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center' },
+  info: { flex: 1, height: 48, borderRadius: 13, backgroundColor: 'transparent', flexDirection: 'row', gap: 9, justifyContent: 'center', alignItems: 'center' },
   infoIcon: { width: 17, height: 17, borderRadius: 9, borderWidth: 1.5, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' },
   infoIconText: { color: colors.text, fontSize: 12, fontWeight: '900', lineHeight: 14, includeFontPadding: false },
   pressed: { opacity: 0.83, transform:[{scale:0.985}] },
-  playText: { color: '#111115', fontSize: 14, fontWeight: '900' },
+  playText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
   infoText: { color: colors.text, fontSize: 14, fontWeight: '800' },
-  randomBar:{paddingHorizontal:22,marginTop:8,marginBottom:14},randomButton:{height:45,borderRadius:12,borderWidth:1,backgroundColor:colors.surface,alignItems:'center',justifyContent:'center'},randomLabel:{color:colors.text,fontSize:14,fontWeight:'900'},
+  randomBar:{paddingHorizontal:22,marginTop:8,marginBottom:14},randomButton:{height:45,borderRadius:12,borderWidth:0,backgroundColor:'transparent',alignItems:'center',justifyContent:'center'},randomLabel:{color:colors.text,fontSize:14,fontWeight:'900'},
   rows: { paddingTop: 0, paddingBottom: 130, marginTop: -6 }
 });
