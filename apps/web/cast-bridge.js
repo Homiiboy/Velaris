@@ -3,7 +3,7 @@ const VelarisCastBridge=(()=>{
  const escText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  async function call(account,path,data){
   const response=await fetch('/api/cast/'+path,{
-   signal:AbortSignal.timeout(data?34000:15000),
+   signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(data?34000:15000):undefined,
    method:data?'POST':'GET',
    headers:{'X-Velaris-Jellyfin-Token':account.token,...(data?{'Content-Type':'application/json'}:{})},
    ...(data?{body:JSON.stringify(data)}:{})
@@ -13,7 +13,7 @@ const VelarisCastBridge=(()=>{
   return json;
  }
  const theme=()=>{try{const t=typeof p8Prefs==='function'?p8Prefs().theme:'purple';return t==='violet'?'purple':t}catch{return 'purple'}};
- const accountKey=a=>JSON.stringify([a.url,a.userId]);
+ const accountKey=a=>JSON.stringify([a.url,a.userId,a.token]);
  const selectedDevices=new Map();
  const pendingStatus=new Map();
  let watchedAccount=null,watchTimer=null,watchEpoch=0;
@@ -155,9 +155,10 @@ const VelarisCastBridge=(()=>{
   const updateStatus=async()=>{
    if(closed||!selected||busy||polling)return;
    polling=true;
+   const requestedDevice=selected;
    try{
     const result=await statusFor(account);
-    if(closed||busy)return;
+    if(closed||busy||selected!==requestedDevice)return;
     const entry=result.sessions?.find(x=>x.deviceId===selected);
     if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
     persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);
