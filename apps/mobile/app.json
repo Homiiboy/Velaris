@@ -3,11 +3,11 @@
     "name": "Velaris",
     "slug": "velaris-smartphone-app",
     "scheme": "velaris",
-    "version": "2.2.2",
+    "version": "4.0.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "ios": {
-      "buildNumber": "12",
+      "buildNumber": "13",
       "supportsTablet": true,
       "bundleIdentifier": "at.velaris.app",
       "infoPlist": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "at.velaris.app",
-      "versionCode": 12,
+      "versionCode": 13,
       "icon": "./assets/NewAppIcon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/NewAppIcon.png",
