@@ -31,6 +31,12 @@ _DISCOVERY_BROWSER = None  # Keep Zeroconf alive while Chromecast sockets need m
 _DISCOVERY_READY = threading.Event()
 _ACTIVE = {}  # Device uuid -> Jellyfin user ID. Never persist credentials.
 _MAX_BODY = 4096
+_RECEIVER_ID = os.getenv("VELARIS_CAST_APP_ID", "").strip().upper()
+if _RECEIVER_ID and (len(_RECEIVER_ID) != 8 or any(c not in "0123456789ABCDEF" for c in _RECEIVER_ID)):
+    raise ValueError("VELARIS_CAST_APP_ID must be an eight-digit Cast application ID")
+_PERSISTENT = set()  # Explicitly connected device IDs; stop media is not disconnect.
+_DEFAULT_RECEIVER = "CC1AD845"
+
 
 
 def jellyfin_get(path, token):
@@ -216,6 +222,7 @@ def stop_discovery():
             casts = list(_DEVICES.values())
             _DEVICES.clear()
             _ACTIVE.clear()
+            _PERSISTENT.clear()
         for cast in casts:
             try:
                 if cast.socket_client.is_alive():
@@ -255,6 +262,7 @@ def connected_cast(device_id, user_id):
         if client.ident is not None and not client.is_alive():
             with _LOCK:
                 _ACTIVE.pop(device_id, None)
+                _PERSISTENT.discard(device_id)
                 cast = pychromecast.get_chromecast_from_cast_info(
                     cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
                 )
@@ -271,12 +279,45 @@ def connected_cast(device_id, user_id):
             # A socket may terminate between is_alive() and wait().
             with _LOCK:
                 _ACTIVE.pop(device_id, None)
+                _PERSISTENT.discard(device_id)
                 cast = pychromecast.get_chromecast_from_cast_info(
                     cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
                 )
                 _DEVICES[device_id] = cast
             LOG.info("Recreated Chromecast after thread restart race for %s", device_id)
     raise RuntimeError("Chromecast konnte nicht verbunden werden.")
+
+
+def receiver_app(cast):
+    status = cast.status
+    return getattr(status, "app_id", None)
+
+
+def launch_receiver(cast):
+    """Called under the per-device lock. Wait for the requested app, not just the socket."""
+    target = _RECEIVER_ID or _DEFAULT_RECEIVER
+    if receiver_app(cast) != target:
+        cast.start_app(target, timeout=12)
+    deadline = time.monotonic() + 12
+    while receiver_app(cast) != target:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Cast Receiver konnte nicht gestartet werden.")
+        time.sleep(0.1)
+    return target
+
+
+def session_alive(device_id, cast):
+    if not cast.socket_client.is_alive():
+        return False
+    if device_id in _PERSISTENT:
+        return receiver_app(cast) == (_RECEIVER_ID or _DEFAULT_RECEIVER)
+    return receiver_app(cast) is not None
+
+
+def forget_session(device_id):
+    with _LOCK:
+        _ACTIVE.pop(device_id, None)
+        _PERSISTENT.discard(device_id)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -300,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(size)) if size else {}
 
     def handle_request(self, method):
-        if self.path not in ("/devices", "/status", "/play", "/control"):
+        if self.path not in ("/devices", "/status", "/connect", "/disconnect", "/play", "/control"):
             return self.answer(404, {"error": "Nicht gefunden."})
         token = self.headers.get("X-Velaris-Jellyfin-Token", "")
         if not token or len(token) > 512:
@@ -320,18 +361,47 @@ class Handler(BaseHTTPRequestHandler):
                     ids = [device_id for device_id, owner in _ACTIVE.items() if owner == user_id]
                 results = []
                 for device_id in ids:
-                    cast = device_for(device_id, user_id)
-                    status = cast.media_controller.status
-                    results.append({"deviceId": device_id, "name": cast.name,
-                                    "state": status.player_state or "UNKNOWN",
-                                    "idleReason": getattr(status, "idle_reason", None),
-                                    "position": status.current_time or 0,
-                                    "duration": status.duration or 0})
+                    with device_lock(device_id):
+                        with _LOCK:
+                            if _ACTIVE.get(device_id) != user_id:
+                                continue
+                        cast = device_for(device_id, user_id)
+                        if not session_alive(device_id, cast):
+                            forget_session(device_id)
+                            continue
+                        status = cast.media_controller.status
+                        persistent = device_id in _PERSISTENT
+                        results.append({"deviceId": device_id, "name": cast.name,
+                                        "connected": True, "persistent": persistent,
+                                        "receiver": receiver_app(cast),
+                                        "state": getattr(status, "player_state", None) or ("IDLE" if persistent else "UNKNOWN"),
+                                        "idleReason": getattr(status, "idle_reason", None),
+                                        "position": getattr(status, "current_time", None) or 0,
+                                        "duration": getattr(status, "duration", None) or 0})
                 return self.answer(200, {"sessions": results})
             if method != "POST":
                 return self.answer(405, {"error": "Methode nicht erlaubt."})
             data = self.input()
             device_id = str(data.get("deviceId", ""))
+            if not device_id or len(device_id) > 80:
+                raise ValueError("Ungültige Chromecast-ID.")
+            if self.path == "/connect":
+                with device_lock(device_id):
+                    cast = connected_cast(device_id, user_id)
+                    target = launch_receiver(cast)
+                    with _LOCK:
+                        _ACTIVE[device_id] = user_id
+                        _PERSISTENT.add(device_id)
+                    return self.answer(200, {"ok": True, "device": cast.name,
+                                             "deviceId": device_id, "receiver": target,
+                                             "customReceiver": bool(_RECEIVER_ID)})
+            if self.path == "/disconnect":
+                with device_lock(device_id):
+                    cast = device_for(device_id, user_id)
+                    if session_alive(device_id, cast):
+                        cast.quit_app()
+                    forget_session(device_id)
+                    return self.answer(200, {"ok": True})
             if self.path == "/play":
                 with device_lock(device_id):
                     cast = device_for(device_id, user_id, allow_new=True)
@@ -348,7 +418,9 @@ class Handler(BaseHTTPRequestHandler):
                     playback = jellyfin_playback_info(item_id, user_id, token)
                     url, mime, mode = cast_media_source(item_id, token, playback)
                     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
+                    target = launch_receiver(cast) if _RECEIVER_ID or device_id in _PERSISTENT else _DEFAULT_RECEIVER
                     cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
+                                                     app_id=target,
                                                      stream_type="BUFFERED")
                     with _LOCK:
                         _ACTIVE[device_id] = user_id
@@ -364,8 +436,8 @@ class Handler(BaseHTTPRequestHandler):
                         cast.media_controller.play()
                     elif action == "stop":
                         cast.media_controller.stop()
-                        with _LOCK:
-                            _ACTIVE.pop(device_id, None)
+                        if device_id not in _PERSISTENT:
+                            forget_session(device_id)
                     elif action == "seek":
                         position = float(data.get("position", 0))
                         if not 0 <= position <= 86400:
