@@ -1,4 +1,4 @@
-# Velaris Cast Receiver – Phase 1/2
+# Velaris Cast Receiver – Phase 1–3
 
 Experimental custom Google Cast Web Receiver, separate from the existing 4.0.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Existing sender application IDs are deliberately unchanged.
 
@@ -12,8 +12,10 @@ Open http://localhost:8090/?preview=1 in a browser. This is a visual preview, no
 ## Device setup (pending)
 Host this directory as static files at an HTTPS URL reachable directly by the Chromecast. Do not expose Jellyfin or the Cast Bridge publicly just to host these files. Register a Custom Web Receiver in https://cast.google.com/publish and register the test device before using an unpublished receiver. Obtain the actual application ID before changing sender configuration. A phone's Tailscale connection does not automatically make the receiver URL reachable by Chromecast.
 
+## Phase 3 — persistent bridge session
+The Web/PWA bridge now exposes authenticated POST /connect and /disconnect, GET /status, and retains explicitly connected sessions when media is stopped. The home Cast dialog connects before media selection; normal movie/episode play routes to the selected persistent session. The header indicates the account's active session. Closing the dialog does not disconnect. Set VELARIS_CAST_APP_ID to the registered eight-character ID in apps/web/.env and rebuild the bridge; an unset value uses the standard receiver, not Velaris artwork. Never expose the bridge publicly. Native sender integration, end-of-media behavior, lifecycle races and hardware tests are pending.
+
 ## Next phases
-3. Persistent sender connection and explicit disconnect.
 4. Native Android/iOS sender integration.
 5. Web/PWA bridge integration, account isolation and session lifecycle.
 6. Verify stop, end of media, errors and return to idle without disconnect.
