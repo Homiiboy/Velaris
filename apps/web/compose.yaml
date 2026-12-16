@@ -30,7 +30,7 @@ services:
       JELLYFIN_LOCAL_URL: "http://127.0.0.1:8097"
       JELLYFIN_CAST_URL: "${JELLYFIN_CAST_URL:-http://192.168.0.74:8097}"
       CAST_KNOWN_HOSTS: "${CAST_KNOWN_HOSTS:-}"
-      VELARIS_CAST_APP_ID: "${VELARIS_CAST_APP_ID:-}"
+      VELARIS_CAST_APP_ID: "${VELARIS_CAST_APP_ID-8D3B0BB9}"
     security_opt:
       - no-new-privileges:true
     read_only: true
