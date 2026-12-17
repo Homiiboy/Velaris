@@ -525,11 +525,11 @@ console.log('Velaris Web: optional Cast controls verified.');
 
 
 /* Web/iPhone-PWA Stable 3.0.0: versions match and no runtime media changes. */
-assert.equal(manifest.version,'4.0.0','Web/PWA manifest must identify 4.0.0');
-assert(html.includes('name="application-version" content="4.0.0"'),
+assert.equal(manifest.version,'4.5.0','Web/PWA manifest must identify 4.5.0');
+assert(html.includes('name="application-version" content="4.5.0"'),
  'Web and iPhone PWA HTML must identify Stable 3.0.0');
-assert(/velaris-shell-v\d+-web-pwa-4\.0\.0/.test(sw),
- '4.0.0 needs a fresh PWA service-worker cache');
+assert(/velaris-shell-v\d+-web-pwa-4\.5\.0/.test(sw),
+ '4.5.0 needs a fresh PWA service-worker cache');
 assert(fs.existsSync(path.join(root,'RELEASE_3.0.0.md')),
  'Stable release notes must be present');
 console.log('Velaris Web & iPhone PWA: Stable 3.0.0 version contract passed.');
