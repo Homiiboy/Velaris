@@ -18,6 +18,7 @@ function p9LoadCastSdk(){
 }
 
 let p9CastAvailable=false;
+let p9MediaOwner=null;
 const p9CastReadyListeners=new Set();
 function p9CastNotifyReady(){for(const callback of p9CastReadyListeners){try{callback()}catch{}}}
 window.__onGCastApiAvailable=isAvailable=>{
@@ -43,11 +44,28 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
  const connected=()=>!!castContext?.getCurrentSession();
  const cleanTimer=()=>{if(reportTimer){clearInterval(reportTimer);reportTimer=null}};
  const currentTime=()=>remote&&Number.isFinite(remote.currentTime)?Math.max(0,remote.currentTime):lastTime;
- const notifyPosition=()=>{if(!active)return;lastTime=currentTime();onPosition(lastTime)};
+ const notifyPosition=()=>{
+  if(!active)return;
+  lastTime=currentTime();onPosition(lastTime);
+  const ms=navigator.mediaSession;if(!ms)return;
+  try{
+   ms.playbackState=remote?.isPaused?'paused':'playing';
+   const duration=remote?.duration||item.RunTimeTicks/10000000;
+   if(Number.isFinite(duration)&&duration>0)ms.setPositionState({duration,position:Math.min(duration,lastTime),playbackRate:1});
+  }catch{}
+ };
+ const clearMediaSession=()=>{const ms=navigator.mediaSession;if(!ms||p9MediaOwner!==controller)return;p9MediaOwner=null;ms.metadata=null;ms.playbackState='none';for(const a of ['play','pause','seekbackward','seekforward','seekto','stop'])try{ms.setActionHandler(a,null)}catch{}try{ms.setPositionState()}catch{}};
+ const publishMediaSession=(metadata,artwork)=>{
+  const ms=navigator.mediaSession;if(!ms)return;p9MediaOwner=controller;
+  try{ms.metadata=new MediaMetadata({title:metadata.title,artist:metadata.subtitle,album:'Velaris',artwork:[{src:artwork}]})}catch{}
+  const jump=value=>{if(!active||!remote)return;remote.currentTime=Math.max(0,Math.min(remote.duration||Infinity,value));controller.seek()};
+  for(const [a,fn] of Object.entries({play:()=>{if(active&&remote.isPaused)controller.playOrPause()},pause:()=>{if(active&&!remote.isPaused)controller.playOrPause()},seekbackward:e=>jump(currentTime()-(e.seekOffset||10)),seekforward:e=>jump(currentTime()+(e.seekOffset||10)),seekto:e=>{if(Number.isFinite(e.seekTime))jump(e.seekTime)},stop:()=>stop()}))try{ms.setActionHandler(a,fn)}catch{}
+  notifyPosition();
+ };
  const disconnected=()=>{
   if(!active&&!hasLoaded)return;
   const position=currentTime();
-  cleanTimer();active=false;hasLoaded=false;loading=false;
+  cleanTimer();clearMediaSession();active=false;hasLoaded=false;loading=false;
   onStopped(position);
   status('Chromecast getrennt. Lokale Wiedergabe kann fortgesetzt werden.');
  };
@@ -98,8 +116,10 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
    const media=new window.chrome.cast.media.MediaInfo(url,isHls?'application/x-mpegURL':'video/mp4');
    media.streamType=window.chrome.cast.media.StreamType.BUFFERED;
    const metadata=new window.chrome.cast.media.GenericMediaMetadata();
-   metadata.title=item.Name||'Velaris';
-   metadata.subtitle=item.SeriesName||String(item.ProductionYear||'');
+   metadata.title=item.SeriesName||item.Name||'Velaris';
+   metadata.subtitle=item.SeriesName?'S'+(item.ParentIndexNumber??'–')+' E'+(item.IndexNumber??'–')+' · '+item.Name:String(item.ProductionYear||'');
+   const artwork=account.url.replace(/\/$/,'')+'/Items/'+encodeURIComponent(item.Id)+'/Images/Primary?maxWidth=640';
+   metadata.images=[new window.chrome.cast.Image(artwork)];
    media.metadata=metadata;
    if(Number.isFinite(item.RunTimeTicks))media.duration=item.RunTimeTicks/10000000;
    const request=new window.chrome.cast.media.LoadRequest(media);
@@ -109,6 +129,7 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
    if(closed)return false;
    active=true;hasLoaded=true;lastTime=request.currentTime;
    onStarted(lastTime);
+   publishMediaSession(metadata,artwork);
    status('Wiedergabe auf '+(session.getCastDevice()?.friendlyName||'Chromecast'));
    cleanTimer();
    reportTimer=setInterval(notifyPosition,5000);
@@ -131,14 +152,14 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
   if(!active)return;
   const position=currentTime();
   try{controller?.stop()}catch{}
-  cleanTimer();active=false;hasLoaded=false;
+  cleanTimer();clearMediaSession();active=false;hasLoaded=false;
   onStopped(position);
   status('Chromecast-Wiedergabe beendet');
  };
  const close=()=>{
   if(closed)return;
   // Closing Velaris player does not stop TV playback; disconnect UI listeners.
-  closed=true;cleanTimer();p9CastReadyListeners.delete(ready);
+  closed=true;cleanTimer();clearMediaSession();p9CastReadyListeners.delete(ready);
   if(castContext&&stateListener)castContext.removeEventListener(window.cast.framework.CastContextEventType.SESSION_STATE_CHANGED,stateListener);
   if(controller&&remoteListener)controller.removeEventListener(window.cast.framework.RemotePlayerEventType.ANY_CHANGE,remoteListener);
  };
