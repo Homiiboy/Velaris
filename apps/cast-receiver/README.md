@@ -1,6 +1,6 @@
 # Velaris Cast Receiver – Phase 1–8
 
-Experimental custom Google Cast Web Receiver, separate from the existing 4.0.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Senders now target the registered custom receiver ID `8D3B0BB9` for authorized-device testing.
+Experimental custom Google Cast Web Receiver, separate from the existing 4.5.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Senders now target the registered custom receiver ID `8D3B0BB9` for authorized-device testing.
 
 ## Preview
 From the repository root:
