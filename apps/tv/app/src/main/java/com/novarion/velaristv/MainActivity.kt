@@ -102,6 +102,50 @@ class MainActivity : Activity() {
     }
 
 
+    private var startupIntro: android.webkit.WebView? = null
+
+    private fun finishStartupIntro() {
+        val intro = startupIntro ?: return
+        startupIntro = null
+        (intro.parent as? android.view.ViewGroup)?.removeView(intro)
+        intro.stopLoading()
+        intro.destroy()
+    }
+
+    private fun showStartupIntro() {
+        if (!prefs.getBoolean("startup_animation", true)) return
+        if (android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return
+        val decor = window.decorView as? android.view.ViewGroup ?: return
+        val html = try { assets.open("startup-intro.html").bufferedReader().use { it.readText() } } catch (_: Exception) { return }
+        val intro = android.webkit.WebView(this)
+        startupIntro = intro
+        intro.setBackgroundColor(Color.rgb(3,3,5))
+        intro.settings.javaScriptEnabled = true
+        intro.settings.mediaPlaybackRequiresUserGesture = false
+        intro.settings.allowFileAccess = false
+        intro.settings.allowContentAccess = false
+        intro.isFocusable = true
+        intro.isFocusableInTouchMode = true
+        intro.webViewClient = object : android.webkit.WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean = true
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                intro.postDelayed({ if (startupIntro === intro) finishStartupIntro() }, 3000L)
+            }
+        }
+        decor.addView(intro, android.view.ViewGroup.LayoutParams(-1,-1))
+        intro.requestFocus()
+        intro.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        intro.postDelayed({ if (startupIntro === intro) finishStartupIntro() }, 5000L)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (startupIntro != null) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) finishStartupIntro()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         VelarisDesign.load(this)
@@ -125,9 +169,10 @@ class MainActivity : Activity() {
             }
             else -> showProfiles(true)
         }
+        if (savedInstanceState == null) showStartupIntro()
     }
 
-    override fun onDestroy() { destroyed = true; io.shutdownNow(); imageIo.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { finishStartupIntro(); destroyed = true; io.shutdownNow(); imageIo.shutdownNow(); super.onDestroy() }
 
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
