@@ -19,6 +19,7 @@ const VelarisCastBridge=(()=>{
  let watchedAccount=null,watchTimer=null,watchEpoch=0;
  let closeDialog=null;
  let mediaOwner=null;
+ let lastRefresh=0,previousMedia=null;
  function updateMediaSession(account,entry){
   if(!navigator.mediaSession)return;
   const active=entry?.itemId&&['PLAYING','PAUSED','BUFFERING'].includes(entry.state);
@@ -58,12 +59,13 @@ const VelarisCastBridge=(()=>{
   const sessions=result.sessions||[];
   const previous=selectedDevices.get(accountKey(account));
   const entry=sessions.find(x=>x.deviceId===previous?.deviceId&&x.persistent)||sessions.find(x=>x.persistent)||null;
-  markConnected(account,entry);updateMediaSession(account,entry||sessions.find(x=>x.itemId)||null);return entry;
+  markConnected(account,entry);const media=entry?.itemId?entry:sessions.find(x=>x.itemId)||null;updateMediaSession(account,media);if(watchedAccount&&accountKey(watchedAccount)===accountKey(account)){const key=media?.itemId||null;if((key||previousMedia)&&(key!==previousMedia||Date.now()-lastRefresh>=20000)){lastRefresh=Date.now();previousMedia=key;if(!document.hidden&&typeof refreshHomePlaybackRows==='function')refreshHomePlaybackRows();}}return entry;
  }
  function watch(account){
+  if(account&&watchedAccount&&accountKey(account)===accountKey(watchedAccount)&&watchTimer)return;
   watchedAccount=account||null;
   const epoch=++watchEpoch;
-  if(watchTimer)clearTimeout(watchTimer);
+  if(watchTimer)clearTimeout(watchTimer);watchTimer=null;
   const poll=async()=>{
    if(epoch!==watchEpoch||!watchedAccount)return;
    if(!document.hidden||mediaOwner===accountKey(account)){
@@ -76,8 +78,8 @@ const VelarisCastBridge=(()=>{
   };
   if(account)void poll();
  }
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchedAccount)watch(watchedAccount)});
- window.addEventListener('online',()=>{if(watchedAccount)watch(watchedAccount)});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchedAccount)void current(watchedAccount).catch(()=>{})});
+ window.addEventListener('online',()=>{if(watchedAccount)void current(watchedAccount).catch(()=>{})});
  function leave(account){closeDialog?.();watch(null);if(account){updateMediaSession(account,null);selectedDevices.delete(accountKey(account))}}
  async function disconnectAccount(account){
   const result=await call(account,'status');
