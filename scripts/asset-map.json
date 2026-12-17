@@ -1,29 +1,5 @@
 [
   [
-    "assets/logos/NewAppIcon.png",
-    "apps/mobile/assets/NewAppIcon.png"
-  ],
-  [
-    "assets/logos/CircleIcon.png",
-    "apps/tv/branding/NewAppIcon.png"
-  ],
-  [
-    "assets/logos/CircleIcon.png",
-    "apps/tv/app/src/main/res/mipmap/ic_launcher.png"
-  ],
-  [
-    "assets/logos/CircleIcon.png",
-    "apps/tv/app/src/main/res/mipmap/ic_launcher_round.png"
-  ],
-  [
-    "assets/banners/VelarisBannerTV.png",
-    "apps/tv/branding/VelarisBannerTV.png"
-  ],
-  [
-    "assets/banners/VelarisBannerTV.png",
-    "apps/tv/app/src/main/res/drawable-nodpi/velaris_logo.png"
-  ],
-  [
     "assets/avatars/AvatarRot.png",
     "apps/mobile/assets/AvatarRot.png"
   ],
@@ -54,5 +30,33 @@
   [
     "assets/avatars/AvatarRobbeGrau.png",
     "apps/tv/app/src/main/res/drawable/avatar_seal_gray.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/mobile/assets/VelarisIcon.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/web/VelarisIcon.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/tv/app/src/main/res/drawable-nodpi/velaris_logo.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/tv/app/src/main/res/mipmap/ic_launcher.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/tv/app/src/main/res/mipmap/ic_launcher_round.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/cast-receiver/VelarisIcon.png"
+  ],
+  [
+    "assets/logos/VelarisIcon.png",
+    "apps/hdmi-stick/VelarisIcon.png"
   ]
 ]
