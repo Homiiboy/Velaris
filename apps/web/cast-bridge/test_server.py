@@ -214,6 +214,44 @@ class CastProgressTests(unittest.TestCase):
             bridge._MEDIA_ITEMS.pop("progress-test", None)
 
 
+class CastProgressIdentityTests(unittest.TestCase):
+    def test_normalized_stream_and_conflicting_session(self):
+        base = bridge.JELLYFIN_CAST + "/Videos/" + ITEM + "/stream.mp4"
+        entry = {"url": base + "?api_key=secret&PlaySessionId=abc&MediaSourceId=src"}
+        status = types.SimpleNamespace(content_id=base + "?MediaSourceId=src&PlaySessionId=abc")
+        self.assertTrue(bridge.matches_cast_media(entry, status))
+        status.content_id = base + "?PlaySessionId=other"
+        self.assertFalse(bridge.matches_cast_media(entry, status))
+        status.content_id = "http://other.invalid" + "/Videos/" + ITEM + "/stream.mp4"
+        self.assertFalse(bridge.matches_cast_media(entry, status))
+
+    def test_load_marker_prevents_stale_session_match(self):
+        entry = {"url": "stream", "load_id": "new"}
+        status = types.SimpleNamespace(content_id="stream", media_custom_data={"velarisLoadId": "old"})
+        self.assertFalse(bridge.matches_cast_media(entry, status))
+        status.media_custom_data["velarisLoadId"] = "new"
+        self.assertTrue(bridge.matches_cast_media(entry, status))
+
+    def test_zero_position_and_final_retry(self):
+        entry = {"report": {"ItemId": ITEM}, "token": TOKEN, "url": "stream",
+                 "position": 42, "duration": 120, "started": False}
+        status = types.SimpleNamespace(content_id="stream", player_state="PAUSED",
+                                       adjusted_current_time=0, current_time=42)
+        cast = types.SimpleNamespace(media_controller=types.SimpleNamespace(status=status))
+        with patch.dict(bridge._MEDIA_ITEMS, {"retry": entry}):
+            with patch.object(bridge, "report_cast", side_effect=[False, True, True]) as report:
+                bridge.sync_cast_progress("retry", cast)
+                self.assertEqual(entry["position"], 0)
+                bridge.sync_cast_progress("retry", cast, final=True)
+                self.assertEqual(report.call_args.args[1:3], ("/Stopped", 0))
+
+    def test_auth_is_stable_and_device_specific(self):
+        first = bridge.cast_auth(TOKEN, "device-a")
+        self.assertEqual(first, bridge.cast_auth(TOKEN, "device-a"))
+        self.assertNotEqual(first, bridge.cast_auth(TOKEN, "device-b"))
+        self.assertNotIn(TOKEN, first["X-Emby-Authorization"])
+
+
 class ReceiverFallbackTests(unittest.TestCase):
     def make_cast(self, rejected=()):
         cast = types.SimpleNamespace(status=types.SimpleNamespace(app_id=None),
