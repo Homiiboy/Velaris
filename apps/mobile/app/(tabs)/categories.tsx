@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { colors, design } from '@/theme';
@@ -17,8 +18,9 @@ const categories=[
 
 export default function CategoriesScreen(){
  const {session}=useAuth();
+ const insets=useSafeAreaInsets();
  if(!session)return <Redirect href="/connect"/>;
- return <View style={styles.page}>
+ return <View style={[styles.page,{paddingTop:insets.top+12}]}>
    <View style={styles.heading}>
      <Text style={styles.title}>Kategorien</Text>
      <Pressable accessibilityRole="button" accessibilityLabel="Kategorien schließen" onPress={()=>router.replace('/(tabs)/home')} style={styles.close}><Text style={styles.closeText}>✕</Text></Pressable>
@@ -35,13 +37,13 @@ export default function CategoriesScreen(){
  </View>;
 }
 const styles=StyleSheet.create({
- page:{flex:1,backgroundColor:colors.background,paddingTop:56},
+ page:{flex:1,backgroundColor:colors.background,paddingTop:0},
  heading:{paddingHorizontal:18,paddingBottom:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  title:{fontSize:26,color:colors.text,fontWeight:'900'},
  close:{width:44,height:44,backgroundColor:'transparent',borderRadius:10,alignItems:'center',justifyContent:'center'},
  closeText:{fontSize:20,color:colors.text},
- grid:{paddingHorizontal:16,paddingBottom:132,flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:14},
- tile:{width:'48.5%',minHeight:112,backgroundColor:'transparent',borderWidth:0,borderRadius:20,padding:16,justifyContent:'space-between'},
+ grid:{paddingHorizontal:16,paddingBottom:24,flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:14},
+ tile:{width:'48.5%',minHeight:112,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:16,padding:16,justifyContent:'space-between'},
  marker:{height:4,width:25,borderRadius:3},
  tileText:{color:colors.text,fontWeight:'800',fontSize:14}
 });

@@ -22,7 +22,7 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
   }).start();
   const setFocus=(value:boolean)=>{
     setHighlighted(value);
-    animateScale(value&&display.animations?1.045:1);
+    animateScale(1);
     Animated.timing(detailOpacity,{toValue:value&&display.previews?1:0,duration:display.animations?150:0,useNativeDriver:true}).start();
   };
   const imageTag=item.PrimaryImageTag ?? item.ImageTags?.Primary;
@@ -45,7 +45,7 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
     <Pressable
       onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)}
       onHoverIn={()=>setFocus(true)} onHoverOut={()=>setFocus(false)}
-      onPressIn={()=>{setPressedState(true);animateScale(.98)}} onPressOut={()=>{setPressedState(false);animateScale(highlighted?1.045:1)}}
+      onPressIn={()=>{setPressedState(true);animateScale(.98)}} onPressOut={()=>{setPressedState(false);animateScale(1)}}
       onPress={() => item.Type === 'BoxSet' ? router.push({ pathname: '/collection/[id]', params: { id: item.Id } }) : router.push({ pathname: '/details/[id]', params: { id: item.Id } })}
       onLongPress={()=>{if(!display.previews)return;
         Alert.alert(item.Name,
@@ -64,13 +64,13 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
     >
       <Animated.View style={[styles.cardLift,{
         transform:[{scale}],width,
-        shadowOpacity:highlighted?0.32:0.08,shadowColor:accentColor,
-        elevation:highlighted?8:1
+        shadowOpacity:0,shadowColor:accentColor,
+        elevation:0
       }]}><View style={[styles.posterShell,highlighted&&styles.posterFocused,highlighted&&{borderColor:accentColor},
         {width,height:Math.round(width*1.5)}]}>
-       {!imageFailed ? <Animated.Image source={{ uri: getPrimaryImageUrl(session, item.Id, imageTag) }}
+       {!imageFailed ? <Animated.Image source={{ uri: getPrimaryImageUrl(session, item.Id, imageTag, Math.ceil(width*2), 80) }}
           onLoad={()=>Animated.timing(artworkOpacity,{
-            toValue:1,duration:260,useNativeDriver:true
+            toValue:1,duration:display.animations?120:0,useNativeDriver:true
           }).start()}
           onError={()=>setImageFailed(true)}
           style={[styles.poster,{opacity:artworkOpacity}]} resizeMode="contain" /> :

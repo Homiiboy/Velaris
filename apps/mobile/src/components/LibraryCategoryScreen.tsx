@@ -15,7 +15,8 @@ export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibrar
  const accentKey = kind;
  const accent = design.categoryAccents[accentKey];
  const {width:screenWidth}=useWindowDimensions();
- const cardWidth=Math.floor((screenWidth-42)/3);
+ const columns=screenWidth<350?2:screenWidth>=700?5:3;
+ const cardWidth=Math.floor((screenWidth-24-(columns-1)*9)/columns);
  const [items,setItems]=useState<JellyfinItem[]>([]);
  const [loading,setLoading]=useState(true);
  const [loadError,setLoadError]=useState(false);
@@ -32,8 +33,8 @@ export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibrar
  },[session,kind,retryKey]));
  if(!session)return <Redirect href="/connect"/>;
  return <View style={{flex:1,backgroundColor:colors.background}}><VelarisHeader scope={kind}/>
- {loading?<LoadingSkeleton variant="library" columns={3}/>:<FlatList style={styles.page} contentContainerStyle={styles.content}
-   data={items} numColumns={3} columnWrapperStyle={styles.row}
+ {loading?<LoadingSkeleton variant="library" columns={columns}/>:<FlatList style={styles.page} contentContainerStyle={styles.content}
+   key={columns} data={items} numColumns={columns} initialNumToRender={12} maxToRenderPerBatch={9} windowSize={5} columnWrapperStyle={styles.row}
    ListHeaderComponent={<View style={styles.header}><Text style={[styles.eyebrow,{color:accent}]}>DEINE STREAMING-WELT</Text>
       <View style={styles.titleRow}><Text style={[styles.title,{color:accent}]}>VELARIS {title.toLocaleUpperCase("de-DE")}</Text><Text style={styles.count}>{items.length}</Text></View>
       <Text style={styles.sub}>{description}</Text><View style={{width:72,height:3,marginTop:13,borderRadius:3,backgroundColor:accent}}/></View>}
@@ -49,7 +50,7 @@ const styles=StyleSheet.create({
  row:{justifyContent:'space-between',marginBottom:17},header:{marginBottom:22},
  eyebrow:{color:colors.muted,fontSize:9,fontWeight:'900',letterSpacing:2.5,marginBottom:4},
  titleRow:{flexDirection:'row',alignItems:'center',gap:9},
- title:{color:colors.text,fontSize:29,fontWeight:'900',letterSpacing:-.5},
+ title:{color:colors.text,flex:1,minWidth:0,fontSize:24,fontWeight:'900',letterSpacing:-.5},
  count:{color:colors.muted,fontSize:12,fontWeight:'800',marginTop:7},
  sub:{color:colors.muted,marginTop:6},empty:{color:colors.muted,padding:20,lineHeight:22}
 });

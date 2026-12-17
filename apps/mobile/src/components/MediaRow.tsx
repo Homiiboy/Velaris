@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Image, Pressable, FlatList, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { MediaCard } from '@/components/MediaCard';
 import { getPrimaryImageUrl, getBackdropUrl } from '@/services/jellyfin';
@@ -22,7 +22,7 @@ function ContinueCard({item,session,onHide}:{item:JellyfinItem;session:Session;o
  const remaining=minutesRemaining(item);
  const code=episodeCode(item);
  const hasBackdrop=!!item.BackdropImageTags?.length;
- const thumbnailUri=hasBackdrop?getBackdropUrl(session,item):getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag??item.ImageTags?.Primary);
+ const thumbnailUri=hasBackdrop?getBackdropUrl(session,item,480):getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag??item.ImageTags?.Primary,320,78);
  const subtitle=item.Type==='Episode'
   ? [item.SeriesName,code].filter(Boolean).join('  ·  ')
   : item.ProductionYear?.toString()??'';
@@ -56,12 +56,12 @@ export function MediaRow({ title, items, session, continueWatching=false, topTen
   return (
     <View style={styles.section}>
       <Text style={styles.title}>{title}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-        {items.slice(0,topTen?10:items.length).map((item,index) => continueWatching
+      <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}
+        data={topTen?items.slice(0,10):items} keyExtractor={item=>item.Id} initialNumToRender={4} maxToRenderPerBatch={4} windowSize={3}
+        renderItem={({item,index})=>continueWatching
           ? <ContinueCard key={item.Id} item={item} session={session} onHide={onHide}/>
           : topTen ? <View key={item.Id} style={styles.topTenCard}><Text style={[styles.rank,{textShadowColor:accentColor}]}>{index+1}</Text><MediaCard item={item} session={session} width={116} showFavorite={false}/></View>
-          : <MediaCard key={item.Id} item={item} session={session} />)}
-      </ScrollView>
+          : <MediaCard item={item} session={session} />}/>
     </View>
   );
 }
@@ -87,6 +87,6 @@ const styles = StyleSheet.create({
   continueTitleFocused:{color:'#E5DCFF'},
   continueMeta:{color:colors.muted,fontSize:11,marginTop:4},
   remainingText:{color:'#DCCFFF',fontSize:11,fontWeight:'700',marginTop:4},
-  topTenCard:{width:187,height:218,flexDirection:'row',alignItems:'flex-start',paddingTop:2},
-  rank:{width:67,color:colors.background,fontSize:110,lineHeight:174,fontWeight:'900',letterSpacing:-9,textShadowColor:'rgba(255,255,255,0.95)',textShadowRadius:2,textShadowOffset:{width:0,height:0},marginRight:-3}
+  topTenCard:{width:187,minHeight:218,flexDirection:'row',alignItems:'flex-start',paddingTop:2},
+  rank:{width:67,color:colors.background,fontSize:110,lineHeight:174,fontWeight:'900',letterSpacing:-9,textShadowColor:'rgba(255,255,255,0.95)',textShadowRadius:2,textShadowOffset:{width:0,height:0},marginRight:0}
 });

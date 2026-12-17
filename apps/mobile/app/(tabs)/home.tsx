@@ -114,6 +114,7 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.page}>
+      <VelarisHeader home />
       <ScrollView
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={accentColor} onRefresh={async () => {
@@ -122,9 +123,9 @@ export default function HomeScreen() {
         }} />}
       >
         {hero ? (
-          <View style={[styles.hero, { height: Math.max(580, height * 0.84) }]}>
+          <View style={[styles.hero, { minHeight: Math.max(420, Math.min(570, height * 0.69)) }]}>
             <Animated.View style={[StyleSheet.absoluteFill, { opacity: heroOpacity }]}>
-              <ImageBackground source={{ uri: getBackdropUrl(session, hero) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <ImageBackground source={{ uri: getBackdropUrl(session, hero, 720) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             </Animated.View>
             <CinematicShade/>
             <View style={styles.heroContent}>
@@ -200,7 +201,7 @@ export default function HomeScreen() {
           })}
         </Animated.View>}
       </ScrollView>
-      <VelarisHeader home overlay />
+
     </View>
   );
 }
@@ -228,16 +229,16 @@ const styles = StyleSheet.create({
   categoryText: { color: colors.text, fontSize: 13 },
   categoryArrow: { color: colors.muted, fontSize: 20 },
   hero: { justifyContent: 'flex-end', backgroundColor: colors.surface },
-  heroIndicators: { flexDirection: 'row', justifyContent: 'center', gap: 9, marginBottom: 30 },
+  heroIndicators: { flexDirection: 'row', justifyContent: 'center', gap: 9, marginTop: 12, marginBottom: 4 },
   heroDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.48)' },
   heroDotActive: { width: 23, backgroundColor: colors.text },
-  heroEmpty: { minHeight: 315, backgroundColor: colors.background,paddingTop:86 },
+  heroEmpty: { minHeight: 315, backgroundColor: colors.background,paddingTop:12 },
 
-  heroContent: { paddingHorizontal: 22, paddingBottom: 66, alignItems: 'flex-start', width:'100%' },
+  heroContent: { paddingHorizontal: 22, paddingTop: 100, paddingBottom: 18, alignItems: 'flex-start', width:'100%' },
   eyebrow: { color: colors.text, fontSize: 10, fontWeight: '900', letterSpacing: 2.5, marginBottom: 12 },
   eyebrowDot: { color: colors.accent },
-  heroLogo:{width:'90%',height:139,maxWidth:430,marginBottom:4,alignSelf:'flex-start'},
-  heroTitle: { color: colors.text, fontSize: 42, lineHeight: 46, fontWeight: '900', letterSpacing: -0.8, textAlign: 'left' },
+  heroLogo:{width:'90%',height:92,maxWidth:430,marginBottom:4,alignSelf:'flex-start'},
+  heroTitle: { color: colors.text, fontSize: 32, lineHeight: 37, fontWeight: '900', letterSpacing: -0.8, textAlign: 'left' },
   heroMeta: { color: '#EBE9F3', fontSize: 12, fontWeight: '800', marginTop: 13, textAlign:'left' },
   heroGenres: { color: '#C5BFDB', fontSize: 12, fontWeight: '700', marginTop: 8, textAlign:'left' },
   heroOverview: { color: '#E6E3ED', fontSize: 13, lineHeight: 19, marginTop: 12, textAlign:'left', maxWidth:490 },
@@ -250,5 +251,5 @@ const styles = StyleSheet.create({
   playText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
   infoText: { color: colors.text, fontSize: 14, fontWeight: '800' },
   randomBar:{paddingHorizontal:22,marginTop:8,marginBottom:14},randomButton:{height:45,borderRadius:12,borderWidth:0,backgroundColor:'transparent',alignItems:'center',justifyContent:'center'},randomLabel:{color:colors.text,fontSize:14,fontWeight:'900'},
-  rows: { paddingTop: 0, paddingBottom: 130, marginTop: -6 }
+  rows: { paddingTop: 0, paddingBottom: 24, marginTop: 0 }
 });
