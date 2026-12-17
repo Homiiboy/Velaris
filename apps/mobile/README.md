@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/NewAppIcon.png" alt="Velaris Logo" width="160" /></p>
 
-Native Jellyfin-App für Android und iOS. **Version 4.0.0** (Android versionCode 13, iOS buildNumber 13 im Quellcode).
+Native Jellyfin-App für Android und iOS. **Version 4.5.0** (Android versionCode 14, iOS buildNumber 14 im Quellcode).
 
 ## Unified Profiles
 
