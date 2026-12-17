@@ -282,7 +282,7 @@ function p9Play(item){
  // before video data appears. The playing event is used only as a fallback.
  video.addEventListener('loadeddata',reportStartup,{once:true});
  video.addEventListener('timeupdate',()=>{if(video.currentTime>0)reportStartup()});
- video.addEventListener('timeupdate',update);video.addEventListener('pause',()=>{if(!stopped)report('Progress');update()});
+ video.addEventListener('timeupdate',update);video.addEventListener('pause',()=>{if(!stopped&&!castCtrl?.isCasting())report('Progress');update()});
  video.addEventListener('ended',()=>{if(!isAlive())return;report('Stopped');if(next&&prefs.autoNext)playNext();else if(next)renderNext()});
  video.addEventListener('error',()=>{if(!isAlive())return;stageUpdate('Video-Fehler');const position=video.currentTime||pendingPosition;if(!fallback){fallback=true;pendingPosition=position;activateStream(p9Stream(item,quality,currentSession,playbackInfo,true),position);playerMessage('Alternativen MP4-Stream versuchen …')}else{retry.hidden=false;playerMessage('Medienfehler '+(video.error?.code||'?')+(hlsError?' · HLS: '+hlsError:'')+' · '+(fallback?'MP4-Ersatzstream':'Jellyfin-Stream')+' konnte nicht abgespielt werden. Bitte Netzwerkstatus der Video-Anfrage prüfen.')}});
  root.querySelector('#p9-close').onclick=()=>doClose();
@@ -293,18 +293,17 @@ function p9Play(item){
  // Local playback is paused only after the remote LOAD succeeds.
  castCtrl=p9CastController({
   item,account:currentSession,
-  getUrl:()=>sourceUrl,
+  getUrl:()=>sourceUrl,getPlaybackInfo:()=>playbackInfo,
   getStart:()=>video.currentTime||pendingPosition,
   onStatus:message=>{if(isAlive())castStatus.textContent=message},
   onStarted:position=>{
    if(!isAlive())return;
    video.pause();castStop.hidden=false;castButton.textContent='▣ TV verbunden';
-   clock.textContent=p9Format(position)+' · Chromecast';report('');
+   clock.textContent=p9Format(position)+' · Chromecast';
   },
   onPosition:position=>{
    if(!isAlive())return;
    clock.textContent=p9Format(position)+' · Chromecast';
-   report('Progress');
   },
   onStopped:position=>{
    if(!isAlive())return;
@@ -312,7 +311,7 @@ function p9Play(item){
    try{if(Number.isFinite(position)&&video.readyState>=1)video.currentTime=position}catch{}
    castStop.hidden=true;castButton.innerHTML=(typeof VelarisCastBridge!=='undefined'?VelarisCastBridge.icon:'▣')+' <span>Cast</span>';
    clock.textContent=p9Format(position)+' · TV getrennt';
-   report('Stopped',position);
+   
   }
  });
  castButton.onclick=()=>{if(castCtrl?.isCasting()){
