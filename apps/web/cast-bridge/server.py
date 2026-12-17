@@ -9,6 +9,8 @@ import logging
 import os
 import threading
 import time
+import math
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit, parse_qsl
@@ -72,7 +74,13 @@ _CAST_PROFILE = {
 }
 
 
-def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None):
+def cast_auth(token, device_id):
+    return {"X-Emby-Token": token, "X-Emby-Authorization":
+            'MediaBrowser Client="Velaris Cast", Device="Chromecast", DeviceId="velaris-cast-' +
+            uuid.uuid5(uuid.NAMESPACE_URL, str(device_id)).hex + '", Version="4.5.0"'}
+
+
+def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None, device_id="bridge"):
     body = json.dumps({
         "UserId": user_id,
         "IsPlayback": True,
@@ -89,7 +97,7 @@ def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None):
         JELLYFIN_LOCAL + "/Items/" + quote(item_id) + "/PlaybackInfo",
         data=body,
         headers={
-            "X-Emby-Token": token, "Accept": "application/json",
+            **cast_auth(token, device_id), "Accept": "application/json",
             "Content-Type": "application/json",
         },
         method="POST",
@@ -121,6 +129,8 @@ def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
         params = {"Static": "true", "api_key": token}
         if source_id:
             params["MediaSourceId"] = source_id
+        if session_id:
+            params["PlaySessionId"] = session_id
         url = JELLYFIN_CAST + "/Videos/" + quote(item_id) + "/stream.mp4?" + urlencode(params)
         return url, "video/mp4", "Direct Play"
 
@@ -357,17 +367,55 @@ def session_alive(device_id, cast):
 
 # Playback reporting is owned by the bridge, not the browser lifecycle.
 def report_cast(entry, event, position, paused=False):
-    body = dict(entry["report"], PositionTicks=max(0, int(position * 10000000)), IsPaused=paused)
+    body = {k: v for k, v in entry["report"].items() if v is not None}
+    body.update(PositionTicks=max(0, int(position * 10000000)), IsPaused=paused)
     req = Request(JELLYFIN_LOCAL + "/Sessions/Playing" + event,
                   data=json.dumps(body).encode("utf-8"), method="POST",
-                  headers={"X-Emby-Token": entry["token"], "Content-Type": "application/json"})
+                  headers={**cast_auth(entry["token"], entry.get("device_id", "bridge")),
+                           "Content-Type": "application/json"})
     try:
-        with urlopen(req, timeout=5):
-            pass
+        with urlopen(req, timeout=5) as response:
+            LOG.info("Cast Jellyfin report event=%s position=%.1fs paused=%s HTTP=%s",
+                     event or "Start", position, paused, response.status)
         return True
-    except (HTTPError, URLError, OSError, ValueError):
-        LOG.warning("Cast progress report failed")
+    except HTTPError as exc:
+        LOG.warning("Cast Jellyfin report rejected event=%s HTTP=%s", event or "Start", exc.code)
+    except (URLError, OSError, ValueError) as exc:
+        LOG.warning("Cast Jellyfin report failed event=%s error=%s", event or "Start", type(exc).__name__)
+    return False
+
+
+def matches_cast_media(entry, status):
+    if status is None:
         return False
+    # Prefer the unique LOAD marker; tolerate URL query reordering or dropped
+    # credentials only on the same origin and path, without conflicting IDs.
+    custom = getattr(status, "media_custom_data", None)
+    if isinstance(custom, dict) and custom.get("velarisLoadId"):
+        return custom["velarisLoadId"] == entry.get("load_id")
+    actual = getattr(status, "content_id", None)
+    if not actual:
+        return False
+    if actual == entry["url"]:
+        return True
+    try:
+        expected, received = urlsplit(entry["url"]), urlsplit(actual)
+        if not expected.netloc or (expected.scheme, expected.netloc, expected.path) != (received.scheme, received.netloc, received.path):
+            return False
+        left = {k.lower(): v for k, v in parse_qsl(expected.query)}
+        right = {k.lower(): v for k, v in parse_qsl(received.query)}
+        return all(left[k] == right[k] for k in ("mediasourceid", "playsessionid") if k in left and k in right)
+    except ValueError:
+        return False
+
+
+def refresh_cast_status(cast):
+    if cast is None:
+        return
+    try:
+        cast.media_controller.update_status()
+    except Exception as exc:
+        LOG.debug("Cast status request failed: %s", type(exc).__name__)
 
 
 def sync_cast_progress(device_id, cast, final=False):
@@ -376,34 +424,54 @@ def sync_cast_progress(device_id, cast, final=False):
         return
     status = cast.media_controller.status if cast is not None else None
     state = getattr(status, "player_state", None)
-    if getattr(status, "content_id", None) == entry["url"] and state in ("PLAYING", "PAUSED", "BUFFERING"):
-        entry["position"] = max(0, getattr(status, "adjusted_current_time", None) or getattr(status, "current_time", 0) or 0)
+    matched = matches_cast_media(entry, status)
+    media_session = getattr(status, "media_session_id", None)
+    if matched and state in ("PLAYING", "PAUSED", "BUFFERING"):
+        if media_session is not None:
+            entry["media_session"] = media_session
+        position = getattr(status, "adjusted_current_time", None)
+        if position is None:
+            position = getattr(status, "current_time", None)
+        if isinstance(position, (int, float)) and math.isfinite(position):
+            entry["position"] = max(0, position)
+        entry["observed"] = True
         if not entry["started"]:
             entry["started"] = report_cast(entry, "", entry["position"], state == "PAUSED")
         if entry["started"] and not final:
             report_cast(entry, "/Progress", entry["position"], state == "PAUSED")
-    elif not final and not (entry["started"] and state == "IDLE"):
+    elif not final and not (entry.get("observed") and state == "IDLE"):
+        if time.monotonic() - entry.get("last_diagnostic", 0) >= 30:
+            entry["last_diagnostic"] = time.monotonic()
+            LOG.info("Cast progress waiting state=%s media_match=%s content_present=%s",
+                     state, matched, bool(getattr(status, "content_id", None)))
         return
-    if final or (entry["started"] and state == "IDLE"):
-        if state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED":
+    if final or (entry.get("observed") and state == "IDLE"):
+        same_session = matched or (media_session is not None and media_session == entry.get("media_session"))
+        if same_session and state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED":
             entry["position"] = entry["duration"] or entry["position"]
-        if entry["started"]:
+        if entry.get("observed"):
+            if not entry["started"]:
+                entry["started"] = report_cast(entry, "", entry["position"])
             report_cast(entry, "/Stopped", entry["position"])
         _MEDIA_ITEMS.pop(device_id, None)
 
 
 def progress_worker():
+    LOG.info("Cast progress worker started")
     while True:
-        time.sleep(10)
+        time.sleep(5)
         with _LOCK:
             ids = list(_MEDIA_ITEMS)
         for key in ids:
             try:
                 with device_lock(key):
                     cast = _DEVICES.get(key)
-                    sync_cast_progress(key, cast, final=cast is None or not session_alive(key, cast))
-            except Exception:
-                LOG.warning("Cast progress synchronization failed")
+                    alive = cast is not None and session_alive(key, cast)
+                    if alive:
+                        refresh_cast_status(cast)
+                    sync_cast_progress(key, cast, final=not alive)
+            except Exception as exc:
+                LOG.warning("Cast progress synchronization failed: %s", type(exc).__name__)
 
 
 def forget_session(device_id):
@@ -495,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "title": _MEDIA_ITEMS.get(device_id, {}).get("title"),
                                         "subtitleText": _MEDIA_ITEMS.get(device_id, {}).get("subtitleText"),
                                         "artwork": _MEDIA_ITEMS.get(device_id, {}).get("artwork"),
-                                        "duration": getattr(status, "duration", None) or 0,
+                                        "duration": getattr(status, "duration", None) or _MEDIA_ITEMS.get(device_id, {}).get("duration", 0),
                                         "tracks": _MEDIA_ITEMS.get(device_id, {}).get("tracks", []),
                                         "audio": _MEDIA_ITEMS.get(device_id, {}).get("audio"),
                                         "subtitle": _MEDIA_ITEMS.get(device_id, {}).get("subtitle")})
@@ -562,7 +630,7 @@ class Handler(BaseHTTPRequestHandler):
                     cast = connected_cast(device_id, user_id)
                     # Select a playable receiver source before sending LOAD. The TV
                     # fetches it over LAN; the PWA's Tailscale URL is not usable there.
-                    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle)
+                    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle, device_id)
                     streams = (playback.get("MediaSources") or [{}])[0].get("MediaStreams") or []
                     tracks = [{"index": t.get("Index"), "type": t.get("Type"), "name": t.get("DisplayTitle") or t.get("Language") or str(t.get("Index"))}
                               for t in streams if t.get("Type") in ("Audio", "Subtitle") and isinstance(t.get("Index"), int)]
@@ -578,8 +646,9 @@ class Handler(BaseHTTPRequestHandler):
                     title = item.get("SeriesName") or item.get("Name", "Velaris")
                     subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
                     artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
+                    load_id = uuid.uuid4().hex
                     cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
-                                                     media_info={"customData": {"theme": theme}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
+                                                     media_info={"customData": {"theme": theme, "velarisLoadId": load_id}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
                                                      current_time=position,
                                                      autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
                                                      stream_type="BUFFERED")
@@ -589,6 +658,7 @@ class Handler(BaseHTTPRequestHandler):
                         _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme,
                             "title": title, "subtitleText": subtitle_text, "artwork": artwork, "url": url, "token": token,
                             "position": position, "duration": (item.get("RunTimeTicks") or 0) / 10000000, "started": False,
+                            "device_id": device_id, "load_id": load_id,
                             "report": {"ItemId": item_id, "MediaSourceId": (playback.get("MediaSources") or [{}])[0].get("Id"),
                                        "PlaySessionId": playback.get("PlaySessionId"), "PlayMethod": "DirectPlay" if mode == "Direct Play" else "Transcode",
                                        "CanSeek": True}}
@@ -600,6 +670,7 @@ class Handler(BaseHTTPRequestHandler):
                     action = data.get("action")
                     if action == "pause":
                         cast.media_controller.pause()
+                        refresh_cast_status(cast)
                     elif action == "resume":
                         cast.media_controller.play()
                     elif action == "stop":
@@ -612,6 +683,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not 0 <= position <= 86400:
                             raise ValueError("Ungültige Position.")
                         cast.media_controller.seek(position)
+                        refresh_cast_status(cast)
                     else:
                         raise ValueError("Unbekannter Wiedergabebefehl.")
                     return self.answer(200, {"ok": True})
