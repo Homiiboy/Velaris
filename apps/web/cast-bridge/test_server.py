@@ -182,3 +182,35 @@ class CastSessionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CastProgressTests(unittest.TestCase):
+    def test_progress_and_completion(self):
+        entry = {"report": {"ItemId": ITEM}, "token": TOKEN, "url": "stream",
+                 "position": 0, "duration": 120, "started": False}
+        bridge._MEDIA_ITEMS["progress-test"] = entry
+        status = types.SimpleNamespace(content_id="stream", player_state="PLAYING",
+                                       adjusted_current_time=42, idle_reason=None)
+        cast = types.SimpleNamespace(media_controller=types.SimpleNamespace(status=status))
+        try:
+            with patch.object(bridge, "report_cast", return_value=True) as report:
+                bridge.sync_cast_progress("progress-test", cast)
+                self.assertEqual(entry["position"], 42)
+                self.assertEqual([x.args[1] for x in report.call_args_list], ["", "/Progress"])
+                status.player_state = "IDLE"
+                status.idle_reason = "FINISHED"
+                bridge.sync_cast_progress("progress-test", cast)
+                self.assertEqual(report.call_args.args[1:3], ("/Stopped", 120))
+                self.assertNotIn("progress-test", bridge._MEDIA_ITEMS)
+        finally:
+            bridge._MEDIA_ITEMS.pop("progress-test", None)
+
+    def test_unrelated_stream_does_not_report(self):
+        bridge._MEDIA_ITEMS["progress-test"] = {"report": {"ItemId": ITEM}, "url": "expected", "started": False}
+        cast = types.SimpleNamespace(media_controller=types.SimpleNamespace(status=types.SimpleNamespace(
+            content_id="other", player_state="PLAYING")))
+        try:
+            with patch.object(bridge, "report_cast") as report:
+                bridge.sync_cast_progress("progress-test", cast)
+                report.assert_not_called()
+        finally:
+            bridge._MEDIA_ITEMS.pop("progress-test", None)
