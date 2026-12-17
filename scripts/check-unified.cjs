@@ -34,12 +34,15 @@ check(brand.navigation.favorites==='Meine Liste','Shared My List category missin
 const webMain=text('apps/web/main.js');
 const webStyles=text('apps/web/style.css');
 const mobileHeader=text('apps/mobile/src/components/VelarisHeader.tsx');
+const mobileCategories=text('apps/mobile/app/(tabs)/categories.tsx');
+const mobileTabs=text('apps/mobile/app/(tabs)/_layout.tsx');
 const mobileHome=text('apps/mobile/app/(tabs)/home.tsx');
 const tvMain=text('apps/tv/app/src/main/java/com/novarion/velaristv/MainActivity.kt');
 check(webMain.includes("const VELARIS_MOBILE_TABS=['home','categories','favorites','profile']"),'PWA four bottom tabs do not match Expo');
 check(webMain.includes('VELARIS_CATEGORIES') && webMain.includes('function openMobileCategories()'), 'PWA category modal missing');
 check(webStyles.includes('.shell>.mobile-navigation') && webStyles.includes('.shell>.top .desktop-navigation'), 'PWA/desktop responsive navigation CSS missing');
-check(mobileHeader.includes("key:'favorites',label:design.navigation.favorites,href:'/favorites'"), 'Native My List navigation missing');
+check(mobileCategories.includes("key:'favorites',href:'/favorites'") && mobileTabs.includes('name="my-list"'), 'Native My List navigation missing');
+check(mobileTabs.includes('name="categories"') && !mobileHeader.includes('categoryTrigger') && !mobileHeader.includes('categoriesOpen'), 'Native categories must use bottom navigation only');
 check(text('apps/mobile/app/favorites.tsx').includes('getFavorites(session)'), 'Native My List route missing');
 check(mobileHome.includes("alignItems: 'flex-start', width:'100%'"),'Mobile hero must align with PWA');
 check(tvMain.includes('"Meine Liste" to navButton("Meine Liste"){showFavorites()}'), 'TV My List navigation missing');
@@ -48,7 +51,7 @@ for(const key of categoryOrder){
  check(brand.categoryAccents[key], 'Missing category accent: '+key);
 }
 const nativeOrder=['home','movies','series','anime','animeMovies','animation','cartoons','favorites','collections'];
-const mobilePositions=nativeOrder.map(key=>mobileHeader.indexOf("key:'"+key+"'"));
+const mobilePositions=nativeOrder.map(key=>mobileCategories.indexOf("key:'"+key+"'"));
 check(mobilePositions.every(x=>x>=0)&&mobilePositions.every((x,i)=>i===0||x>mobilePositions[i-1]),'Native mobile category order differs from design contract');
 const tvNames=['"home"','"movies"','"series"','"anime"','"animeMovies"','"animation"','"cartoons"','"Meine Liste"','"collections"'];
 const tvNavSection=tvMain.slice(tvMain.indexOf('        listOf('),tvMain.indexOf('        ).forEach { (label,button) ->'));
