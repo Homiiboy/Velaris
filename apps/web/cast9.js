@@ -38,7 +38,7 @@ window.__onGCastApiAvailable=isAvailable=>{
 function p9CastSupported(){
  return p9CastAvailable&&!!window.cast?.framework&&!!window.chrome?.cast;
 }
-function p9CastController({item,account,getUrl,getStart,getPlaybackInfo,onStatus,onStarted,onPosition,onStopped}){
+function p9CastController({item,account,getUrl,getStart,getPlaybackInfo,onStatus,onStarted,onPosition,onStopped,onReceiverFailed}){
  let closed=false,active=false,hasLoaded=false,loading=false,lastTime=0,reportTimer=null;
  let remote=null,controller=null,castContext=null,stateListener=null,remoteListener=null;
  let lastReport=0,loadedUrl='',reportInfo=null,reportQueue=Promise.resolve(),seenPlaying=false;
@@ -117,7 +117,17 @@ function p9CastController({item,account,getUrl,getStart,getPlaybackInfo,onStatus
   loading=true;
   try{
    // requestSession must be invoked from the actual Cast button click.
-   if(!connected())await castContext.requestSession();
+   if(!connected()){
+    try{await castContext.requestSession()}catch(error){
+     const code=String(error?.code||error||'').toLowerCase();
+     if(!closed&&!/cancel/.test(code)&&!connected()&&onReceiverFailed){
+      status('Direkter Cast nicht verfügbar. Verwende die Velaris Cast Bridge.');
+      onReceiverFailed();
+      return false;
+     }
+     throw error;
+    }
+   }
    const session=castContext.getCurrentSession();
    if(!session)throw Error('Kein Chromecast verbunden.');
    const url=getUrl();
