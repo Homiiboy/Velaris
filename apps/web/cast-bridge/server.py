@@ -394,7 +394,7 @@ def matches_cast_media(entry, status):
     if isinstance(custom, dict) and custom.get("velarisLoadId"):
         return custom["velarisLoadId"] == entry.get("load_id")
     actual = getattr(status, "content_id", None)
-    if not actual:
+    if not actual or not entry.get("url"):
         return False
     if actual == entry["url"]:
         return True
@@ -554,7 +554,7 @@ def active_segment(entry, position):
 
 def skip_segment(cast, entry, kind=None):
     status = cast.media_controller.status
-    if not matches_cast_media(entry, status) or getattr(status, "player_state", None) not in ("PLAYING", "PAUSED"):
+    if not entry or not matches_cast_media(entry, status) or getattr(status, "player_state", None) not in ("PLAYING", "PAUSED"):
         return False
     position = getattr(status, "adjusted_current_time", None)
     if position is None:
@@ -595,13 +595,13 @@ def start_cast_media(device_id, user_id, token, item_id, audio=None, subtitle=No
     url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
     position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else (0 if from_start else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000))
     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
+    segments = load_segments(item_id, token)
+    episodes = load_episodes(item, user_id, token)
     target = launch_receiver(cast, device_id)
     sync_cast_progress(device_id, cast, final=True)
     title = item.get("SeriesName") or item.get("Name", "Velaris")
     subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
     artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
-    segments = load_segments(item_id, token)
-    episodes = load_episodes(item, user_id, token)
     load_id = uuid.uuid4().hex
     cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
                                      media_info={"customData": {"theme": theme, "velarisLoadId": load_id}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},

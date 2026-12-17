@@ -252,6 +252,55 @@ class CastProgressIdentityTests(unittest.TestCase):
         self.assertNotIn(TOKEN, first["X-Emby-Authorization"])
 
 
+class SmartCastTests(unittest.TestCase):
+    def test_next_episode_across_seasons(self):
+        entry = {"itemId": "a", "episodes": [{"id": "a", "season": 1}, {"id": "b", "season": 2}]}
+        self.assertEqual(bridge.next_episode(entry)["id"], "b")
+        entry["itemId"] = "b"
+        self.assertIsNone(bridge.next_episode(entry))
+
+    def test_segments_normalized_and_filtered(self):
+        with patch.object(bridge, "jellyfin_get", return_value={"Items": [
+            {"Type": "Intro", "StartTicks": 0, "EndTicks": 100000000},
+            {"Type": "Outro", "StartTicks": 200000000, "EndTicks": 300000000},
+            {"Type": "Preview", "StartTicks": 0, "EndTicks": 1}]}):
+            self.assertEqual(bridge.load_segments(ITEM, TOKEN), [
+                {"type": "intro", "start": 0, "end": 10},
+                {"type": "credits", "start": 20, "end": 30}])
+
+    def test_skip_only_active_matching_segment_once(self):
+        entry = {"url": "stream", "segments": [{"type": "intro", "start": 0, "end": 10}], "duration": 120}
+        status = types.SimpleNamespace(content_id="stream", player_state="PLAYING", adjusted_current_time=4)
+        calls = []
+        cast = types.SimpleNamespace(media_controller=types.SimpleNamespace(status=status, seek=calls.append))
+        self.assertFalse(bridge.skip_segment(cast, entry, "credits"))
+        self.assertTrue(bridge.skip_segment(cast, entry, "intro"))
+        self.assertFalse(bridge.skip_segment(cast, entry, "intro"))
+        self.assertEqual(calls, [10])
+
+    def test_autoplay_only_on_matching_finished_session(self):
+        entry = {"url": "stream", "itemId": "a", "episodes": [{"id": "a"}, {"id": "b"}],
+                 "observed": True, "prefs": {"autoNext": True}, "media_session": 7}
+        status = types.SimpleNamespace(content_id="stream", player_state="IDLE", idle_reason="CANCELLED", media_session_id=7)
+        cast = types.SimpleNamespace(media_controller=types.SimpleNamespace(status=status))
+        with patch.dict(bridge._MEDIA_ITEMS, {"smart": entry}):
+            with patch.object(bridge, "sync_cast_progress") as sync, patch.object(bridge, "switch_cast_episode") as switch:
+                bridge.smart_cast_tick("smart", cast)
+                switch.assert_not_called()
+                status.idle_reason = "FINISHED"
+                bridge.smart_cast_tick("smart", cast)
+                sync.assert_called_once_with("smart", cast, final=True)
+                switch.assert_called_once_with("smart", cast, entry, "b")
+
+    def test_episode_selection_rejects_unrelated_id(self):
+        with self.assertRaises(ValueError):
+            bridge.switch_cast_episode("smart", None, {"episodes": [{"id": "a"}]}, "other")
+
+    def test_preferences_require_boolean(self):
+        self.assertEqual(bridge.playback_prefs({"autoNext": "true", "skipIntro": True}),
+                         {"autoNext": False, "skipIntro": True, "skipCredits": False})
+
+
 class ReceiverFallbackTests(unittest.TestCase):
     def make_cast(self, rejected=()):
         cast = types.SimpleNamespace(status=types.SimpleNamespace(app_id=None),

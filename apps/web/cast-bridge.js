@@ -203,11 +203,11 @@ const VelarisCastBridge=(()=>{
     progressNode.max=duration||1;progressNode.value=Math.min(duration||1,position);
     segmentKind=entry.segment?.type||null;
     const active=!!entry.itemId&&['PLAYING','PAUSED'].includes(entry.state);
-    skipButton.hidden=!active||!segmentKind;skipButton.textContent=segmentKind==='credits'?'Abspann überspringen':'Intro überspringen';
-    nextButton.hidden=!active||!entry.nextEpisode;nextButton.textContent=entry.nextEpisode?'Nächste Folge · S'+entry.nextEpisode.season+' E'+entry.nextEpisode.episode:'Nächste Folge';
+    skipButton.hidden=!active||!segmentKind;skipButton.style.display=skipButton.hidden?'none':'';skipButton.textContent=segmentKind==='credits'?'Abspann überspringen':'Intro überspringen';
+    nextButton.hidden=!active||!entry.nextEpisode;nextButton.style.display=nextButton.hidden?'none':'';nextButton.textContent=entry.nextEpisode?'Nächste Folge · S'+entry.nextEpisode.season+' E'+entry.nextEpisode.episode:'Nächste Folge';
     const episodes=entry.episodes||[],signature=JSON.stringify(episodes);
     if(episodeSelect.dataset.signature!==signature){episodeSelect.replaceChildren(...episodes.map(ep=>{const option=document.createElement('option');option.value=ep.id;option.textContent='S'+ep.season+' E'+ep.episode+' · '+ep.name;return option}));episodeSelect.dataset.signature=signature;}
-    episodeLabel.hidden=!active||!episodes.length;episodeSelect.value=entry.itemId||'';
+    episodeLabel.hidden=!active||!episodes.length;episodeLabel.style.display=episodeLabel.hidden?'none':'';episodeSelect.value=entry.itemId||'';
     for(const input of prefInputs){input.checked=entry.prefs?.[input.dataset.castPref]??prefs()[input.dataset.castPref];input.disabled=!entry.itemId;}
     trackOptions(audioSelect,entry.tracks||[],'Audio',entry.audio);trackOptions(subtitleSelect,entry.tracks||[],'Subtitle',entry.subtitle);
     const state=String(entry.state||'UNKNOWN').toUpperCase();
@@ -295,7 +295,7 @@ const VelarisCastBridge=(()=>{
         selected=device.id;persistent=true;awaitingMedia=false;confirmed=false;controls.hidden=true;disconnect.hidden=false;
         markConnected(account,{deviceId:device.id,persistent:true,name:result.device});
         info(result.customReceiver?'Verbunden · Bereit zum Streamen.':'Verbunden (Standard-Receiver).');
-        if(!interval)interval=setInterval(updateStatus,5000);
+        if(!interval)interval=setInterval(updateStatus,2000);
        }catch(error){info('Verbindung fehlgeschlagen: '+error.message)}
        finally{busy=false;if(!closed)devices.querySelectorAll('button').forEach(b=>b.disabled=false);void updateStatus()}
        return;
