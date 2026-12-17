@@ -176,7 +176,7 @@ console.log('Velaris Web: player startup diagnostics wiring passed.');
 
 /* Google Cast SDK and sender contract. It must not break HLS local playback. */
 const castSender=fs.readFileSync(path.join(root,'cast9.js'),'utf8');
-const castScriptIndex=html.indexOf('<script src="./cast9.js" defer>');
+const castScriptIndex=html.search(/<script src="\.\/cast9\.js(?:\?[^"]*)?" defer>/);
 assert(castScriptIndex>=0&&castScriptIndex<playerScriptIndex,'Cast controller must load before player');
 assert(!html.includes('cast_sender.js?loadCastFramework=1'),'Google Cast SDK must not block iPhone page load');
 assert(castSender.includes("script.src='https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1'"),'SDK must be loaded only on eligible clients');
@@ -195,6 +195,7 @@ for(const token of [
  "controller?.stop()",
  "p9CastReadyListeners.delete(ready)"
 ])assert(castSender.includes(token),'Missing Cast sender lifecycle contract: '+token);
+assert(castSender.includes("reportRemote('Stopped',position)"),'Cast session must report final position');
 for(const token of [
  "id=\"p9-cast-button\"",
  "id=\"p9-cast-stop\"",
@@ -202,7 +203,7 @@ for(const token of [
  "video.pause();castStop.hidden=false",
  "castCtrl?.close()",
  "castCtrl?.isCasting()",
- "report('Stopped',position)"
+ "getPlaybackInfo:()=>playbackInfo"
 ])assert(player.includes(token),'Cast player integration missing: '+token);
 new vm.Script(castSender,{filename:'cast9.js'});
 new vm.Script(player,{filename:'player9.js'});
@@ -500,7 +501,7 @@ assert(fullscreenCast.includes('class="vfc-cast"'), 'Fullscreen player needs Cas
 assert(fullscreenCast.includes('VelarisCastBridge.open(item,session()'), 'Fullscreen Cast button must open bridge');
 assert(bridgeUi.includes('const hasMedia=!!item?.Id'), 'Cast dialog must allow home device discovery');
 assert(bridgeUi.includes('if(!hasMedia){'), 'Home device selection must not initiate playback');
-assert(bridgeUi.includes("if(state==='PLAYING'&&!localPaused)")&&bridgeUi.includes("if(typeof onStarted==='function')onStarted();"),
+assert(bridgeUi.includes("if(state==='PLAYING'&&awaitingMedia&&!localPaused)")&&bridgeUi.includes("if(typeof onStarted==='function')onStarted();"),
  'Local video should pause only when TV reports successful playback');
 console.log('Velaris Web: Cast access on Home and player verified.');
 
@@ -524,11 +525,11 @@ console.log('Velaris Web: optional Cast controls verified.');
 
 
 /* Web/iPhone-PWA Stable 3.0.0: versions match and no runtime media changes. */
-assert.equal(manifest.version,'3.0.0','Web/PWA manifest must identify Stable 3.0.0');
-assert(html.includes('name="application-version" content="3.0.0"'),
+assert.equal(manifest.version,'4.0.0','Web/PWA manifest must identify 4.0.0');
+assert(html.includes('name="application-version" content="4.0.0"'),
  'Web and iPhone PWA HTML must identify Stable 3.0.0');
-assert(sw.includes("velaris-shell-v68-web-pwa-3.0.0-stable"),
- 'Stable 3.0.0 needs a fresh PWA service-worker cache');
+assert(/velaris-shell-v\d+-web-pwa-4\.0\.0/.test(sw),
+ '4.0.0 needs a fresh PWA service-worker cache');
 assert(fs.existsSync(path.join(root,'RELEASE_3.0.0.md')),
  'Stable release notes must be present');
 console.log('Velaris Web & iPhone PWA: Stable 3.0.0 version contract passed.');
