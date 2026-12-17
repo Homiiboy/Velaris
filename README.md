@@ -12,12 +12,16 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **4.0.0** | Kotlin / Media3 |
-| [Android / iOS](apps/mobile/README.md) | **4.0.0** | React Native / Expo |
-| [Web / iPhone-PWA](apps/web/README.md) | **4.0.0** | HTML / CSS / JavaScript |
+| [Android TV / Google TV](apps/tv/README.md) | **4.5.0** | Kotlin / Media3 |
+| [Android / iOS](apps/mobile/README.md) | **4.5.0** | React Native / Expo |
+| [Web / iPhone-PWA](apps/web/README.md) | **4.5.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
 
 Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräteabnahme sind separate Schritte. Die zuletzt bestätigte Web/PWA-Stable-Basis ist [3.0.0](apps/web/RELEASE_3.0.0.md).
+
+## Velaris 4.5.0 – Cinematic Intro & Cast
+
+Gemeinsames dreisekündiges Startup-Intro für TV, Smartphone, Web und PWA mit Farbwechsel, VELARIS-Schriftzug, Slogan und eigenem Signature Sound (im Browser abhängig von Autoplay). Cast-Fortschritt und Mediensteuerung wurden erweitert. Die erneute Build- und Geräteabnahme steht aus.
 
 ## Velaris 4.0.0 – Unified Profiles
 
@@ -37,7 +41,7 @@ Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die u
 - Chromecast auf Web/PWA und Smartphone; AirPlay auf nativen iOS-Geräten.
 - Native Smartphone-Downloads für die Offline-Nutzung.
 
-**TV 4.0.0:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
+**TV 4.5.0:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
 
 ## Velaris HDMI Stick 1.0.0
 
