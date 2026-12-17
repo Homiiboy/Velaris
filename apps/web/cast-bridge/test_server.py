@@ -180,8 +180,6 @@ class CastSessionTests(unittest.TestCase):
         bridge._DEVICES.clear()
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 class CastProgressTests(unittest.TestCase):
     def test_progress_and_completion(self):
@@ -214,3 +212,53 @@ class CastProgressTests(unittest.TestCase):
                 report.assert_not_called()
         finally:
             bridge._MEDIA_ITEMS.pop("progress-test", None)
+
+
+class ReceiverFallbackTests(unittest.TestCase):
+    def make_cast(self, rejected=()):
+        cast = types.SimpleNamespace(status=types.SimpleNamespace(app_id=None),
+                                     socket_client=types.SimpleNamespace(is_alive=lambda: True))
+        calls = []
+        def start(app_id, timeout):
+            calls.append(app_id)
+            if app_id in rejected:
+                raise RuntimeError("launch rejected")
+            cast.status.app_id = app_id
+        cast.start_app = start
+        return cast, calls
+
+    def test_custom_receiver_success(self):
+        cast, calls = self.make_cast()
+        with patch.object(bridge, "_RECEIVER_ID", "8D3B0BB9"):
+            self.assertEqual(bridge.launch_receiver(cast), "8D3B0BB9")
+        self.assertEqual(calls, ["8D3B0BB9"])
+
+    def test_custom_rejected_uses_default(self):
+        cast, calls = self.make_cast(("8D3B0BB9",))
+        with patch.object(bridge, "_RECEIVER_ID", "8D3B0BB9"):
+            self.assertEqual(bridge.launch_receiver(cast), "CC1AD845")
+        self.assertEqual(calls, ["8D3B0BB9", "CC1AD845"])
+
+    def test_active_fallback_is_preserved(self):
+        cast, calls = self.make_cast()
+        cast.status.app_id = "CC1AD845"
+        with patch.object(bridge, "_RECEIVER_ID", "8D3B0BB9"), patch.dict(bridge._SESSION_APP, {"test": "CC1AD845"}):
+            self.assertEqual(bridge.launch_receiver(cast, "test"), "CC1AD845")
+        self.assertEqual(calls, [])
+
+    def test_both_fail_with_explicit_error(self):
+        cast, calls = self.make_cast(("8D3B0BB9", "CC1AD845"))
+        with patch.object(bridge, "_RECEIVER_ID", "8D3B0BB9"):
+            with self.assertRaises(bridge.ReceiverLaunchError):
+                bridge.launch_receiver(cast)
+        self.assertEqual(calls, ["8D3B0BB9", "CC1AD845"])
+
+    def test_default_only(self):
+        cast, calls = self.make_cast()
+        with patch.object(bridge, "_RECEIVER_ID", "CC1AD845"):
+            self.assertEqual(bridge.launch_receiver(cast), "CC1AD845")
+        self.assertEqual(calls, ["CC1AD845"])
+
+
+if __name__ == "__main__":
+    unittest.main()
