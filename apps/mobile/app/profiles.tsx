@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
@@ -20,6 +21,7 @@ type Hero={id:string;name:string;year?:number;description?:string;image:string};
 
 export default function ProfilesScreen(){
  const {session,profiles,switchProfile,refreshProfiles}=useAuth();
+ const insets=useSafeAreaInsets();
  const {accentColor,display}=useVelarisTheme();
  const [heroes,setHeroes]=useState<Hero[]>([]);
  const [slide,setSlide]=useState(0);
@@ -41,7 +43,7 @@ export default function ProfilesScreen(){
     seen.add(item.Id);return true;
    }).slice(0,7).map(item=>({
     id:item.Id,name:item.Name,year:item.ProductionYear,description:item.Overview,
-    image:getBackdropUrl(session,item)
+    image:getBackdropUrl(session,item,720)
    })));
   }).catch(()=>{if(mounted)setHeroes([])});
   return ()=>{mounted=false};
@@ -63,7 +65,7 @@ export default function ProfilesScreen(){
   if(!selected||saving)return;
   setSaving(true);
   try{await updateProfileAvatar(selected.id,i);await refreshProfiles();setSelected(null)}
-  catch{Alert.alert('Fehler','Der Avatar konnte nicht gespeichert werden.')}
+  catch(e){Alert.alert('Profilbild',e instanceof Error?e.message:'Der Avatar konnte nicht gespeichert werden.')}
   finally{setSaving(false)}
  }
  async function uploadPhoto(){
@@ -97,7 +99,7 @@ export default function ProfilesScreen(){
     <Text style={styles.dots}>{heroes.map((_,i)=>i===slide?'●':'○').join('  ')}</Text>
    </Animated.View>}
   </View>
-  <View style={styles.rail}>
+  <View style={[styles.rail,{paddingTop:insets.top+24,paddingBottom:insets.bottom+12}]}>
    <Text style={[styles.brand,{color:accentColor}]}>VELARIS</Text>
    <Text style={styles.title}>Wer schaut gerade?</Text>
    <Text style={styles.hint}>{editing?'Avatar zum Bearbeiten auswählen':'Wähle dein Profil'}</Text>
@@ -128,10 +130,10 @@ export default function ProfilesScreen(){
     <Text style={styles.manageText}>{editing?'✓  Fertig':'✎  Profile bearbeiten'}</Text>
    </Pressable>
   </View>
-  {selected&&<View style={styles.modalBackdrop}>
+  {selected&&<Modal transparent animationType="fade" onRequestClose={()=>{if(!saving)setSelected(null)}}><View style={[styles.modalBackdrop,{paddingTop:insets.top,paddingBottom:insets.bottom}]}>
    <ScrollView style={styles.editor} contentContainerStyle={{paddingBottom:16}} showsVerticalScrollIndicator={false}>
     <Text style={styles.editorHeading}>Profil bearbeiten</Text>
-    <Text style={styles.editorSubtitle}>Nur dieses Geräteprofil – dein Jellyfin-Konto bleibt unverändert</Text>
+    <Text style={styles.editorSubtitle}>Name und Farbe bleiben lokal. Profilbilder werden in Jellyfin gespeichert.</Text>
     <TextInput value={draftName} onChangeText={setDraftName} maxLength={30} placeholder="Profilname" placeholderTextColor={colors.muted} style={styles.nameInput}/>
     <Pressable disabled={saving||!draftName.trim()} style={[styles.saveName,{backgroundColor:accentColor}]} onPress={async()=>{setSaving(true);try{await updateProfileName(selected.id,draftName);await refreshProfiles();setSelected(null)}catch{Alert.alert('Fehler','Profilname konnte nicht gespeichert werden.')}finally{setSaving(false)}}}><Text style={styles.saveNameText}>Namen speichern</Text></Pressable>
     <Text style={styles.editorSection}>Profilfarbe</Text>
@@ -151,7 +153,7 @@ export default function ProfilesScreen(){
      <Text style={styles.cancelText}>Abbrechen</Text>
     </Pressable>
    </ScrollView>
-  </View>}
+  </View></Modal>}
  </View>
 }
 const styles=StyleSheet.create({
@@ -182,7 +184,7 @@ const styles=StyleSheet.create({
  plus:{fontSize:28,color:colors.text},
  manage:{height:43,borderWidth:1,borderColor:'rgba(255,255,255,.45)',borderRadius:8,alignItems:'center',justifyContent:'center',marginTop:10},
  manageText:{color:colors.text,fontWeight:'800',fontSize:12},
- modalBackdrop:{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'rgba(0,0,0,.85)',justifyContent:'center',alignItems:'center',paddingHorizontal:20},
+ modalBackdrop:{flex:1,backgroundColor:'rgba(0,0,0,.85)',justifyContent:'center',alignItems:'center',paddingHorizontal:20},
  editor:{width:'100%',maxWidth:390,maxHeight:'85%',padding:18,borderRadius:24,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border},
  editorHeading:{fontSize:25,fontWeight:'900',color:colors.text,textAlign:'center'},
  editorSubtitle:{fontSize:14,color:colors.muted,marginTop:4,textAlign:'center'},
@@ -198,5 +200,5 @@ const styles=StyleSheet.create({
  nameInput:{height:47,borderRadius:13,backgroundColor:'#292735',color:'#fff',paddingHorizontal:14,borderWidth:1,borderColor:'#ffffff29',marginTop:17},
  saveName:{height:43,borderRadius:12,alignItems:'center',justifyContent:'center',marginTop:9},
  saveNameText:{fontWeight:'900',color:'#fff'},editorSection:{color:'#fff',fontWeight:'900',fontSize:13,marginTop:16},
- colorChoices:{flexDirection:'row',justifyContent:'space-between',gap:6,marginTop:12},colorDot:{height:33,width:33,borderRadius:18,borderWidth:2,borderColor:'#ffffff45'},colorSelected:{borderColor:'#fff',borderWidth:4}
+ colorChoices:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:10,marginTop:12},colorDot:{height:33,width:33,borderRadius:18,borderWidth:2,borderColor:'#ffffff45'},colorSelected:{borderColor:'#fff',borderWidth:4}
 });

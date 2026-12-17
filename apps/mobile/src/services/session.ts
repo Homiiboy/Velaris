@@ -1,5 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Image } from 'react-native';
+import { File } from 'expo-file-system';
+import { jellyfinAuthorizationHeader } from '@/lib/device';
 import type { Session } from '@/types/jellyfin';
 import { profileLimit } from '@/theme';
 
@@ -14,13 +16,24 @@ export async function addProfile(session:Session,avatar=0){const profiles=await 
 export async function updateProfileAccent(id:string,accentColor:string){const profiles=await readProfiles();const profile=profiles.find(p=>p.id===id);if(profile&&/^#[0-9a-fA-F]{6}$/.test(accentColor)){profile.accentColor=accentColor;await persistProfiles(profiles)}}
 export async function updateProfileName(id:string,name:string){const profiles=await readProfiles();const profile=profiles.find(p=>p.id===id);const trimmed=name.trim().slice(0,30);if(profile&&trimmed){profile.name=trimmed;await persistProfiles(profiles)}}
 const AVATARS=[require('../../assets/AvatarRot.png'),require('../../assets/AvatarBlau.png'),require('../../assets/AvatarRobbeWeiss.png'),require('../../assets/AvatarRobbeGrau.png')];
-const imageHeaders=(s:Session)=>({'X-Emby-Token':s.accessToken});
+const imageHeaders=(s:Session)=>({'X-Emby-Token':s.accessToken,Authorization:jellyfinAuthorizationHeader()});
 async function uploadProfileImage(s:Session,uri:string){
- const response=await fetch(uri);const blob=await response.blob();
- if(blob.size>8*1024*1024)throw new Error('Profilbild zu groß.');
- const mime=blob.type==='image/png'||uri.toLowerCase().endsWith('.png')?'image/png':'image/jpeg';
- const reader=new FileReader();
- const encoded=await new Promise<string>((resolve,reject)=>{reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.readAsDataURL(blob)});
+ let encoded:string;
+ if(uri.startsWith('file:')||uri.startsWith('content:')){
+  const file=new File(uri);
+  if(file.size>8*1024*1024)throw new Error('Profilbild zu groß.');
+  encoded=await file.base64();
+ }else{
+  const response=await fetch(uri);
+  const buffer=await response.arrayBuffer();
+  if(buffer.byteLength>8*1024*1024)throw new Error('Profilbild zu groß.');
+  const bytes=new Uint8Array(buffer);
+  let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  encoded=btoa(binary);
+ }
+ const mime=encoded.startsWith('iVBOR')?'image/png':encoded.startsWith('/9j/')?'image/jpeg':null;
+ if(!mime)throw new Error('Bitte ein PNG- oder JPEG-Bild auswählen.');
  if(!encoded)throw new Error('Profilbild konnte nicht gelesen werden.');
  const result=await fetch(s.serverUrl+'/Users/'+encodeURIComponent(s.user.Id)+'/Images/Primary',{method:'POST',headers:{...imageHeaders(s),'Content-Type':mime},body:encoded});
  if(!result.ok)throw new Error('Jellyfin konnte das Profilbild nicht speichern ('+result.status+').');
@@ -30,7 +43,7 @@ async function sharedProfile(p:VelarisProfile):Promise<VelarisProfile>{
   const response=await fetch(p.session.serverUrl+'/Users/Me',{headers:imageHeaders(p.session)});
   if(!response.ok)return p;
   const user=await response.json();
-  if(!user.PrimaryImageTag)return p;
+  if(!user.PrimaryImageTag)return {...p,photoUri:undefined};
   return {...p,photoUri:p.session.serverUrl+'/Users/'+encodeURIComponent(p.session.user.Id)+'/Images/Primary?maxWidth=256&tag='+encodeURIComponent(user.PrimaryImageTag)+'&api_key='+encodeURIComponent(p.session.accessToken)};
  }catch{return p}
 }
