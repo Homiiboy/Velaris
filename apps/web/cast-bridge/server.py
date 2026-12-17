@@ -469,6 +469,8 @@ def progress_worker():
                     alive = cast is not None and session_alive(key, cast)
                     if alive:
                         refresh_cast_status(cast)
+                    if alive:
+                        smart_cast_tick(key, cast)
                     sync_cast_progress(key, cast, final=not alive)
             except Exception as exc:
                 LOG.warning("Cast progress synchronization failed: %s", type(exc).__name__)
@@ -497,6 +499,160 @@ def release_other_sessions(user_id, keep):
                 sync_cast_progress(key, cast, final=True)
                 cast.quit_app()
             forget_session(key)
+
+
+def playback_prefs(value):
+    value = value if isinstance(value, dict) else {}
+    return {key: value.get(key) is True for key in ("autoNext", "skipIntro", "skipCredits")}
+
+
+def load_segments(item_id, token):
+    try:
+        data = jellyfin_get("/MediaSegments/" + quote(item_id), token)
+        rows = data if isinstance(data, list) else data.get("Items", [])
+        result = []
+        for row in rows:
+            kind = str(row.get("Type", "")).lower()
+            start, end = row.get("StartTicks"), row.get("EndTicks")
+            if kind in ("intro", "outro", "credits") and type(start) is int and type(end) is int and 0 <= start < end:
+                result.append({"type": "intro" if kind == "intro" else "credits", "start": start / 10000000, "end": end / 10000000})
+        return sorted(result, key=lambda x: x["start"])
+    except (HTTPError, URLError, OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def load_episodes(item, user_id, token):
+    if item.get("Type") != "Episode" or not item.get("SeriesId"):
+        return []
+    try:
+        rows = []
+        for offset in range(0, 10000, 200):
+            query = urlencode({"UserId": user_id, "StartIndex": offset, "Limit": 200, "EnableImages": "false"})
+            page = jellyfin_get("/Shows/" + quote(item["SeriesId"]) + "/Episodes?" + query, token).get("Items", [])
+            rows.extend(page)
+            if len(page) < 200:
+                break
+        return [{"id": x["Id"], "name": x.get("Name") or "Episode", "season": x.get("ParentIndexNumber") or 0,
+                 "episode": x.get("IndexNumber") or 0} for x in sorted(
+                     (x for x in rows if x.get("Type") == "Episode" and x.get("Id") and not x.get("IsMissing")),
+                     key=lambda x: (x.get("ParentIndexNumber") or 0, x.get("IndexNumber") or 0))]
+    except (HTTPError, URLError, OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def next_episode(entry):
+    episodes = entry.get("episodes", [])
+    for i, episode in enumerate(episodes):
+        if episode["id"] == entry.get("itemId"):
+            return episodes[i + 1] if i + 1 < len(episodes) else None
+    return None
+
+
+def active_segment(entry, position):
+    return next((x for x in entry.get("segments", []) if x["start"] <= position < x["end"] - 0.5), None)
+
+
+def skip_segment(cast, entry, kind=None):
+    status = cast.media_controller.status
+    if not matches_cast_media(entry, status) or getattr(status, "player_state", None) not in ("PLAYING", "PAUSED"):
+        return False
+    position = getattr(status, "adjusted_current_time", None)
+    if position is None:
+        position = getattr(status, "current_time", 0) or 0
+    segment = active_segment(entry, position)
+    if not segment or (kind and segment["type"] != kind):
+        return False
+    key = (segment["type"], segment["start"])
+    if key in entry.setdefault("skipped", set()):
+        return False
+    end = min(segment["end"], entry.get("duration") or segment["end"])
+    if end <= position:
+        return False
+    cast.media_controller.seek(end)
+    entry["skipped"].add(key)
+    LOG.info("Cast skipped %s to %.1fs", segment["type"], end)
+    return True
+
+
+def start_cast_media(device_id, user_id, token, item_id, audio=None, subtitle=None, theme="purple",
+                     prefs=None, changing=False, from_start=False):
+    prefs = playback_prefs(prefs)
+    item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
+    if item.get("Type") not in ("Movie", "Episode"):
+        raise ValueError("Nur Filme und Episoden können abgespielt werden.")
+    check_cast_jellyfin_url()
+    cast = connected_cast(device_id, user_id)
+    # Select a playable receiver source before sending LOAD. The TV
+    # fetches it over LAN; the PWA's Tailscale URL is not usable there.
+    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle, device_id)
+    streams = (playback.get("MediaSources") or [{}])[0].get("MediaStreams") or []
+    tracks = [{"index": t.get("Index"), "type": t.get("Type"), "name": t.get("DisplayTitle") or t.get("Language") or str(t.get("Index"))}
+              for t in streams if t.get("Type") in ("Audio", "Subtitle") and isinstance(t.get("Index"), int)]
+    if audio is not None and not any(t["index"] == audio and t["type"] == "Audio" for t in tracks):
+        raise ValueError("Audiospur nicht verfügbar.")
+    if subtitle is not None and subtitle != -1 and not any(t["index"] == subtitle and t["type"] == "Subtitle" for t in tracks):
+        raise ValueError("Untertitel nicht verfügbar.")
+    url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
+    position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else (0 if from_start else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000))
+    LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
+    target = launch_receiver(cast, device_id)
+    sync_cast_progress(device_id, cast, final=True)
+    title = item.get("SeriesName") or item.get("Name", "Velaris")
+    subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
+    artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
+    segments = load_segments(item_id, token)
+    episodes = load_episodes(item, user_id, token)
+    load_id = uuid.uuid4().hex
+    cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
+                                     media_info={"customData": {"theme": theme, "velarisLoadId": load_id}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
+                                     current_time=position,
+                                     autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
+                                     stream_type="BUFFERED")
+    with _LOCK:
+        _ACTIVE[device_id] = user_id
+        _SESSION_APP[device_id] = target
+        _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme,
+            "title": title, "subtitleText": subtitle_text, "artwork": artwork, "url": url, "token": token,
+            "position": position, "duration": (item.get("RunTimeTicks") or 0) / 10000000, "started": False,
+            "device_id": device_id, "load_id": load_id, "user_id": user_id,
+            "segments": segments, "episodes": episodes, "prefs": prefs, "skipped": set(),
+            "report": {"ItemId": item_id, "MediaSourceId": (playback.get("MediaSources") or [{}])[0].get("Id"),
+                       "PlaySessionId": playback.get("PlaySessionId"), "PlayMethod": "DirectPlay" if mode == "Direct Play" else "Transcode",
+                       "CanSeek": True}}
+    return {"ok": True, "device": cast.name, "state": "STARTING",
+            "mode": mode, "receiver": target, "customReceiver": target != _DEFAULT_RECEIVER}
+
+
+def switch_cast_episode(device_id, cast, entry, episode_id):
+    if not any(x["id"] == episode_id for x in entry.get("episodes", [])):
+        raise ValueError("Episode nicht in der aktuellen Serie verfügbar.")
+    return start_cast_media(device_id, entry["user_id"], entry["token"], episode_id,
+                            theme=entry.get("theme", "purple"), prefs=entry.get("prefs"), from_start=True)
+
+
+def smart_cast_tick(device_id, cast):
+    entry = _MEDIA_ITEMS.get(device_id)
+    if not entry or not entry.get("observed"):
+        return
+    status = cast.media_controller.status
+    state = getattr(status, "player_state", None)
+    prefs = entry.get("prefs", {})
+    if state == "PLAYING" and matches_cast_media(entry, status):
+        position = getattr(status, "adjusted_current_time", None)
+        if position is None:
+            position = getattr(status, "current_time", 0) or 0
+        segment = active_segment(entry, position)
+        if segment and prefs.get("skipIntro" if segment["type"] == "intro" else "skipCredits"):
+            skip_segment(cast, entry, segment["type"])
+    if state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED" and prefs.get("autoNext"):
+        media_session = getattr(status, "media_session_id", None)
+        if not (matches_cast_media(entry, status) or (media_session is not None and media_session == entry.get("media_session"))):
+            return
+        following = next_episode(entry)
+        if following:
+            sync_cast_progress(device_id, cast, final=True)
+            switch_cast_episode(device_id, cast, entry, following["id"])
+            LOG.info("Cast autoplay next episode started")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -565,6 +721,10 @@ class Handler(BaseHTTPRequestHandler):
                                         "artwork": _MEDIA_ITEMS.get(device_id, {}).get("artwork"),
                                         "duration": getattr(status, "duration", None) or _MEDIA_ITEMS.get(device_id, {}).get("duration", 0),
                                         "tracks": _MEDIA_ITEMS.get(device_id, {}).get("tracks", []),
+                                        "episodes": _MEDIA_ITEMS.get(device_id, {}).get("episodes", []),
+                                        "nextEpisode": next_episode(_MEDIA_ITEMS.get(device_id, {})),
+                                        "segment": active_segment(_MEDIA_ITEMS.get(device_id, {}), getattr(status, "adjusted_current_time", None) or getattr(status, "current_time", 0) or 0),
+                                        "prefs": _MEDIA_ITEMS.get(device_id, {}).get("prefs", {}),
                                         "audio": _MEDIA_ITEMS.get(device_id, {}).get("audio"),
                                         "subtitle": _MEDIA_ITEMS.get(device_id, {}).get("subtitle")})
                 return self.answer(200, {"sessions": results})
@@ -623,52 +783,28 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Ungültige Audiospur.")
                     if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
                         raise ValueError("Ungültige Jellyfin-Medien-ID.")
-                    item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
-                    if item.get("Type") not in ("Movie", "Episode"):
-                        raise ValueError("Nur Filme und Episoden können abgespielt werden.")
-                    check_cast_jellyfin_url()
-                    cast = connected_cast(device_id, user_id)
-                    # Select a playable receiver source before sending LOAD. The TV
-                    # fetches it over LAN; the PWA's Tailscale URL is not usable there.
-                    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle, device_id)
-                    streams = (playback.get("MediaSources") or [{}])[0].get("MediaStreams") or []
-                    tracks = [{"index": t.get("Index"), "type": t.get("Type"), "name": t.get("DisplayTitle") or t.get("Language") or str(t.get("Index"))}
-                              for t in streams if t.get("Type") in ("Audio", "Subtitle") and isinstance(t.get("Index"), int)]
-                    if audio is not None and not any(t["index"] == audio and t["type"] == "Audio" for t in tracks):
-                        raise ValueError("Audiospur nicht verfügbar.")
-                    if subtitle is not None and subtitle != -1 and not any(t["index"] == subtitle and t["type"] == "Subtitle" for t in tracks):
-                        raise ValueError("Untertitel nicht verfügbar.")
-                    url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
-                    position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000)
-                    LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
-                    target = launch_receiver(cast, device_id)
-                    sync_cast_progress(device_id, cast, final=True)
-                    title = item.get("SeriesName") or item.get("Name", "Velaris")
-                    subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
-                    artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
-                    load_id = uuid.uuid4().hex
-                    cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
-                                                     media_info={"customData": {"theme": theme, "velarisLoadId": load_id}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
-                                                     current_time=position,
-                                                     autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
-                                                     stream_type="BUFFERED")
-                    with _LOCK:
-                        _ACTIVE[device_id] = user_id
-                        _SESSION_APP[device_id] = target
-                        _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme,
-                            "title": title, "subtitleText": subtitle_text, "artwork": artwork, "url": url, "token": token,
-                            "position": position, "duration": (item.get("RunTimeTicks") or 0) / 10000000, "started": False,
-                            "device_id": device_id, "load_id": load_id,
-                            "report": {"ItemId": item_id, "MediaSourceId": (playback.get("MediaSources") or [{}])[0].get("Id"),
-                                       "PlaySessionId": playback.get("PlaySessionId"), "PlayMethod": "DirectPlay" if mode == "Direct Play" else "Transcode",
-                                       "CanSeek": True}}
-                    return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
-                                             "mode": mode, "receiver": target, "customReceiver": target != _DEFAULT_RECEIVER})
+                    prefs = data.get("prefs", previous.get("prefs", {}))
+                    return self.answer(200, start_cast_media(device_id, user_id, token, item_id, audio, subtitle,
+                                                            theme, prefs, changing))
+
             if self.path == "/control":
                 with owner_lock(user_id), device_lock(device_id):
                     cast = device_for(device_id, user_id)
                     action = data.get("action")
-                    if action == "pause":
+                    entry = _MEDIA_ITEMS.get(device_id, {})
+                    if action in ("nextEpisode", "episode"):
+                        following = next_episode(entry) if action == "nextEpisode" else {"id": data.get("itemId")}
+                        if not following or not entry.get("observed"):
+                            raise ValueError("Keine nächste Episode verfügbar.")
+                        return self.answer(200, switch_cast_episode(device_id, cast, entry, following["id"]))
+                    elif action in ("skipIntro", "skipCredits"):
+                        if not skip_segment(cast, entry, "intro" if action == "skipIntro" else "credits"):
+                            raise ValueError("Kein überspringbares Segment aktiv.")
+                    elif action == "prefs":
+                        if not entry:
+                            raise ValueError("Keine aktive Wiedergabe.")
+                        entry["prefs"] = playback_prefs(data.get("prefs"))
+                    elif action == "pause":
                         cast.media_controller.pause()
                         refresh_cast_status(cast)
                     elif action == "resume":
