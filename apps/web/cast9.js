@@ -19,6 +19,8 @@ function p9LoadCastSdk(){
 
 let p9CastAvailable=false;
 let p9MediaOwner=null;
+let p9ActiveCast=null;
+function p9FinishCastForAccount(){p9ActiveCast?.finish();}
 const p9CastReadyListeners=new Set();
 function p9CastNotifyReady(){for(const callback of p9CastReadyListeners){try{callback()}catch{}}}
 window.__onGCastApiAvailable=isAvailable=>{
@@ -36,9 +38,11 @@ window.__onGCastApiAvailable=isAvailable=>{
 function p9CastSupported(){
  return p9CastAvailable&&!!window.cast?.framework&&!!window.chrome?.cast;
 }
-function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPosition,onStopped}){
+function p9CastController({item,account,getUrl,getStart,getPlaybackInfo,onStatus,onStarted,onPosition,onStopped}){
  let closed=false,active=false,hasLoaded=false,loading=false,lastTime=0,reportTimer=null;
  let remote=null,controller=null,castContext=null,stateListener=null,remoteListener=null;
+ let lastReport=0,loadedUrl='',reportInfo=null,reportQueue=Promise.resolve(),seenPlaying=false;
+ const reportRemote=(type,pos)=>{const body={ItemId:item.Id,PositionTicks:Math.floor(Math.max(0,pos)*10000000),IsPaused:!!remote?.isPaused,MediaSourceId:reportInfo?.MediaSources?.[0]?.Id,PlaySessionId:reportInfo?.PlaySessionId,PlayMethod:reportInfo?.MediaSources?.[0]?.TranscodingUrl?'Transcode':'DirectStream'};reportQueue=reportQueue.catch(()=>{}).then(()=>api('/Sessions/Playing'+(type?'/'+type:''),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},account)).then(()=>{if(typeof refreshHomePlaybackRows==='function'&&session()?.userId===account.userId&&session()?.url===account.url)refreshHomePlaybackRows()}).catch(()=>{});};
  const canUse=()=>!closed&&p9CastSupported();
  const status=message=>{if(!closed)onStatus(message)};
  const connected=()=>!!castContext?.getCurrentSession();
@@ -46,7 +50,8 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
  const currentTime=()=>remote&&Number.isFinite(remote.currentTime)?Math.max(0,remote.currentTime):lastTime;
  const notifyPosition=()=>{
   if(!active)return;
-  lastTime=currentTime();onPosition(lastTime);
+  lastTime=currentTime();if(!closed)onPosition(lastTime);
+  if(Date.now()-lastReport>=10000){lastReport=Date.now();reportRemote('Progress',lastTime);}
   const ms=navigator.mediaSession;if(!ms)return;
   try{
    ms.playbackState=remote?.isPaused?'paused':'playing';
@@ -64,21 +69,28 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
  };
  const disconnected=()=>{
   if(!active&&!hasLoaded)return;
-  const position=currentTime();
+  const position=lastTime;
+  reportRemote('Stopped',position);
   cleanTimer();clearMediaSession();active=false;hasLoaded=false;loading=false;
-  onStopped(position);
+  if(p9ActiveCast?.finish===disconnected)p9ActiveCast=null;
+  if(!closed)onStopped(position);
+  if(closed)detach();
   status('Chromecast getrennt. Lokale Wiedergabe kann fortgesetzt werden.');
  };
  const handleRemoteChange=()=>{
-  if(closed)return;
+  if(closed&&!active)return;
   if(active){
+   if(!connected()){disconnected();return}
+   if(remote?.playerState==='PLAYING'||remote?.playerState==='PAUSED')seenPlaying=true;
+   if(seenPlaying&&remote?.playerState==='IDLE'){if(remote?.mediaInfo?.idleReason==='FINISHED')lastTime=remote.duration||lastTime;disconnected();return}
+   if(remote?.mediaInfo?.contentId&&remote.mediaInfo.contentId!==loadedUrl){disconnected();return}
    notifyPosition();
    status('Wiedergabe auf '+(castContext?.getCurrentSession()?.getCastDevice()?.friendlyName||'Chromecast')
     +(remote?.isPaused?' · pausiert':''));
   }else if(!connected()&&hasLoaded)disconnected();
  };
  const handleSessionChange=()=>{
-  if(closed)return;
+  if(closed&&!active)return;
   if(!connected()){disconnected();return}
   if(loading||active)return;
   status('Chromecast verbunden. Tippe auf „Cast“, um den Film zu übertragen.');
@@ -125,10 +137,13 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
    const request=new window.chrome.cast.media.LoadRequest(media);
    request.autoplay=true;
    request.currentTime=Math.max(0,Number(getStart())||0);
+   p9ActiveCast?.finish();
+   reportInfo=getPlaybackInfo?.();
    await session.loadMedia(request);
-   if(closed)return false;
-   active=true;hasLoaded=true;lastTime=request.currentTime;
-   onStarted(lastTime);
+   loadedUrl=url;seenPlaying=false;
+   active=true;hasLoaded=true;lastTime=request.currentTime;lastReport=Date.now();
+   p9ActiveCast={finish:disconnected};reportRemote('',lastTime);
+   if(!closed)onStarted(lastTime);
    publishMediaSession(metadata,artwork);
    status('Wiedergabe auf '+(session.getCastDevice()?.friendlyName||'Chromecast'));
    cleanTimer();
@@ -150,19 +165,17 @@ function p9CastController({item,account,getUrl,getStart,onStatus,onStarted,onPos
  };
  const stop=()=>{
   if(!active)return;
-  const position=currentTime();
+  lastTime=currentTime();
+  disconnected();
   try{controller?.stop()}catch{}
-  cleanTimer();clearMediaSession();active=false;hasLoaded=false;
-  onStopped(position);
   status('Chromecast-Wiedergabe beendet');
  };
- const close=()=>{
-  if(closed)return;
-  // Closing Velaris player does not stop TV playback; disconnect UI listeners.
-  closed=true;cleanTimer();clearMediaSession();p9CastReadyListeners.delete(ready);
+ const detach=()=>{
+  cleanTimer();clearMediaSession();p9CastReadyListeners.delete(ready);
   if(castContext&&stateListener)castContext.removeEventListener(window.cast.framework.CastContextEventType.SESSION_STATE_CHANGED,stateListener);
   if(controller&&remoteListener)controller.removeEventListener(window.cast.framework.RemotePlayerEventType.ANY_CHANGE,remoteListener);
  };
+ const close=()=>{if(closed)return;closed=true;p9CastReadyListeners.delete(ready);if(!active)detach()};
  return {start:castStart,toggle,seek,stop,close,isCasting:()=>active,currentTime,remotePaused:()=>!!remote?.isPaused,available:canUse};
 }
 
