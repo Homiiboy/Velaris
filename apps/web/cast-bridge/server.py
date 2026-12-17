@@ -338,7 +338,59 @@ def session_alive(device_id, cast):
     return bool(expected and receiver_app(cast) == expected)
 
 
+# Playback reporting is owned by the bridge, not the browser lifecycle.
+def report_cast(entry, event, position, paused=False):
+    body = dict(entry["report"], PositionTicks=max(0, int(position * 10000000)), IsPaused=paused)
+    req = Request(JELLYFIN_LOCAL + "/Sessions/Playing" + event,
+                  data=json.dumps(body).encode("utf-8"), method="POST",
+                  headers={"X-Emby-Token": entry["token"], "Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=5):
+            pass
+        return True
+    except (HTTPError, URLError, OSError, ValueError):
+        LOG.warning("Cast progress report failed")
+        return False
+
+
+def sync_cast_progress(device_id, cast, final=False):
+    entry = _MEDIA_ITEMS.get(device_id)
+    if not entry or "report" not in entry:
+        return
+    status = cast.media_controller.status if cast is not None else None
+    state = getattr(status, "player_state", None)
+    if getattr(status, "content_id", None) == entry["url"] and state in ("PLAYING", "PAUSED", "BUFFERING"):
+        entry["position"] = max(0, getattr(status, "adjusted_current_time", None) or getattr(status, "current_time", 0) or 0)
+        if not entry["started"]:
+            entry["started"] = report_cast(entry, "", entry["position"], state == "PAUSED")
+        if entry["started"] and not final:
+            report_cast(entry, "/Progress", entry["position"], state == "PAUSED")
+    elif not final and not (entry["started"] and state == "IDLE"):
+        return
+    if final or (entry["started"] and state == "IDLE"):
+        if getattr(status, "idle_reason", None) == "FINISHED":
+            entry["position"] = entry["duration"] or entry["position"]
+        if entry["started"]:
+            report_cast(entry, "/Stopped", entry["position"])
+        _MEDIA_ITEMS.pop(device_id, None)
+
+
+def progress_worker():
+    while True:
+        time.sleep(10)
+        with _LOCK:
+            ids = list(_MEDIA_ITEMS)
+        for key in ids:
+            try:
+                with device_lock(key):
+                    cast = _DEVICES.get(key)
+                    sync_cast_progress(key, cast, final=cast is None or not session_alive(key, cast))
+            except Exception:
+                LOG.warning("Cast progress synchronization failed")
+
+
 def forget_session(device_id):
+    sync_cast_progress(device_id, _DEVICES.get(device_id), final=True)
     with _LOCK:
         _ACTIVE.pop(device_id, None)
         _PERSISTENT.discard(device_id)
@@ -420,7 +472,11 @@ class Handler(BaseHTTPRequestHandler):
                                         "receiver": receiver_app(cast),
                                         "state": getattr(status, "player_state", None) or ("IDLE" if persistent else "UNKNOWN"),
                                         "idleReason": getattr(status, "idle_reason", None),
-                                        "position": getattr(status, "current_time", None) or 0,
+                                        "position": getattr(status, "adjusted_current_time", None) or getattr(status, "current_time", None) or 0,
+                                        "itemId": _MEDIA_ITEMS.get(device_id, {}).get("itemId"),
+                                        "title": _MEDIA_ITEMS.get(device_id, {}).get("title"),
+                                        "subtitleText": _MEDIA_ITEMS.get(device_id, {}).get("subtitleText"),
+                                        "artwork": _MEDIA_ITEMS.get(device_id, {}).get("artwork"),
                                         "duration": getattr(status, "duration", None) or 0,
                                         "tracks": _MEDIA_ITEMS.get(device_id, {}).get("tracks", []),
                                         "audio": _MEDIA_ITEMS.get(device_id, {}).get("audio"),
@@ -499,15 +555,24 @@ class Handler(BaseHTTPRequestHandler):
                     position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000)
                     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
                     target = launch_receiver(cast)
-                    cast.media_controller.play_media(url, mime, title=item.get("Name", "Velaris"),
-                                                     media_info={"customData": {"theme": theme}},
+                    sync_cast_progress(device_id, cast, final=True)
+                    title = item.get("SeriesName") or item.get("Name", "Velaris")
+                    subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
+                    artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
+                    cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
+                                                     media_info={"customData": {"theme": theme}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
                                                      current_time=position,
                                                      autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
                                                      stream_type="BUFFERED")
                     with _LOCK:
                         _ACTIVE[device_id] = user_id
                         _SESSION_APP[device_id] = target
-                        _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme}
+                        _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme,
+                            "title": title, "subtitleText": subtitle_text, "artwork": artwork, "url": url, "token": token,
+                            "position": position, "duration": (item.get("RunTimeTicks") or 0) / 10000000, "started": False,
+                            "report": {"ItemId": item_id, "MediaSourceId": (playback.get("MediaSources") or [{}])[0].get("Id"),
+                                       "PlaySessionId": playback.get("PlaySessionId"), "PlayMethod": "DirectPlay" if mode == "Direct Play" else "Transcode",
+                                       "CanSeek": True}}
                     return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
                                              "mode": mode})
             if self.path == "/control":
@@ -519,8 +584,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "resume":
                         cast.media_controller.play()
                     elif action == "stop":
+                        sync_cast_progress(device_id, cast, final=True)
                         cast.media_controller.stop()
-                        _MEDIA_ITEMS.pop(device_id, None)
                         if device_id not in _PERSISTENT:
                             forget_session(device_id)
                     elif action == "seek":
@@ -552,4 +617,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     LOG.info("Velaris Cast Bridge listening on port %s", PORT)
+    threading.Thread(target=progress_worker, daemon=True, name="cast-progress").start()
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
