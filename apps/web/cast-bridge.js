@@ -13,6 +13,7 @@ const VelarisCastBridge=(()=>{
   return json;
  }
  const theme=()=>{try{const t=typeof p8Prefs==='function'?p8Prefs().theme:'purple';return t==='violet'?'purple':t}catch{return 'purple'}};
+ const prefs=()=>{try{const p=typeof p9Prefs==='function'?p9Prefs():{};return {autoNext:p.autoNext===true,skipIntro:p.skipIntro===true,skipCredits:p.skipCredits===true}}catch{return {autoNext:false,skipIntro:false,skipCredits:false}}};
  const accountKey=a=>JSON.stringify([a.url,a.userId]);
  const selectedDevices=new Map();
  const pendingStatus=new Map();
@@ -27,7 +28,7 @@ const VelarisCastBridge=(()=>{
   if(!active){
    if(mediaOwner!==accountKey(account))return;
    mediaOwner=null;latestMedia=null;lastMediaSignature='';navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';
-   for(const action of ['play','pause','seekbackward','seekforward','seekto','stop'])try{navigator.mediaSession.setActionHandler(action,null)}catch{}
+   for(const action of ['play','pause','seekbackward','seekforward','seekto','stop','nexttrack'])try{navigator.mediaSession.setActionHandler(action,null)}catch{}
    try{navigator.mediaSession.setPositionState()}catch{}
    return;
   }
@@ -41,6 +42,7 @@ const VelarisCastBridge=(()=>{
    const duration=Number(entry.duration),position=Math.max(0,Number(entry.position)||0);
    if(Number.isFinite(duration)&&duration>0)ms.setPositionState({duration,position:Math.min(duration,position),playbackRate:1});
   }catch{}
+  try{ms.setActionHandler('nexttrack',entry.nextEpisode?()=>send('nextEpisode'):null)}catch{}
   const send=(action,extra={})=>{if(mediaOwner!==accountKey(account)||!latestMedia)return;void call(account,'control',{deviceId:latestMedia.deviceId,action,...extra}).then(()=>current(account)).catch(()=>{})};
   for(const [action,handler] of Object.entries({play:()=>send('resume'),pause:()=>send('pause'),stop:()=>send('stop'),seekbackward:e=>send('seek',{position:Math.max(0,(entry.position||0)-(e.seekOffset||10))}),seekforward:e=>send('seek',{position:Math.min(entry.duration||86400,(entry.position||0)+(e.seekOffset||10))}),seekto:e=>{if(Number.isFinite(e.seekTime))send('seek',{position:e.seekTime})}}))try{ms.setActionHandler(action,handler)}catch{}
  }
@@ -96,7 +98,7 @@ const VelarisCastBridge=(()=>{
   let entry;
   try{entry=await current(account)}catch(error){if(!selectedDevices.has(accountKey(account)))return false;throw error}
   if(!entry)return false;
-  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme()});watch(account);void current(account).catch(()=>{});return true;
+  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme(),prefs:prefs()});watch(account);void current(account).catch(()=>{});return true;
  }
  const icon='<svg class="velaris-cast-icon" viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round" role="img" aria-label="Chromecast"><path d="M2 7V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-7"/><path d="M2 13a9 9 0 0 1 9 9"/><path d="M2 18a4 4 0 0 1 4 4"/><path d="M2 22h.01"/></svg>';
  function open(item,account,onStarted){
@@ -154,7 +156,7 @@ const VelarisCastBridge=(()=>{
    +'<button id="velaris-cast-back" class="secondary">−10 s</button>'
    +'<button id="velaris-cast-next" class="secondary">+10 s</button>'
    +'<button id="velaris-cast-stop" class="secondary">Stopp</button>'
-   +'<p id="velaris-cast-position" class="hint"></p><label>Audio <select id="velaris-cast-audio" aria-label="Audiospur"></select></label><label>Untertitel <select id="velaris-cast-subtitle" aria-label="Untertitel"></select></label></div>'
+   +'<p id="velaris-cast-now" class="hint"></p><p id="velaris-cast-position" class="hint"></p><progress id="velaris-cast-progress" max="1" value="0" style="width:100%;accent-color:var(--accent,#9875ff)"></progress><button id="velaris-cast-skip" class="secondary" hidden>Intro überspringen</button><button id="velaris-cast-episode-next" class="secondary" hidden>Nächste Folge</button><label id="velaris-cast-episodes-label" hidden>Episode <select id="velaris-cast-episodes" aria-label="Episode auswählen"></select></label><div id="velaris-cast-smart" style="display:flex;flex-direction:column;gap:6px;grid-column:1/-1"><label><input type="checkbox" data-cast-pref="autoNext"> Automatisch nächste Folge</label><label><input type="checkbox" data-cast-pref="skipIntro"> Intro automatisch überspringen</label><label><input type="checkbox" data-cast-pref="skipCredits"> Abspann automatisch überspringen</label></div><label>Audio <select id="velaris-cast-audio" aria-label="Audiospur"></select></label><label>Untertitel <select id="velaris-cast-subtitle" aria-label="Untertitel"></select></label></div>'
    +'<button id="velaris-cast-disconnect" class="secondary" hidden>Verbindung trennen</button>'
    +'<p class="hint">ZimaOS und Chromecast müssen im selben Netzwerk sein. Der Chromecast muss die lokale Jellyfin-Adresse erreichen können.</p>'
    +'</section>';
@@ -172,6 +174,9 @@ const VelarisCastBridge=(()=>{
    select.disabled=busy||!tracks.some(t=>t.type===type);
   }
   const disconnect=overlay.querySelector('#velaris-cast-disconnect');
+  const nowNode=overlay.querySelector('#velaris-cast-now'),progressNode=overlay.querySelector('#velaris-cast-progress'),skipButton=overlay.querySelector('#velaris-cast-skip'),nextButton=overlay.querySelector('#velaris-cast-episode-next'),episodeSelect=overlay.querySelector('#velaris-cast-episodes'),episodeLabel=overlay.querySelector('#velaris-cast-episodes-label');
+  const prefInputs=[...overlay.querySelectorAll('[data-cast-pref]')];
+  let activeItemId=null,segmentKind=null;
   let duration=0;
   let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false,persistent=false,awaitingMedia=false,busy=false,polling=false;
   const info=value=>{if(!closed)feedback.textContent=value};
@@ -193,7 +198,17 @@ const VelarisCastBridge=(()=>{
     const entry=result.sessions?.find(x=>x.deviceId===selected);
     if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
     persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);updateMediaSession(account,entry);
-    position=entry.position||0;duration=entry.duration||0;
+    position=entry.position||0;duration=entry.duration||0;activeItemId=entry.itemId;
+    nowNode.textContent=[entry.title,entry.subtitleText].filter(Boolean).join(' · ');
+    progressNode.max=duration||1;progressNode.value=Math.min(duration||1,position);
+    segmentKind=entry.segment?.type||null;
+    const active=!!entry.itemId&&['PLAYING','PAUSED'].includes(entry.state);
+    skipButton.hidden=!active||!segmentKind;skipButton.textContent=segmentKind==='credits'?'Abspann überspringen':'Intro überspringen';
+    nextButton.hidden=!active||!entry.nextEpisode;nextButton.textContent=entry.nextEpisode?'Nächste Folge · S'+entry.nextEpisode.season+' E'+entry.nextEpisode.episode:'Nächste Folge';
+    const episodes=entry.episodes||[],signature=JSON.stringify(episodes);
+    if(episodeSelect.dataset.signature!==signature){episodeSelect.replaceChildren(...episodes.map(ep=>{const option=document.createElement('option');option.value=ep.id;option.textContent='S'+ep.season+' E'+ep.episode+' · '+ep.name;return option}));episodeSelect.dataset.signature=signature;}
+    episodeLabel.hidden=!active||!episodes.length;episodeSelect.value=entry.itemId||'';
+    for(const input of prefInputs){input.checked=entry.prefs?.[input.dataset.castPref]??prefs()[input.dataset.castPref];input.disabled=!entry.itemId;}
     trackOptions(audioSelect,entry.tracks||[],'Audio',entry.audio);trackOptions(subtitleSelect,entry.tracks||[],'Subtitle',entry.subtitle);
     const state=String(entry.state||'UNKNOWN').toUpperCase();
     const idle=String(entry.idleReason||'').toUpperCase();
@@ -234,9 +249,14 @@ const VelarisCastBridge=(()=>{
    busy=true;
    try{
     await call(account,'control',{deviceId:selected,action,...extra});
+    if(action==='nextEpisode'||action==='episode'){awaitingMedia=true;confirmed=false;startPolls=0;info('Episode wird gestartet …');}
     if(action==='stop'){awaitingMedia=false;confirmed=false;controls.hidden=true;if(!persistent){selected=null;disconnect.hidden=true;markConnected(account,null)}info(persistent?'Verbunden · Bereit zum Streamen.':'Cast-Wiedergabe beendet.')}
     }catch(error){info('Steuerung fehlgeschlagen: '+error.message)}finally{busy=false;void updateStatus()}
   };
+  skipButton.onclick=()=>control(segmentKind==='credits'?'skipCredits':'skipIntro');
+  nextButton.onclick=()=>control('nextEpisode');
+  episodeSelect.onchange=()=>{if(episodeSelect.value&&episodeSelect.value!==activeItemId)void control('episode',{itemId:episodeSelect.value})};
+  for(const input of prefInputs)input.onchange=()=>{const next=Object.fromEntries(prefInputs.map(x=>[x.dataset.castPref,x.checked]));if(typeof p9Save==='function'&&typeof p9Prefs==='function')p9Save({...p9Prefs(),...next});void control('prefs',{prefs:next})};
   overlay.querySelector('#velaris-cast-pause').onclick=()=>control('pause');
   overlay.querySelector('#velaris-cast-resume').onclick=()=>control('resume');
   overlay.querySelector('#velaris-cast-back').onclick=()=>control('seek',{position:Math.max(0,position-10)});
@@ -282,7 +302,7 @@ const VelarisCastBridge=(()=>{
       }
        info('Starte '+(item.Name||'Film')+' auf '+(device.name||'Chromecast')+' …');
       try{
-       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme()});
+       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme(),prefs:prefs()});
        if(closed)return;
        watch(account);void current(account).catch(()=>{});
        selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;localPaused=false;startPolls=0;
