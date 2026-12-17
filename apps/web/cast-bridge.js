@@ -18,6 +18,29 @@ const VelarisCastBridge=(()=>{
  const pendingStatus=new Map();
  let watchedAccount=null,watchTimer=null,watchEpoch=0;
  let closeDialog=null;
+ let mediaOwner=null;
+ function updateMediaSession(account,entry){
+  if(!navigator.mediaSession)return;
+  const active=entry?.itemId&&['PLAYING','PAUSED','BUFFERING'].includes(entry.state);
+  if(!active){
+   if(mediaOwner!==accountKey(account))return;
+   mediaOwner=null;navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';
+   for(const action of ['play','pause','seekbackward','seekforward','seekto','stop'])try{navigator.mediaSession.setActionHandler(action,null)}catch{}
+   try{navigator.mediaSession.setPositionState()}catch{}
+   return;
+  }
+  mediaOwner=accountKey(account);
+  const ms=navigator.mediaSession;
+  try{
+   const artwork=account.url.replace(/\/$/,'')+'/Items/'+encodeURIComponent(entry.itemId)+'/Images/Primary?maxWidth=640';
+   if(typeof MediaMetadata==='function')ms.metadata=new MediaMetadata({title:entry.title||'Velaris',artist:entry.subtitleText||'',album:'Velaris',artwork:[{src:artwork}]});
+   ms.playbackState=entry.state==='PAUSED'?'paused':'playing';
+   const duration=Number(entry.duration),position=Math.max(0,Number(entry.position)||0);
+   if(Number.isFinite(duration)&&duration>0)ms.setPositionState({duration,position:Math.min(duration,position),playbackRate:1});
+  }catch{}
+  const send=(action,extra={})=>{if(mediaOwner!==accountKey(account))return;void call(account,'control',{deviceId:entry.deviceId,action,...extra}).then(()=>current(account)).catch(()=>{})};
+  for(const [action,handler] of Object.entries({play:()=>send('resume'),pause:()=>send('pause'),stop:()=>send('stop'),seekbackward:e=>send('seek',{position:Math.max(0,(entry.position||0)-(e.seekOffset||10))}),seekforward:e=>send('seek',{position:Math.min(entry.duration||86400,(entry.position||0)+(e.seekOffset||10))}),seekto:e=>{if(Number.isFinite(e.seekTime))send('seek',{position:e.seekTime})}}))try{ms.setActionHandler(action,handler)}catch{}
+ }
  function markConnected(account,entry){
   if(entry)selectedDevices.set(accountKey(account),entry);else selectedDevices.delete(accountKey(account));
   const button=document.querySelector('#velaris-cast-home');
@@ -35,7 +58,7 @@ const VelarisCastBridge=(()=>{
   const sessions=result.sessions||[];
   const previous=selectedDevices.get(accountKey(account));
   const entry=sessions.find(x=>x.deviceId===previous?.deviceId&&x.persistent)||sessions.find(x=>x.persistent)||null;
-  markConnected(account,entry);return entry;
+  markConnected(account,entry);updateMediaSession(account,entry||sessions.find(x=>x.itemId)||null);return entry;
  }
  function watch(account){
   watchedAccount=account||null;
@@ -43,7 +66,7 @@ const VelarisCastBridge=(()=>{
   if(watchTimer)clearTimeout(watchTimer);
   const poll=async()=>{
    if(epoch!==watchEpoch||!watchedAccount)return;
-   if(!document.hidden){
+   if(!document.hidden||mediaOwner===accountKey(account)){
     try{await current(account)}catch{
      const button=document.querySelector('#velaris-cast-home');
      if(button?.dataset.castAccount===accountKey(account))button.classList.add('cast-status-unknown');
@@ -55,7 +78,7 @@ const VelarisCastBridge=(()=>{
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchedAccount)watch(watchedAccount)});
  window.addEventListener('online',()=>{if(watchedAccount)watch(watchedAccount)});
- function leave(account){closeDialog?.();watch(null);if(account)selectedDevices.delete(accountKey(account))}
+ function leave(account){closeDialog?.();watch(null);if(account){updateMediaSession(account,null);selectedDevices.delete(accountKey(account))}}
  async function disconnectAccount(account){
   const result=await call(account,'status');
   for(const entry of result.sessions||[])await call(account,'disconnect',{deviceId:entry.deviceId});
@@ -161,7 +184,7 @@ const VelarisCastBridge=(()=>{
     if(closed||busy||selected!==requestedDevice)return;
     const entry=result.sessions?.find(x=>x.deviceId===selected);
     if(!entry){controls.hidden=true;disconnect.hidden=true;selected=null;markConnected(account,null);info('Keine aktive Cast-Sitzung.');return}
-    persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);
+    persistent=!!entry.persistent;disconnect.hidden=false;markConnected(account,entry);updateMediaSession(account,entry);
     position=entry.position||0;duration=entry.duration||0;
     trackOptions(audioSelect,entry.tracks||[],'Audio',entry.audio);trackOptions(subtitleSelect,entry.tracks||[],'Subtitle',entry.subtitle);
     const state=String(entry.state||'UNKNOWN').toUpperCase();
