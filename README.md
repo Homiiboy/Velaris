@@ -6,6 +6,8 @@
   <img src="assets/banners/VelarisBannerTV.png" alt="Velaris TV Banner" width="320" />
 </p>
 
+**Dein Streaming. Deine Welt.**
+
 Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients für Fernseher, Smartphone und Browser sowie einem eigenständigen HDMI-Stick für lokale Offline-Medien.
 
 ## Versionen
@@ -21,13 +23,33 @@ Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräte
 
 ## Velaris 4.5.0 – Cinematic Intro & Cast
 
-Gemeinsames dreisekündiges Startup-Intro für TV, Smartphone, Web und PWA mit Farbwechsel, VELARIS-Schriftzug, Slogan und eigenem Signature Sound (im Browser abhängig von Autoplay). Cast-Fortschritt und Mediensteuerung wurden erweitert. Die erneute Build- und Geräteabnahme steht aus.
+### Cinematic Startup Intro
 
-## Velaris 4.0.0 – Unified Profiles
+Identisches Intro für TV, Smartphone, Web und iPhone-PWA: ein schlichtes V auf schwarzem Hintergrund, fließender Farbwechsel zu Velaris-Lila, Schriftzug und Slogan. Der eigens synthetisierte Signature Sound wird lokal erzeugt.
 
-Jellyfin ist die zentrale Quelle für das Profilbild pro Benutzerkonto. Web/PWA laden und ändern das Bild im Profileditor; Smartphone lädt das Serverbild und kann eigene Fotos oder Velaris-Avatare hochladen; TV lädt das Serverbild in der Profilauswahl und kann integrierte Avatare hochladen. Bestehende lokale Bilder bleiben als Fallback erhalten, solange kein Serverbild vorhanden ist. Eine automatische Migration lokaler Bilder erfolgt nicht, damit vorhandene Serverbilder nicht überschrieben werden. Anzeigename und Theme bleiben gerätespezifisch.
+| Zeit | Animation |
+| --- | --- |
+| 0,00–0,85 s | Buntes V erscheint |
+| 0,85–1,85 s | Farbwechsel zu Lila |
+| 1,55–2,20 s | VELARIS-Schriftzug |
+| 2,00–2,55 s | Dein Streaming. Deine Welt. |
+| 2,55–3,00 s | Vollständiges Logo |
 
-Weitere Änderungen: Global Clean Minimal, mobile PWA-Kategorien nur über die untere Navigation, Chromecast-Thread-Recovery und aktualisierter PWA-Cache. 4.0.0 ist der Quellcode-Stand; Build-, Geräte- und Synchronisationstests stehen aus. Der HDMI Stick besitzt eine separate Versionierung und lokale Offline-Profile.
+Das Intro überlagert den App-Start, während die Oberfläche bereits vorbereitet wird. Browser und iOS-PWA können automatischen Ton blockieren; die Animation bleibt unabhängig davon nutzbar. Die native Wiedergabe und das exakte Timing auf den Zielgeräten müssen noch geprüft werden. Der Cast Receiver und HDMI Stick verwenden noch nicht das neue Intro.
+
+### Chromecast und Wiedergabefortschritt
+
+- Eigener registrierter Velaris Cast Receiver mit persistentem Standby-Modus.
+- Metadaten für Filme und Episoden inklusive Vorschaubild, Titel, Staffel und Folge.
+- Mediensteuerung mit Pause, Fortsetzen und Positionswechsel über unterstützte Systemoberflächen.
+- Serverseitige Fortschrittsmeldungen der Cast Bridge an Jellyfin, unabhängig vom geöffneten Browser-Player.
+- Zentrale native Smartphone-Fortschrittsverwaltung und automatische Aktualisierung der Web-Weiterschauen-Reihe.
+
+Sperrbildschirmsteuerung und Hintergrundausführung hängen von Betriebssystem, Browser und Cast-Sitzung ab. Insbesondere iOS-PWA kann die Mediensteuerung ohne lokale Wiedergabe einschränken. Geräteabnahme und erneute CI für 4.5.0 stehen aus.
+
+### Einheitliche Profile und Design
+
+Jellyfin ist die zentrale Quelle für Profilbilder pro Benutzerkonto. Web/PWA, Smartphone und TV können das Serverbild verwenden und ändern. Lokale Bilder bleiben als Fallback erhalten; Anzeigename und Theme bleiben gerätespezifisch. Der HDMI Stick verwendet ausschließlich lokale Offline-Profile.
 
 ## Funktionen
 
@@ -53,7 +75,7 @@ Eigenständige Linux-Medienoberfläche für Raspberry Pi 4/5 oder kompatible Deb
 - USB-Hotplug, lokale NFO-/JSON-Metadaten und optionales HDMI-CEC.
 - Velaris-OS-Provisionierung mit Kiosk-Modus, Boot-Logo und Update-/Rollback-Skripten.
 
-Version 1.0.0 bezeichnet den Quellcode-Stand. Ein fertiges OS-Image, Software-Testlauf und physische Hardwareabnahme stehen noch aus. Das zentrale Jellyfin-Profilbildsystem der Version 4.0.0 ist nicht Bestandteil des Offline-Sticks.
+Version 1.0.0 bezeichnet den Quellcode-Stand. Ein fertiges OS-Image, Software-Testlauf und physische Hardwareabnahme stehen noch aus. Das zentrale Jellyfin-Profilbildsystem und das neue Startup-Intro sind nicht Bestandteil des Offline-Sticks.
 
 ## Installation und Entwicklung
 
@@ -104,11 +126,17 @@ bash install.sh
 
 [Stick-Installation, Velaris OS und Testplan](apps/hdmi-stick/README.md)
 
-## Velaris Cast Receiver (in Entwicklung)
+## Velaris Cast Receiver
 
-Ein eigener Google Cast Web Receiver mit Velaris-Logo beim Start und im Idle-Zustand. Phase 1–8 umfasst den separaten Receiver, persistente Cast-Sitzungen in Web/PWA die native Smartphone-Integration und verbesserte Web/PWA-Sitzungsverwaltung sowie Standby- und Wiedergabe-Overlays. Software-Regressionstests und CI sind eingerichtet; erfolgreiche Ausführung und Hardwareabnahme müssen bestätigt werden. Ohne registrierte Application ID bleibt der Standard-Receiver aktiv. HTTPS-Hosting, registrierte Receiver-ID und Gerätetests stehen aus.
+Der eigene Google Cast Web Receiver zeigt Velaris-Branding im Standby und Wiedergabeinformationen während des Streams. Er wird separat von den Sender-Apps bereitgestellt.
 
-[Receiver-Dokumentation und Entwicklungsplan](apps/cast-receiver/README.md)
+- Application ID: `8D3B0BB9`.
+- HTTPS-Hosting: [Firebase Hosting](https://velaris-cast-reciever.web.app/).
+- Google Cast Developer Console: Anwendung noch nicht öffentlich veröffentlicht; autorisierte Testgeräte können den Receiver verwenden.
+- Chromecast und PEAQ Google TV wurden für Tests registriert. Die praktische Abnahme bleibt ausstehend.
+- Das neue dreisekündige Startup-Intro ist noch nicht Teil des Receivers.
+
+[Receiver-Dokumentation](apps/cast-receiver/README.md)
 
 ## Projektstruktur
 
@@ -127,6 +155,10 @@ Ein eigener Google Cast Web Receiver mit Velaris-Logo beim Start und im Idle-Zus
 | `zimaos` | ZimaOS-App-Definition |
 
 Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kategorienavigation. Die Clients teilen [Designregeln](packages/velaris-design/brand.json), aber keine gemeinsame UI-Runtime. Für die vernetzten Clients bleibt Jellyfin die zentrale Quelle für Benutzer, Medien und Fortschritt. Der HDMI Stick speichert Profile und Fortschritt lokal.
+
+## Validierung
+
+[GitHub Actions](https://github.com/Homiiboy/Velaris/actions) prüft Web, Cast, plattformübergreifende Konsistenz und native Android-Builds. Die letzte bestätigte grüne Validierung betraf den Stand vor Integration des Startup-Intros. Version 4.5.0 ist der aktuelle Entwicklungsstand, keine bereits hardwarevalidierte Stable-Freigabe.
 
 ## Hinweise
 
