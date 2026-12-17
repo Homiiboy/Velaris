@@ -296,6 +296,11 @@ function p9Play(item){
   getUrl:()=>sourceUrl,getPlaybackInfo:()=>playbackInfo,
   getStart:()=>video.currentTime||pendingPosition,
   onStatus:message=>{if(isAlive())castStatus.textContent=message},
+  onReceiverFailed:()=>{
+   if(!isAlive()||typeof VelarisCastBridge==='undefined')return;
+   castButton.dataset.bridge='1';
+   VelarisCastBridge.open(item,currentSession,()=>{if(root.isConnected)video.pause()});
+  },
   onStarted:position=>{
    if(!isAlive())return;
    video.pause();castStop.hidden=false;castButton.textContent='▣ TV verbunden';
