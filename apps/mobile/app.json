@@ -65,7 +65,8 @@
           "iosStartDiscoveryAfterFirstTapOnCastButton": true
         }
       ],
-      "./plugins/withCastMediaRouter"
+      "./plugins/withCastMediaRouter",
+      "./plugins/withCastFallback"
     ],
     "experiments": {
       "typedRoutes": true
