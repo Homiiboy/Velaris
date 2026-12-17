@@ -1,6 +1,6 @@
 # Velaris Web & PWA
 
-Installierbarer Jellyfin-Client für Desktop und Smartphone-Browser. **Version 4.0.0**. Die zuletzt bestätigte Stable-Basis ist [3.0.0](RELEASE_3.0.0.md).
+Installierbarer Jellyfin-Client für Desktop und Smartphone-Browser. **Version 4.5.0**. Die zuletzt bestätigte Stable-Basis ist [3.0.0](RELEASE_3.0.0.md).
 
 ## Unified Profiles
 
@@ -74,6 +74,6 @@ Lokaler UI-Test aus `apps/web`: `python3 -m http.server 8080`. Für vollständig
 
 Safari nutzt natives HLS, andere Browser hls.js 1.7.3. Jellyfin entscheidet über Direct Play und Transcoding. Sitzungs-Tokens liegen im lokalen Browserspeicher; Passwörter werden nicht gespeichert. Nur vertrauenswürdige Geräte und HTTPS nutzen. Offline-Streaming ist nicht implementiert.
 
-4.0.0 ist der aktuelle Quellcode; Deployment und erneute Browser-/iPhone-/Chromecast-Abnahme stehen separat aus.
+4.5.0 ist der aktuelle Quellcode; Deployment und erneute Browser-/iPhone-/Chromecast-Abnahme stehen separat aus.
 
 [Zur Projektübersicht](../../README.md)
