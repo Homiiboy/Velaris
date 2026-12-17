@@ -4,11 +4,10 @@ import { CastButton, MediaPlayerState, useMediaStatus, useRemoteMediaClient, use
 import { VideoAirPlayButton } from 'expo-video';
 import type { VideoPlayer } from 'expo-video';
 import type { JellyfinItem, JellyfinMediaSource, JellyfinPlaybackInfo, Session } from '@/types/jellyfin';
-import { getPrimaryImageUrl, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped } from '@/services/jellyfin';
+import { getPrimaryImageUrl } from '@/services/jellyfin';
 import { colors } from '@/theme';
 import { useVelarisTheme } from '@/context/ThemeContext';
 
-const ticks=(seconds:number)=>Math.max(0,Math.floor(seconds*10_000_000));
 
 type Props={
  session:Session; item:JellyfinItem; source?:JellyfinMediaSource; info:JellyfinPlaybackInfo|null;
@@ -18,7 +17,6 @@ type Props={
 export function CastControls({session,item,source,info,playbackUrl,player}:Props){
  const {accent,accentColor}=useVelarisTheme();
  const client=useRemoteMediaClient(); const status=useMediaStatus(); const position=useStreamPosition(5); const loaded=useRef('');
- const positionRef=useRef<number|null>(null);
  const [error,setError]=useState('');
  const [trackMenu,setTrackMenu]=useState<'audio'|'text'|null>(null);
  const remoteTracks=status?.mediaInfo?.mediaTracks??[];
@@ -40,7 +38,6 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
  },[status?.playerState]);
  useEffect(()=>{if(!client){loaded.current='';setError('')}},[client]);
  useEffect(()=>{player.allowsExternalPlayback=true},[player]);
- useEffect(()=>{positionRef.current=position},[position]);
 
  useEffect(()=>{
    if(!client||!playbackUrl||loaded.current===item.Id)return;
@@ -51,25 +48,18 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
    client.loadMedia({
      autoplay:true,startTime:start,
      mediaInfo:{
-       contentUrl:playbackUrl,contentType,customData:{theme:accent},
+       contentUrl:playbackUrl,contentType,customData:{theme:accent,velarisPlayback:{itemId:item.Id,userId:session.user.Id,serverId:session.serverId,mediaSourceId:source?.Id,playSessionId:info?.PlaySessionId,playMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}},
        streamDuration:item.RunTimeTicks?item.RunTimeTicks/10_000_000:undefined,
        metadata:{
          type:'generic',
-         title:item.Name,
-         subtitle:item.SeriesName||item.ProductionYear?.toString(),
+         title:item.SeriesName||item.Name,
+         subtitle:item.SeriesName?`S${item.ParentIndexNumber??'–'} E${item.IndexNumber??'–'} · ${item.Name}`:item.ProductionYear?.toString(),
          images:[{url:getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag)}]
        }
      }
-   }).then(()=>{if(cancelled)return;return reportPlaybackStart(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(start),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})}).catch(()=>{if(!cancelled){loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')}});
+   }).catch(()=>{})}).catch(()=>{if(!cancelled){loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')}});
    return()=>{cancelled=true};
  },[client,source?.Id,playbackUrl,item.Id,attempt]);
-
- useEffect(()=>{
-   if(!client||position==null||loaded.current!==item.Id||idle||status?.playerState===MediaPlayerState.IDLE)return;
-   reportPlaybackProgress(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(position),IsPaused:status?.playerState===MediaPlayerState.PAUSED,PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{});
- },[position,idle,status?.playerState]);
-
- useEffect(()=>()=>{const finalPosition=positionRef.current;if(client&&finalPosition!=null)reportPlaybackStopped(session,{ItemId:item.Id,MediaSourceId:source?.Id,PlaySessionId:info?.PlaySessionId,PositionTicks:ticks(finalPosition),PlayMethod:source?.TranscodingUrl?'Transcode':source?.DirectStreamUrl?'DirectStream':'DirectPlay'}).catch(()=>{})},[client,source?.Id]);
 
  return <View style={styles.wrap}>
    {!!error&&<View><Text style={styles.hint}>{error}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(a=>a+1)}><Text style={styles.name}>Erneut versuchen</Text></Pressable></View>}
