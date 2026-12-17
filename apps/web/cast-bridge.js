@@ -20,26 +20,28 @@ const VelarisCastBridge=(()=>{
  let closeDialog=null;
  let mediaOwner=null;
  let lastRefresh=0,previousMedia=null;
+ let lastMediaSignature='',latestMedia=null;
  function updateMediaSession(account,entry){
   if(!navigator.mediaSession)return;
   const active=entry?.itemId&&['PLAYING','PAUSED','BUFFERING'].includes(entry.state);
   if(!active){
    if(mediaOwner!==accountKey(account))return;
-   mediaOwner=null;navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';
+   mediaOwner=null;latestMedia=null;lastMediaSignature='';navigator.mediaSession.metadata=null;navigator.mediaSession.playbackState='none';
    for(const action of ['play','pause','seekbackward','seekforward','seekto','stop'])try{navigator.mediaSession.setActionHandler(action,null)}catch{}
    try{navigator.mediaSession.setPositionState()}catch{}
    return;
   }
-  mediaOwner=accountKey(account);
+  mediaOwner=accountKey(account);latestMedia=entry;
   const ms=navigator.mediaSession;
   try{
    const artwork=account.url.replace(/\/$/,'')+'/Items/'+encodeURIComponent(entry.itemId)+'/Images/Primary?maxWidth=640';
-   if(typeof MediaMetadata==='function')ms.metadata=new MediaMetadata({title:entry.title||'Velaris',artist:entry.subtitleText||'',album:'Velaris',artwork:[{src:artwork}]});
+   const signature=JSON.stringify([mediaOwner,entry.itemId,entry.title,entry.subtitleText,artwork]);
+   if(typeof MediaMetadata==='function'&&signature!==lastMediaSignature){ms.metadata=new MediaMetadata({title:entry.title||'Velaris',artist:entry.subtitleText||'',album:'Velaris',artwork:[{src:artwork}]});lastMediaSignature=signature;}
    ms.playbackState=entry.state==='PAUSED'?'paused':'playing';
    const duration=Number(entry.duration),position=Math.max(0,Number(entry.position)||0);
    if(Number.isFinite(duration)&&duration>0)ms.setPositionState({duration,position:Math.min(duration,position),playbackRate:1});
   }catch{}
-  const send=(action,extra={})=>{if(mediaOwner!==accountKey(account))return;void call(account,'control',{deviceId:entry.deviceId,action,...extra}).then(()=>current(account)).catch(()=>{})};
+  const send=(action,extra={})=>{if(mediaOwner!==accountKey(account)||!latestMedia)return;void call(account,'control',{deviceId:latestMedia.deviceId,action,...extra}).then(()=>current(account)).catch(()=>{})};
   for(const [action,handler] of Object.entries({play:()=>send('resume'),pause:()=>send('pause'),stop:()=>send('stop'),seekbackward:e=>send('seek',{position:Math.max(0,(entry.position||0)-(e.seekOffset||10))}),seekforward:e=>send('seek',{position:Math.min(entry.duration||86400,(entry.position||0)+(e.seekOffset||10))}),seekto:e=>{if(Number.isFinite(e.seekTime))send('seek',{position:e.seekTime})}}))try{ms.setActionHandler(action,handler)}catch{}
  }
  function markConnected(account,entry){
@@ -63,6 +65,7 @@ const VelarisCastBridge=(()=>{
  }
  function watch(account){
   if(account&&watchedAccount&&accountKey(account)===accountKey(watchedAccount)&&watchTimer)return;
+  if(watchedAccount&&(!account||accountKey(account)!==accountKey(watchedAccount))){updateMediaSession(watchedAccount,null);previousMedia=null;lastRefresh=0;}
   watchedAccount=account||null;
   const epoch=++watchEpoch;
   if(watchTimer)clearTimeout(watchTimer);watchTimer=null;
@@ -78,7 +81,10 @@ const VelarisCastBridge=(()=>{
   };
   if(account)void poll();
  }
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watchedAccount)void current(watchedAccount).catch(()=>{})});
+ function refreshOnReturn(){if(watchedAccount){lastRefresh=0;void current(watchedAccount).catch(()=>{});}}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOnReturn()});
+ window.addEventListener('pageshow',refreshOnReturn);
+ window.addEventListener('focus',refreshOnReturn);
  window.addEventListener('online',()=>{if(watchedAccount)void current(watchedAccount).catch(()=>{})});
  function leave(account){closeDialog?.();watch(null);if(account){updateMediaSession(account,null);selectedDevices.delete(accountKey(account))}}
  async function disconnectAccount(account){
@@ -90,7 +96,7 @@ const VelarisCastBridge=(()=>{
   let entry;
   try{entry=await current(account)}catch(error){if(!selectedDevices.has(accountKey(account)))return false;throw error}
   if(!entry)return false;
-  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme()});return true;
+  await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme()});watch(account);void current(account).catch(()=>{});return true;
  }
  const icon='<svg class="velaris-cast-icon" viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round" role="img" aria-label="Chromecast"><path d="M2 7V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-7"/><path d="M2 13a9 9 0 0 1 9 9"/><path d="M2 18a4 4 0 0 1 4 4"/><path d="M2 22h.01"/></svg>';
  function open(item,account,onStarted){
@@ -239,7 +245,7 @@ const VelarisCastBridge=(()=>{
   disconnect.onclick=async()=>{
    if(!selected||busy)return;
    busy=true;disconnect.disabled=true;
-   try{await call(account,'disconnect',{deviceId:selected});selected=null;persistent=false;awaitingMedia=false;controls.hidden=true;disconnect.hidden=true;markConnected(account,null);info('Chromecast getrennt.')}
+   try{await call(account,'disconnect',{deviceId:selected});selected=null;persistent=false;awaitingMedia=false;controls.hidden=true;disconnect.hidden=true;markConnected(account,null);updateMediaSession(account,null);lastRefresh=0;void current(account).catch(()=>{});if(typeof refreshHomePlaybackRows==='function')refreshHomePlaybackRows();info('Chromecast getrennt.')}
    catch(error){info('Trennen fehlgeschlagen: '+error.message)}
    finally{busy=false;disconnect.disabled=false}
   };
@@ -278,6 +284,7 @@ const VelarisCastBridge=(()=>{
       try{
        const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme()});
        if(closed)return;
+       watch(account);void current(account).catch(()=>{});
        selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;localPaused=false;startPolls=0;
        info('Wiedergabeauftrag an '+(result.device||device.name)+' gesendet. Warte auf den Player-Status …');
        await updateStatus();
