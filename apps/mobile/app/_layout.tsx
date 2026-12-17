@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { CastProgressReporter } from '@/components/CastProgressReporter';
 import { colors } from '@/theme';
 
 export default function RootLayout() {
@@ -9,6 +10,7 @@ export default function RootLayout() {
     <ThemeProvider>
     <AuthProvider>
       <StatusBar style="light" />
+      <CastProgressReporter />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
     </AuthProvider>
     </ThemeProvider>
