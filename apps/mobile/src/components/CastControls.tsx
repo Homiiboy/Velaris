@@ -57,7 +57,7 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
          images:[{url:getPrimaryImageUrl(session,item.Id,item.PrimaryImageTag)}]
        }
      }
-   }).catch(()=>{})}).catch(()=>{if(!cancelled){loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')}});
+   }).catch(()=>{if(!cancelled){loaded.current='';setError('Cast fehlgeschlagen. Prüfe, ob der Fernseher Jellyfin erreichen kann.')}});
    return()=>{cancelled=true};
  },[client,source?.Id,playbackUrl,item.Id,attempt]);
 
