@@ -187,6 +187,7 @@ for(const token of [
  "receiverApplicationId:P9_CAST_RECEIVER_ID",
  "window.cast.framework.CastContext.getInstance()",
  "await castContext.requestSession()",
+ "onReceiverFailed()",
  "new window.chrome.cast.media.MediaInfo(",
  "new window.chrome.cast.media.LoadRequest(media)",
  "await session.loadMedia(request)",
@@ -203,7 +204,9 @@ for(const token of [
  "video.pause();castStop.hidden=false",
  "castCtrl?.close()",
  "castCtrl?.isCasting()",
- "getPlaybackInfo:()=>playbackInfo"
+ "getPlaybackInfo:()=>playbackInfo",
+ "onReceiverFailed:()=>",
+ "castButton.dataset.bridge='1'"
 ])assert(player.includes(token),'Cast player integration missing: '+token);
 new vm.Script(castSender,{filename:'cast9.js'});
 new vm.Script(player,{filename:'player9.js'});
