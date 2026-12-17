@@ -13,6 +13,7 @@ target="$HOME/.local/share/velaris-hdmi"
 mkdir -p "$target" "$HOME/.config/autostart" "$HOME/.local/bin"
 install -m 644 velaris.py library.py metadata.py profiles.py devices.py remote.py keyboard.py player.py player.lua VERSION "$target/"
 install -m 644 ../../packages/velaris-design/brand.json "$target/brand.json"
+install -m 644 VelarisIcon.png "$target/VelarisIcon.png"
 mkdir -p "$target/avatars"
 for avatar in velaris_avatar_red velaris_avatar_blue avatar_seal_white avatar_seal_gray; do
   install -m 644 "../tv/app/src/main/res/drawable/$avatar.png" "$target/avatars/"
@@ -22,10 +23,13 @@ cat > "$HOME/.local/bin/velaris-hdmi" <<'EOF'
 exec python3 "$HOME/.local/share/velaris-hdmi/velaris.py"
 EOF
 chmod +x "$HOME/.local/bin/velaris-hdmi"
+mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"
+install -m 644 VelarisIcon.png "$HOME/.local/share/icons/hicolor/512x512/apps/velaris-hdmi.png"
 cat > "$HOME/.config/autostart/velaris-hdmi.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Velaris HDMI
+Icon=velaris-hdmi
 Exec=sh -c "exec ~/.local/bin/velaris-hdmi"
 Terminal=false
 EOF

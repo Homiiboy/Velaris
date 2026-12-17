@@ -1,9 +1,8 @@
 # Velaris
 
 <p align="center">
-  <img src="assets/logos/NewAppIcon.png" alt="Velaris Logo" width="160" />
+  <img src="assets/logos/VelarisIcon.png" alt="Velaris Logo" width="160" />
   &nbsp;&nbsp;&nbsp;
-  <img src="assets/banners/VelarisBannerTV.png" alt="Velaris TV Banner" width="320" />
 </p>
 
 **Dein Streaming. Deine Welt.**
@@ -148,7 +147,7 @@ Der eigene Google Cast Web Receiver zeigt Velaris-Branding im Standby und Wieder
 | `apps/cast-receiver` | Experimenteller Google Cast Web Receiver |
 | `apps/hdmi-stick` | Eigenständiger HDMI-Stick und Velaris-OS-Provisionierung |
 | `packages/velaris-design` | Gemeinsames Designsystem |
-| `assets` | Logos, Banner und Avatare |
+| `assets` | Logo und Avatare |
 | `scripts` | Asset-Synchronisation und Konsistenztests |
 | `docs` | Technische Dokumentation |
 | `services` | Ergänzende Dienste und experimentelle Integrationen |

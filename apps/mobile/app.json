@@ -21,16 +21,12 @@
           "UIInterfaceOrientationLandscapeRight"
         ]
       },
-      "icon": "./assets/NewAppIcon.png"
+      "icon": "./assets/VelarisIcon.png"
     },
     "android": {
       "package": "at.velaris.app",
       "versionCode": 14,
-      "icon": "./assets/NewAppIcon.png",
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/NewAppIcon.png",
-        "backgroundColor": "#08090B"
-      }
+      "icon": "./assets/VelarisIcon.png"
     },
     "plugins": [
       "expo-router",
@@ -71,7 +67,7 @@
     "experiments": {
       "typedRoutes": true
     },
-    "icon": "./assets/NewAppIcon.png",
+    "icon": "./assets/VelarisIcon.png",
     "owner": "novadev-studio",
     "extra": {
       "eas": {

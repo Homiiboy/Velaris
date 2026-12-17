@@ -84,6 +84,13 @@ class App:
     def __init__(self):
         self.window = tk.Tk()
         self.window.title(f"Velaris HDMI {VERSION}")
+        try:
+            with Image.open(Path(__file__).resolve().parent / "VelarisIcon.png") as icon:
+                icon.thumbnail((256, 256))
+                self.app_icon = ImageTk.PhotoImage(icon)
+            self.window.iconphoto(True, self.app_icon)
+        except (OSError, tk.TclError):
+            pass
         self.window.configure(bg=BG)
         self.window.attributes("-fullscreen", True)
         self.window.bind("<Escape>", lambda _: self.home())

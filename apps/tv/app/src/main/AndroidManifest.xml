@@ -13,11 +13,11 @@
 
     <application
         android:allowBackup="true"
-        android:banner="@drawable/tv_banner"
+
         android:hardwareAccelerated="true"
-        android:icon="@drawable/tv_spectrum_icon"
+        android:icon="@drawable/velaris_logo"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/tv_spectrum_icon"
+        android:roundIcon="@drawable/velaris_logo"
         android:supportsRtl="true"
         android:theme="@style/Theme.VelarisTV"
         android:usesCleartextTraffic="true">

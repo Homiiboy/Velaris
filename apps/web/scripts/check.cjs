@@ -3,17 +3,17 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
-for(const f of ['index.html','main.js','catalog.js','player9.js','cast9.js','style.css','sw.js','manifest.webmanifest','icon.svg','Dockerfile','nginx.conf','cast-bridge.js','cast-bridge/server.py','cast-bridge/Dockerfile','cast-bridge/requirements.txt']){
+for(const f of ['index.html','main.js','catalog.js','player9.js','cast9.js','style.css','sw.js','manifest.webmanifest','VelarisIcon.png','Dockerfile','nginx.conf','cast-bridge.js','cast-bridge/server.py','cast-bridge/Dockerfile','cast-bridge/requirements.txt']){
  assert(fs.existsSync(path.join(root,f)), 'Missing '+f);
 }
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.webmanifest'),'utf8'));
 assert.equal(manifest.display,'standalone');
 assert.equal(manifest.start_url,'./');
-assert(manifest.icons.some(i=>i.src==='icon.svg'));
+assert(manifest.icons.some(i=>i.src==='VelarisIcon.png'));
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-for(const file of ['main.js','player9.js','style.css','manifest.webmanifest','icon.svg'])assert(html.includes(file),'index missing '+file);
+for(const file of ['main.js','player9.js','style.css','manifest.webmanifest','VelarisIcon.png'])assert(html.includes(file),'index missing '+file);
 const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
-for(const file of ['index.html','main.js','style.css','manifest.webmanifest','icon.svg'])assert(sw.includes(file),'service worker missing '+file);
+for(const file of ['index.html','main.js','style.css','manifest.webmanifest','VelarisIcon.png'])assert(sw.includes(file),'service worker missing '+file);
 console.log('Velaris Web: asset, manifest and service-worker checks passed.');
 
 // Release-polish regression guards for the web-only runtime.
@@ -375,7 +375,7 @@ assert(dockerCopy,'Dockerfile must copy static assets into nginx');
 const copied=new Set(dockerCopy[1].trim().split(/\s+/));
 for(const localScript of localScripts)assert(copied.has(localScript),
  'Production Docker image is missing '+localScript);
-for(const asset of ['index.html','style.css','manifest.webmanifest','sw.js','icon.svg']){
+for(const asset of ['index.html','style.css','manifest.webmanifest','sw.js','VelarisIcon.png']){
  assert(copied.has(asset),'Production Docker image is missing '+asset);
 }
 console.log('Velaris Web: Docker production asset parity passed.');

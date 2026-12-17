@@ -1,8 +1,7 @@
 # Velaris TV
 
 <p align="center">
-  <img src="branding/NewAppIcon.png" alt="Velaris TV Logo" width="160" />
-  <img src="branding/VelarisBannerTV.png" alt="Velaris TV Banner" width="320" />
+  <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
 Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.5.0**, versionCode 14.
