@@ -318,17 +318,34 @@ def receiver_app(cast):
     return getattr(status, "app_id", None)
 
 
-def launch_receiver(cast):
-    """Called under the per-device lock. Wait for the requested app, not just the socket."""
-    target = _RECEIVER_ID or _DEFAULT_RECEIVER
-    if receiver_app(cast) != target:
-        cast.start_app(target, timeout=12)
-    deadline = time.monotonic() + 12
-    while receiver_app(cast) != target:
-        if time.monotonic() >= deadline:
-            raise RuntimeError("Cast Receiver konnte nicht gestartet werden.")
-        time.sleep(0.1)
-    return target
+class ReceiverLaunchError(RuntimeError):
+    pass
+
+
+def launch_receiver(cast, device_id=None):
+    """Reuse a live owned receiver; otherwise try custom, then standard."""
+    if device_id is not None and session_alive(device_id, cast):
+        return _SESSION_APP[device_id]
+    preferred = _RECEIVER_ID or _DEFAULT_RECEIVER
+    targets = [preferred] if preferred == _DEFAULT_RECEIVER else [preferred, _DEFAULT_RECEIVER]
+    for target in targets:
+        try:
+            if receiver_app(cast) != target:
+                cast.start_app(target, timeout=12)
+            deadline = time.monotonic() + 12
+            while receiver_app(cast) != target:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Receiver launch timed out")
+                time.sleep(0.1)
+            if target != preferred:
+                LOG.info("Cast fallback receiver active: %s", target)
+            return target
+        except Exception as exc:
+            # Do not log raw exceptions: they may contain authenticated stream URLs.
+            LOG.warning("Cast receiver launch failed: app=%s error=%s", target, type(exc).__name__)
+            if target != targets[-1]:
+                LOG.info("Trying standard Google Cast receiver %s", _DEFAULT_RECEIVER)
+    raise ReceiverLaunchError("Weder der Velaris Receiver noch der Google Standard-Receiver konnte gestartet werden." if len(targets) > 1 else "Google Standard-Receiver konnte nicht gestartet werden.")
 
 
 def session_alive(device_id, cast):
@@ -496,14 +513,14 @@ class Handler(BaseHTTPRequestHandler):
                     release_other_sessions(user_id, device_id)
                     with device_lock(device_id):
                         cast = connected_cast(device_id, user_id)
-                        target = launch_receiver(cast)
+                        target = launch_receiver(cast, device_id)
                         with _LOCK:
                             _ACTIVE[device_id] = user_id
                             _PERSISTENT.add(device_id)
                             _SESSION_APP[device_id] = target
                         return self.answer(200, {"ok": True, "device": cast.name,
                                                  "deviceId": device_id, "receiver": target,
-                                                 "customReceiver": bool(_RECEIVER_ID)})
+                                                 "customReceiver": target != _DEFAULT_RECEIVER})
             if self.path == "/disconnect":
                 with owner_lock(user_id), device_lock(device_id):
                     with _LOCK:
@@ -556,7 +573,7 @@ class Handler(BaseHTTPRequestHandler):
                     url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
                     position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000)
                     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
-                    target = launch_receiver(cast)
+                    target = launch_receiver(cast, device_id)
                     sync_cast_progress(device_id, cast, final=True)
                     title = item.get("SeriesName") or item.get("Name", "Velaris")
                     subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
@@ -576,7 +593,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "PlaySessionId": playback.get("PlaySessionId"), "PlayMethod": "DirectPlay" if mode == "Direct Play" else "Transcode",
                                        "CanSeek": True}}
                     return self.answer(200, {"ok": True, "device": cast.name, "state": "STARTING",
-                                             "mode": mode})
+                                             "mode": mode, "receiver": target, "customReceiver": target != _DEFAULT_RECEIVER})
             if self.path == "/control":
                 with owner_lock(user_id), device_lock(device_id):
                     cast = device_for(device_id, user_id)
@@ -599,6 +616,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Unbekannter Wiedergabebefehl.")
                     return self.answer(200, {"ok": True})
             return self.answer(404, {"error": "Nicht gefunden."})
+        except ReceiverLaunchError as exc:
+            return self.answer(502, {"error": str(exc)})
         except RuntimeError as exc:
             LOG.warning("Cast runtime failure: %s", type(exc).__name__)
             return self.answer(502, {"error": "Cast-Vorgang fehlgeschlagen. Verbindung und Jellyfin prüfen."})
