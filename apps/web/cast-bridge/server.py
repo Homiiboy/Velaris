@@ -368,7 +368,7 @@ def sync_cast_progress(device_id, cast, final=False):
     elif not final and not (entry["started"] and state == "IDLE"):
         return
     if final or (entry["started"] and state == "IDLE"):
-        if getattr(status, "idle_reason", None) == "FINISHED":
+        if state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED":
             entry["position"] = entry["duration"] or entry["position"]
         if entry["started"]:
             report_cast(entry, "/Stopped", entry["position"])
@@ -409,6 +409,7 @@ def release_other_sessions(user_id, keep):
                     continue
                 cast = _DEVICES.get(key)
             if cast is not None and session_alive(key, cast):
+                sync_cast_progress(key, cast, final=True)
                 cast.quit_app()
             forget_session(key)
 
@@ -511,6 +512,7 @@ class Handler(BaseHTTPRequestHandler):
                     if owner is not None and owner != user_id:
                         raise PermissionError("Dieses Gerät wird von einem anderen Profil verwendet.")
                     if owner == user_id and cast is not None and session_alive(device_id, cast):
+                        sync_cast_progress(device_id, cast, final=True)
                         cast.quit_app()
                     if owner == user_id:
                         forget_session(device_id)
