@@ -3285,9 +3285,9 @@ class MainActivity : Activity() {
     }
     private fun styleNavButton(button:Button,focused:Boolean) {
         val selected=button.isSelected
-        button.background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+        button.background=glassBackground(selected,focused)
         button.setTextColor(if(focused) Color.WHITE else if(selected) VelarisDesign.color("accent",0xFF7C5CFC.toInt()) else 0xCCDCDCE4.toInt())
-        button.paint.isUnderlineText=focused
+        button.paint.isUnderlineText=false
         button.typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
@@ -3332,9 +3332,9 @@ class MainActivity : Activity() {
         stateListAnimator=null;elevation=0f
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
-            background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+            background=glassBackground(primary,focused)
             setTextColor(if(focused) Color.WHITE else if(primary) Color.WHITE else 0xFFE0E0E8.toInt())
-            paint.isUnderlineText=focused
+            paint.isUnderlineText=false
         }
         style(false)
         setOnClickListener{click()}
@@ -3353,9 +3353,9 @@ class MainActivity : Activity() {
         stateListAnimator=null;elevation=0f
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
-            background=GradientDrawable().apply { setColor(Color.TRANSPARENT) }
+            background=glassBackground(false,focused)
             setTextColor(if(focused) Color.WHITE else 0xFFE0E0E8.toInt())
-            paint.isUnderlineText=focused
+            paint.isUnderlineText=false
         }
         style(false)
         setOnClickListener{click()}

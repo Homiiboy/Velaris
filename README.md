@@ -167,3 +167,23 @@ Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kate
 - Experimentelle YouTube-/Serverintegrationen sind keine Voraussetzung für die Kernfunktionen.
 
 Ältere Entwicklungsphasen bleiben in der Git-Historie und unter [docs](docs) nachvollziehbar.
+
+
+## Velaris Glass Design System
+
+Gemeinsames Design für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. **Player-Steuerung bleibt unverändert**, einschließlich Play/Pause, ±10 Sekunden, Cast, Audio, Untertitel, Vollbild, Intro-Skip und nächste Folge.
+
+| Element | Design |
+| --- | --- |
+| Hauptaktion | Glas-Pill mit Theme-Akzent |
+| Sekundäraktion | Neutrales transparentes Glas |
+| Symbol / Chevron | Runde Glasfläche, helles Symbol |
+| Genre / Filter / Tabs | Glas-Pill, aktive Auswahl in Themefarbe |
+| Profil / Einstellungen | Neutrales Glas, klare Fokusmarkierung |
+| Löschen | Rötliche Glasfläche (Designziel) |
+| Schalter | Glas-Regler mit aktivem Theme-Akzent (Designziel) |
+| Deaktiviert | Reduzierte Deckkraft |
+
+Design-Tokens: neutraler Verlauf `#ffffff24 → #ffffff06 → #b4b4d321`, Kontur `#ffffff36`, Symbol `#e1e1e7`, Pill-Radius 28, runde Symbole 50 %, weißer Fokusrahmen. Themefarben bleiben dynamisch. Web nutzt CSS, Android native Drawables, Smartphone native Komponenten; Tkinter approximiert Glas durch deckende Flächen und Konturen. Medienposter und Player bleiben eigenständige Oberflächen.
+
+Die Design-Tabelle beschreibt den Zielstandard; vollständige Geräteabnahme und Prüfung aller Sondercontrols stehen aus.

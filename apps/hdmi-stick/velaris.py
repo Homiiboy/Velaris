@@ -417,11 +417,11 @@ class App:
     def button(self, parent, text, command, key, content=False, selected=False, **kwargs):
         is_nav = key.startswith("nav:")
         is_poster = key.startswith("rail:")
-        resting = self.accent() if selected else BG if is_nav or is_poster else SURFACE
+        resting = self.accent() if selected else BG if is_poster else "#292934"
         button = tk.Button(parent, text=text, command=command, bg=resting,
                            fg=BG if selected and self.category!="Start" else "white",
                            activebackground=self.accent(), activeforeground=BG,
-                           relief="flat", highlightthickness=3, highlightbackground=BG,
+                           relief="flat", highlightthickness=3, highlightbackground=BG if is_poster else "#555563",
                            highlightcolor=self.accent(), font=("Sans", 13), takefocus=True, **kwargs)
         button.key = key
         button.in_content = content
@@ -430,7 +430,7 @@ class App:
             button.configure(highlightbackground="white" if is_poster else self.accent())
             self.reveal(button)
         button.bind("<FocusIn>", focused)
-        button.bind("<FocusOut>", lambda _: button.configure(highlightbackground=BG))
+        button.bind("<FocusOut>", lambda _: button.configure(highlightbackground=BG if is_poster else "#555563"))
         self.buttons.append(button)
         return button
 
