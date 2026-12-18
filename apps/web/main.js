@@ -102,28 +102,29 @@ function profilePicker(){
   const saved=read(p),name=(typeof saved.name==='string'&&saved.name.trim())?saved.name:p.name;
   const editor=app.querySelector('#profile-editor');editor.hidden=false;
   editor.innerHTML='<h2>Profil bearbeiten</h2><p class="hint">Anzeigename und Farbe gelten nur in dieser PWA. Das Profilbild wird zentral auf Jellyfin gespeichert.</p><label>Anzeigename<input id="profile-display-name" maxlength="30" value="'+esc(name)+'"></label><div class="profile-color-options">'+colors.map(color=>'<button type="button" class="profile-color-choice" data-color="'+color+'" style="background:'+color+'" aria-label="Farbe '+color+'"></button>').join('')+'</div><div class="profile-editor-actions"><button type="button" id="profile-save" class="primary">Speichern</button><button type="button" id="profile-cancel" class="secondary">Abbrechen</button></div>';
-  const upload=document.createElement('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp';upload.setAttribute('aria-label','Gemeinsames Profilbild auswählen');
-  const label=document.createElement('label');label.textContent='Gemeinsames Profilbild (Jellyfin)';label.appendChild(upload);editor.querySelector('.profile-editor-actions').before(label);
-  upload.onchange=async()=>{
-   const file=upload.files?.[0];if(!file)return;
-   upload.disabled=true;
-   try{
-    if(file.size>8*1024*1024)throw Error('Profilbild zu groß (maximal 8 MB).');
-    const bitmap=await createImageBitmap(file);
-    const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
-    const edge=Math.min(bitmap.width,bitmap.height);canvas.getContext('2d').drawImage(bitmap,(bitmap.width-edge)/2,(bitmap.height-edge)/2,edge,edge,0,0,512,512);bitmap.close();
-    const encoded=canvas.toDataURL('image/jpeg',.9).split(',')[1];
-    const response=await fetch(base(p)+'/Users/'+encodeURIComponent(p.userId)+'/Images/Primary',{method:'POST',headers:{...header(p),'Content-Type':'image/jpeg'},body:encoded});
-    if(!response.ok)throw Error('Jellyfin HTTP '+response.status);
-    profileImages.delete(profileImageKey(p));refresh();
-   }catch(error){alert('Profilbild konnte nicht gespeichert werden: '+error.message)}
-   finally{upload.disabled=false;upload.value=''}
-  };
+  const avatars=[['AvatarBlau','Blau'],['AvatarRot','Rot'],['AvatarRobbeGrau','Robbe Grau'],['AvatarRobbeWeiss','Robbe Weiß']];
+  let selectedAvatar=null;
+  const choices=document.createElement('div');choices.className='profile-avatar-options';
+  choices.innerHTML='<p>Gemeinsames Profilbild (Jellyfin)</p><div style="display:flex;flex-wrap:wrap;gap:12px">'+avatars.map(([id,label])=>'<button type="button" class="secondary" data-avatar="'+id+'" aria-pressed="false" style="padding:6px;min-width:76px"><img src="./avatars/'+id+'.png" alt="" style="display:block;width:64px;height:64px;object-fit:cover;border-radius:50%;margin:auto"><span>'+label+'</span></button>').join('')+'</div>';
+  editor.querySelector('.profile-editor-actions').before(choices);
+  choices.onclick=e=>{const b=e.target.closest('[data-avatar]');if(!b)return;selectedAvatar=b.dataset.avatar;choices.querySelectorAll('[data-avatar]').forEach(el=>{const active=el===b;el.setAttribute('aria-pressed',String(active));el.style.outline=active?'3px solid currentColor':''})};
+  async function saveAvatar(){
+   if(!selectedAvatar)return;
+   const response=await fetch('./avatars/'+selectedAvatar+'.png');if(!response.ok)throw Error('Avatar konnte nicht geladen werden');
+   const blob=await response.blob();
+   const bitmap=await createImageBitmap(blob);
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+   const edge=Math.min(bitmap.width,bitmap.height);canvas.getContext('2d').drawImage(bitmap,(bitmap.width-edge)/2,(bitmap.height-edge)/2,edge,edge,0,0,512,512);bitmap.close();
+   const encoded=canvas.toDataURL('image/jpeg',.9).split(',')[1];
+   const result=await fetch(base(p)+'/Users/'+encodeURIComponent(p.userId)+'/Images/Primary',{method:'POST',headers:{...header(p),'Content-Type':'image/jpeg'},body:encoded});
+   if(!result.ok)throw Error('Jellyfin HTTP '+result.status);
+   profileImages.delete(profileImageKey(p));
+  }
   let chosen=colors.includes(saved.color)?saved.color:colors[i%colors.length];
   const mark=()=>editor.querySelectorAll('[data-color]').forEach(el=>el.classList.toggle('selected',el.dataset.color===chosen));mark();
   editor.querySelector('.profile-color-options').onclick=e=>{const button=e.target.closest('[data-color]');if(button){chosen=button.dataset.color;mark()}};
   editor.querySelector('#profile-cancel').onclick=()=>{editor.hidden=true};
-  editor.querySelector('#profile-save').onclick=()=>{const value=editor.querySelector('#profile-display-name').value.trim().slice(0,30);if(!value)return;try{localStorage.setItem(key(p),JSON.stringify({name:value,color:chosen}))}catch{}editor.hidden=true;refresh()};
+  editor.querySelector('#profile-save').onclick=async()=>{const value=editor.querySelector('#profile-display-name').value.trim().slice(0,30);if(!value)return;const b=editor.querySelector('#profile-save');b.disabled=true;try{await saveAvatar();try{localStorage.setItem(key(p),JSON.stringify({name:value,color:chosen}))}catch{}editor.hidden=true;refresh()}catch(error){alert('Profilbild konnte nicht gespeichert werden: '+error.message)}finally{b.disabled=false}};
  };
  app.querySelector('#edit-profile').onclick=()=>{editing=!editing;app.querySelector('#profile-editor').hidden=true;refresh()};
  app.querySelector('#add-profile').onclick=auth;

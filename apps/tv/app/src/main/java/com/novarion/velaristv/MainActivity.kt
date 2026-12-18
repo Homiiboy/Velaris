@@ -1678,29 +1678,56 @@ class MainActivity : Activity() {
         }
     }
 
+    private val libraryGenres=mutableMapOf<String,String>()
     private fun showLibrary(title:String, type:String) {
         activeSection=title;activeCollectionId=""
         rememberBack { showHome() }
+        val account="$server|$userId|$type"
+        val filterable=type=="Movie" || type=="Series"
+        val selected=if(filterable) libraryGenres[account].orEmpty() else ""
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
-        root.addView(TextView(this).apply { text=title; textSize=32f; setTextColor(Color.WHITE) })
-        root.addView(premiumLoadingScene(),LinearLayout.LayoutParams(-1,-2))
+        root.addView(brandedHeading(title))
+        val filter=button(if(selected.isBlank()) "Alle Genres ▾" else "$selected ▾") {}
+        if(filterable) {
+            filter.isEnabled=false
+            root.addView(filter,LinearLayout.LayoutParams(dp(320),dp(58)))
+        }
+        val loading=premiumLoadingScene()
+        root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio")
+                val genres=if(filterable) runCatching {
+                    catalogItems("/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=$type&SortBy=SortName")
+                        .map { it.optString("Name") }.filter { it.isNotBlank() }.distinct().sorted()
+                }.getOrDefault(emptyList()) else emptyList()
+                val suffix=if(selected.isBlank()) "" else "&Genres="+java.net.URLEncoder.encode(selected,"UTF-8")
+                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
                 runOnUiThread {
-                    root.removeViewAt(1)
+                    if(!root.isAttachedToWindow)return@runOnUiThread
+                    root.removeView(loading)
                     homeRoot=root
-                    if(data.isEmpty()) {
-                        root.addView(TextView(this).apply {
-                            text="Hier sind noch keine Titel vorhanden."
-                            textSize=19f
-                            setTextColor(0xFFB9B9C3.toInt())
-                            setPadding(0,dp(28),0,dp(24))
-                        })
-                    } else addLibraryGrid(data)
+                    if(filterable) {
+                        val options=listOf("Alle Genres")+(genres+listOf(selected)).filter { it.isNotBlank() }.distinct().sorted()
+                        filter.isEnabled=true
+                        filter.setOnClickListener {
+                            val checked=if(selected.isBlank()) 0 else options.indexOf(selected).coerceAtLeast(0)
+                            AlertDialog.Builder(this).setTitle("Genre auswählen")
+                                .setSingleChoiceItems(options.toTypedArray(),checked) { dialog,index ->
+                                    libraryGenres[account]=if(index==0) "" else options[index]
+                                    dialog.dismiss()
+                                    showLibrary(title,type)
+                                }.setNegativeButton("Abbrechen",null).show()
+                        }
+                    }
+                    if(data.isEmpty()) root.addView(TextView(this).apply {
+                        text="Keine passenden Titel vorhanden."
+                        textSize=19f;setTextColor(Color.LTGRAY);setPadding(0,dp(28),0,dp(24))
+                    }) else addLibraryGrid(data)
                 }
-            } catch(e:Exception){ runOnUiThread{toast("$title konnten nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{
+                if(root.isAttachedToWindow){root.removeView(loading);toast("$title konnten nicht geladen werden")}
+            } }
         }
     }
 
@@ -1949,6 +1976,11 @@ class MainActivity : Activity() {
                 "Anime","Serien" -> "Series"
                 else -> "Movie,Series"
             })
+        }
+        if(scope=="Filme" || scope=="Serien") {
+            val type=if(scope=="Filme") "Movie" else "Series"
+            val genre=libraryGenres["$server|$userId|$type"].orEmpty()
+            if(genre.isNotBlank())queryParts.add("Genres="+java.net.URLEncoder.encode(genre,"UTF-8"))
         }
         return "/Users/$userId/Items?"+queryParts.joinToString("&")
     }
