@@ -1536,12 +1536,17 @@ class MainActivity : Activity() {
         renderPage(currentPage,targetId=requestedFocus)
     }
 
-    private fun showMediaFolderLibrary(title:String, type:String) {
+    private fun showMediaFolderLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""
-        rememberBack { showHome() }
+        if(!refresh)rememberBack { showHome() }
+        val filterable=title=="Anime" || title=="Anime Filme"
+        val selected=libraryGenres[genreKey(title)].orEmpty()
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading(title))
-        root.addView(premiumLoadingScene(),LinearLayout.LayoutParams(-1,-2))
+        val filter=genreButton(selected)
+        if(filterable)root.addView(filter,LinearLayout.LayoutParams(-2,dp(48)))
+        val loading=premiumLoadingScene()
+        root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
@@ -1557,9 +1562,12 @@ class MainActivity : Activity() {
                 }
                 val folder=views.firstOrNull { view -> aliases.contains(normalized(view.optString("Name"))) }
                 val folderId=folder?.optString("Id").orEmpty()
-                val data=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true")
+                val genres=if(filterable && folderId.isNotBlank())loadGenres(type,folderId) else emptyList()
+                val data=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true"+genreSuffix(selected))
                 runOnUiThread {
-                    root.removeViewAt(1); homeRoot=root
+                    if(!root.isAttachedToWindow)return@runOnUiThread
+                    root.removeView(loading); homeRoot=root
+                    if(filterable && folderId.isNotBlank())bindGenreButton(filter,title,selected,genres){showMediaFolderLibrary(title,type,true)}
                     if(folderId.isBlank()) {
                         val names=views.mapNotNull{it.optString("Name").takeIf(String::isNotBlank)}.joinToString(", ")
                         root.addView(TextView(this).apply { text="Die Jellyfin-Bibliothek „$title“ wurde nicht gefunden.${if(names.isNotBlank()) "\nGefunden: $names" else ""}"; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
@@ -1678,48 +1686,61 @@ class MainActivity : Activity() {
         }
     }
 
-    private val libraryGenres=mutableMapOf<String,String>()
-    private fun showLibrary(title:String, type:String) {
+    private val libraryGenres=java.util.concurrent.ConcurrentHashMap<String,String>()
+    private fun genreKey(title:String)="$server|$userId|$title"
+    private fun genreSuffix(selected:String)=if(selected.isBlank()) "" else "&Genres="+java.net.URLEncoder.encode(selected,"UTF-8")
+    private fun loadGenres(type:String,parent:String=""):List<String> = runCatching {
+        val scope=if(parent.isBlank()) "" else "&ParentId=$parent"
+        catalogItems("/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=$type&SortBy=SortName"+scope)
+            .map { it.optString("Name") }.filter { it.isNotBlank() }.distinct().sorted()
+    }.getOrDefault(emptyList())
+    private fun genreButton(selected:String)=button(if(selected.isBlank()) "Genre: Alle ▾" else "$selected ▾") {}.apply {
+        isEnabled=false
+        textSize=15f
+        minWidth=0
+        gravity=Gravity.CENTER_VERTICAL or Gravity.START
+        setPadding(dp(8),0,dp(12),0)
+    }
+    private fun bindGenreButton(filter:Button,title:String,selected:String,genres:List<String>,reload:()->Unit) {
+        val options=listOf("Alle Genres")+(genres+listOf(selected)).filter { it.isNotBlank() }.distinct().sorted()
+        filter.isEnabled=true
+        filter.setOnClickListener {
+            val checked=if(selected.isBlank()) 0 else options.indexOf(selected).coerceAtLeast(0)
+            AlertDialog.Builder(this).setTitle("Genre auswählen")
+                .setSingleChoiceItems(options.toTypedArray(),checked) { dialog,index ->
+                    val next=if(index==0) "" else options[index]
+                    libraryGenres[genreKey(title)]=next
+                    dialog.dismiss()
+                    if(next!=selected)reload()
+                }.setNegativeButton("Abbrechen",null).show()
+        }
+    }
+    private fun showLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""
-        rememberBack { showHome() }
-        val account="$server|$userId|$type"
+        if(!refresh)rememberBack { showHome() }
+        val account=genreKey(title)
         val filterable=type=="Movie" || type=="Series"
         val selected=if(filterable) libraryGenres[account].orEmpty() else ""
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading(title))
-        val filter=button(if(selected.isBlank()) "Alle Genres ▾" else "$selected ▾") {}
+        val filter=genreButton(selected)
         if(filterable) {
             filter.isEnabled=false
-            root.addView(filter,LinearLayout.LayoutParams(dp(320),dp(58)))
+            root.addView(filter,LinearLayout.LayoutParams(-2,dp(48)))
         }
         val loading=premiumLoadingScene()
         root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val genres=if(filterable) runCatching {
-                    catalogItems("/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=$type&SortBy=SortName")
-                        .map { it.optString("Name") }.filter { it.isNotBlank() }.distinct().sorted()
-                }.getOrDefault(emptyList()) else emptyList()
-                val suffix=if(selected.isBlank()) "" else "&Genres="+java.net.URLEncoder.encode(selected,"UTF-8")
+                val genres=if(filterable) loadGenres(type) else emptyList()
+                val suffix=genreSuffix(selected)
                 val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
                 runOnUiThread {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading)
                     homeRoot=root
-                    if(filterable) {
-                        val options=listOf("Alle Genres")+(genres+listOf(selected)).filter { it.isNotBlank() }.distinct().sorted()
-                        filter.isEnabled=true
-                        filter.setOnClickListener {
-                            val checked=if(selected.isBlank()) 0 else options.indexOf(selected).coerceAtLeast(0)
-                            AlertDialog.Builder(this).setTitle("Genre auswählen")
-                                .setSingleChoiceItems(options.toTypedArray(),checked) { dialog,index ->
-                                    libraryGenres[account]=if(index==0) "" else options[index]
-                                    dialog.dismiss()
-                                    showLibrary(title,type)
-                                }.setNegativeButton("Abbrechen",null).show()
-                        }
-                    }
+                    if(filterable)bindGenreButton(filter,title,selected,genres){showLibrary(title,type,true)}
                     if(data.isEmpty()) root.addView(TextView(this).apply {
                         text="Keine passenden Titel vorhanden."
                         textSize=19f;setTextColor(Color.LTGRAY);setPadding(0,dp(28),0,dp(24))
@@ -1977,9 +1998,8 @@ class MainActivity : Activity() {
                 else -> "Movie,Series"
             })
         }
-        if(scope=="Filme" || scope=="Serien") {
-            val type=if(scope=="Filme") "Movie" else "Series"
-            val genre=libraryGenres["$server|$userId|$type"].orEmpty()
+        if(scope in listOf("Filme","Serien","Anime","Anime Filme")) {
+            val genre=libraryGenres[genreKey(scope)].orEmpty()
             if(genre.isNotBlank())queryParts.add("Genres="+java.net.URLEncoder.encode(genre,"UTF-8"))
         }
         return "/Users/$userId/Items?"+queryParts.joinToString("&")
