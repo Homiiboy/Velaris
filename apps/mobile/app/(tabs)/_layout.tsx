@@ -13,7 +13,7 @@ export default function TabLayout(){
   headerShown:false,
   tabBarStyle:{height:58+safeArea.bottom,paddingTop:5,paddingBottom:Math.max(5,safeArea.bottom),borderRadius:0,backgroundColor:'rgba(19,18,28,0.94)',borderWidth:1,borderTopWidth:1,borderColor:'rgba(255,255,255,0.16)',shadowColor:'#000',shadowOffset:{width:0,height:9},shadowOpacity:0,shadowRadius:24,elevation:0,overflow:'hidden'},
   tabBarItemStyle:{borderRadius:20,marginHorizontal:0},
-  tabBarActiveBackgroundColor:'transparent',tabBarInactiveBackgroundColor:'transparent',
+  tabBarActiveBackgroundColor:'rgba(124,92,252,0.20)',tabBarInactiveBackgroundColor:'rgba(255,255,255,0.06)',
   tabBarActiveTintColor:accentColor,tabBarInactiveTintColor:colors.muted,
   tabBarLabelStyle:{fontSize:10,fontWeight:'800',marginBottom:1},
   sceneStyle:{backgroundColor:colors.background}
