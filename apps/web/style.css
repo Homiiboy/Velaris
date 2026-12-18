@@ -1273,3 +1273,9 @@ button:disabled{cursor:wait;opacity:.65}
 #velaris-cast-dialog #velaris-cast-disconnect[hidden]{display:none!important}
 
 .shell>.top .top-actions #velaris-cast-home.cast-status-unknown .velaris-cast-icon{stroke:#aaa!important;opacity:.65}
+
+/* Shared Velaris navigation glass treatment; player controls remain untouched. */
+.shell .glass-arrow,.glass-arrow{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:36px;height:36px;padding:0;border-radius:50%;border:1px solid #ffffff40;background:linear-gradient(145deg,#ffffff26,#ffffff08 48%,#b4b4d321);box-shadow:inset 0 1px 3px #ffffff45,inset 0 -2px 4px #ffffff10,0 5px 12px #0005;color:#e1e1e7;vertical-align:middle;transform:none;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.glass-arrow::before{content:'';display:block;width:9px;height:9px;border-top:3px solid currentColor;border-right:3px solid currentColor;border-radius:1px;transform:translateX(-2px) rotate(45deg)}
+.glass-arrow.glass-left::before{transform:translateX(2px) rotate(-135deg)}.glass-arrow.glass-up::before{transform:translateY(2px) rotate(-45deg)}.glass-arrow.glass-down::before{transform:translateY(-2px) rotate(135deg)}
+button.glass-arrow:focus-visible,button:focus-visible>.glass-arrow{outline:2px solid white;outline-offset:2px}button.glass-arrow:disabled{opacity:.3}button:has(>.glass-arrow.glass-left){display:inline-flex;align-items:center;gap:8px}

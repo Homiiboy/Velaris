@@ -1,3 +1,4 @@
+import { GlassArrow } from '@/components/GlassArrow';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -21,7 +22,7 @@ export function VelarisHeader({scope='home',collectionId,back=false}:Props){
  const sectionName=scope==='home'?'Velaris':design.navigation[scope];
  return <View style={[styles.header,{paddingTop:insets.top+6}]}>
   <View style={styles.top}>
-   {back&&<Pressable accessibilityRole="button" accessibilityLabel="Zurück" style={styles.touch} onPress={()=>router.canGoBack()?router.back():router.replace('/(tabs)/home')}><Text style={styles.back}>‹</Text></Pressable>}
+   {back&&<Pressable accessibilityRole="button" accessibilityLabel="Zurück" style={styles.touch} onPress={()=>router.canGoBack()?router.back():router.replace('/(tabs)/home')}><GlassArrow direction="left"/></Pressable>}
    <Pressable style={styles.brandArea} onPress={()=>router.navigate('/(tabs)/home')} accessibilityLabel="Velaris Startseite">
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.brand,{color:sectionAccent}]}>VELARIS</Text>
     {scope!=='home'&&<Text numberOfLines={1} style={styles.section}>{sectionName}</Text>}
