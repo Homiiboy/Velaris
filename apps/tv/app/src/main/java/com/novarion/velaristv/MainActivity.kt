@@ -1162,11 +1162,7 @@ class MainActivity : Activity() {
                 marginEnd=dp(16)
             })
         }
-        homeRoot?.addView(HorizontalScrollView(this).apply{
-            isHorizontalScrollBarEnabled=false
-            clipChildren=false;clipToPadding=false
-            addView(row)
-        },LinearLayout.LayoutParams(-1,dp(343)))
+        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(343)))
     }
 
     private fun homeRowKeys():List<Pair<String,String>> = listOf(
@@ -1298,11 +1294,7 @@ class MainActivity : Activity() {
             wrap.addView(cover,FrameLayout.LayoutParams(dp(160),dp(234),Gravity.TOP or Gravity.RIGHT).apply{marginEnd=dp(1)})
             row.addView(wrap,LinearLayout.LayoutParams(dp(235),dp(262)).apply{marginEnd=dp(16)})
         }
-        homeRoot?.addView(HorizontalScrollView(this).apply{
-            isHorizontalScrollBarEnabled=false
-            clipChildren=false;clipToPadding=false
-            addView(row)
-        },LinearLayout.LayoutParams(-1,dp(332)))
+        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(332)))
     }
 
     /** Category heading with the current brand accent; backgrounds stay near black. */
@@ -1428,10 +1420,7 @@ class MainActivity : Activity() {
                 marginEnd=dp(cardGap)
             })
         }
-        homeRoot?.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled=false; clipChildren=false; clipToPadding=false
-            addView(row)
-        },LinearLayout.LayoutParams(-1,dp(rowHeight+48)))
+        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(rowHeight+48)))
     }
 
 
@@ -1685,6 +1674,17 @@ class MainActivity : Activity() {
         setOnClickListener{click()}
         setOnFocusChangeListener{v,focused->v.background=glassBackground(false,focused,true);v.animate().scaleX(if(focused)1.05f else 1f).scaleY(if(focused)1.05f else 1f).setDuration(100).start()}
     }
+    private fun glassMediaRail(row:LinearLayout)=LinearLayout(this).apply {
+        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
+        val scroll=HorizontalScrollView(this@MainActivity).apply {isHorizontalScrollBarEnabled=false;clipChildren=false;clipToPadding=false;addView(row)}
+        val left=glassArrow("left","Vorherige Medien"){scroll.smoothScrollBy(-scroll.width*3/4,0)}
+        val right=glassArrow("right","Weitere Medien"){scroll.smoothScrollBy(scroll.width*3/4,0)}
+        addView(left,LinearLayout.LayoutParams(dp(40),dp(40)))
+        addView(scroll,LinearLayout.LayoutParams(0,-1,1f))
+        addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
+        fun update(){left.alpha=if(scroll.scrollX>0)1f else .3f;right.alpha=if(scroll.scrollX<(row.width-scroll.width).coerceAtLeast(0))1f else .3f}
+        scroll.setOnScrollChangeListener{_,_,_,_,_->update()};post{update()}
+    }
     private fun genreRail()=LinearLayout(this).apply {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
     }
@@ -1705,7 +1705,7 @@ class MainActivity : Activity() {
                 setTextColor(Color.WHITE);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0
                 setPadding(dp(20),0,dp(20),0);stateListAnimator=null;elevation=0f
                 isFocusable=true;background=glassBackground(active,false)
-                setOnFocusChangeListener{v,focused->v.background=glassBackground(active,focused);if(focused)scroll.requestChildFocus(chips,v)}
+                setOnFocusChangeListener{v,focused->v.background=glassBackground(active,focused);if(focused)scroll.smoothScrollTo((v.left-scroll.width/2+v.width/2).coerceAtLeast(0),0)}
                 setOnClickListener{if(!active){libraryGenres[genreKey(title)]=genre;reload()}}
             }
             chips.addView(chip,LinearLayout.LayoutParams(-2,dp(42)).apply{marginEnd=dp(10)})
