@@ -378,42 +378,7 @@ class MainActivity : Activity() {
         navBox.addView(navScroll,LinearLayout.LayoutParams(0,dp(48),1f))
         // Draw the chevron geometrically rather than as a font glyph.
         // Text glyph baselines vary by Google TV font and visually shift the arrow.
-        val moreArrow=object:View(this) {
-            private val stroke=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color=Color.WHITE
-                style=android.graphics.Paint.Style.STROKE
-                strokeWidth=dp(3).toFloat()
-                strokeCap=android.graphics.Paint.Cap.ROUND
-                strokeJoin=android.graphics.Paint.Join.ROUND
-            }
-            override fun onDraw(canvas:android.graphics.Canvas) {
-                super.onDraw(canvas)
-                val x=width/2f
-                val y=height/2f
-                val halfWidth=dp(4).toFloat()
-                val halfHeight=dp(6).toFloat()
-                val chevron=android.graphics.Path().apply {
-                    moveTo(x-halfWidth,y-halfHeight)
-                    lineTo(x+halfWidth,y)
-                    lineTo(x-halfWidth,y+halfHeight)
-                }
-                canvas.drawPath(chevron,stroke)
-            }
-        }.apply {
-            contentDescription="Weitere Kategorien nach rechts"
-            isFocusable=true;isClickable=true
-            background=GradientDrawable().apply {
-                setColor(0xFF22212E.toInt())
-                cornerRadius=dp(21).toFloat()
-                setStroke(dp(1),0x665D547A)
-            }
-            setOnFocusChangeListener { _,focused->
-                background=GradientDrawable().apply {
-                    setColor(if(focused)VelarisDesign.color("accent",0xFF7C5CFC.toInt()) else 0xFF22212E.toInt())
-                    cornerRadius=dp(21).toFloat()
-                    if(focused)setStroke(dp(2),Color.WHITE)
-                }
-            }
+        val moreArrow=glassArrow("right","Weitere Kategorien nach rechts") {}.apply {
             setOnClickListener {
                 // Snap forward to show the NEXT whole chip instead of stopping
                 // with half of the final category cut off.
@@ -1257,9 +1222,9 @@ class MainActivity : Activity() {
                 }
                 showHomeRowSettings()
             }
-            row.addView(actionButton("↑",false){reorder(-1)},
+            row.addView(glassArrow("up","Nach oben verschieben"){reorder(-1)},
                 LinearLayout.LayoutParams(dp(65),dp(64)).apply { marginStart=dp(10) })
-            row.addView(actionButton("↓",false){reorder(1)},
+            row.addView(glassArrow("down","Nach unten verschieben"){reorder(1)},
                 LinearLayout.LayoutParams(dp(65),dp(64)).apply { marginStart=dp(8) })
             root.addView(row,LinearLayout.LayoutParams(-1,dp(83)).apply{bottomMargin=dp(6)})
         }
@@ -1497,8 +1462,8 @@ class MainActivity : Activity() {
                     text="${data.size} Titel · ${first+1}–$end · Seite ${currentPage+1}/$pages"
                     textSize=16f;setTextColor(Color.LTGRAY)
                 },LinearLayout.LayoutParams(0,-2,1f))
-                if(currentPage>0)addView(button("‹ Vorherige Seite"){renderPage(currentPage-1,true)},LinearLayout.LayoutParams(dp(205),dp(54)).apply{marginEnd=dp(12)})
-                if(currentPage<pages-1)addView(button("Nächste Seite ›"){renderPage(currentPage+1,true)},LinearLayout.LayoutParams(dp(205),dp(54)))
+                if(currentPage>0)addView(glassArrow("left","Vorherige Seite"){renderPage(currentPage-1,true)},LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginEnd=dp(12)})
+                if(currentPage<pages-1)addView(glassArrow("right","Nächste Seite"){renderPage(currentPage+1,true)},LinearLayout.LayoutParams(dp(44),dp(44)))
             }
             container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
             val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false;setPadding(dp(16),dp(20),dp(16),dp(24)) }
@@ -1543,8 +1508,8 @@ class MainActivity : Activity() {
         val selected=libraryGenres[genreKey(title)].orEmpty()
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading(title))
-        val filter=genreButton(selected)
-        if(filterable)root.addView(filter,LinearLayout.LayoutParams(-2,dp(48)))
+        val filter=genreRail()
+        if(filterable)root.addView(filter,LinearLayout.LayoutParams(-1,dp(62)))
         val loading=premiumLoadingScene()
         root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
@@ -1567,7 +1532,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading); homeRoot=root
-                    if(filterable && folderId.isNotBlank())bindGenreButton(filter,title,selected,genres){showMediaFolderLibrary(title,type,true)}
+                    if(filterable && folderId.isNotBlank())bindGenreRail(filter,title,selected,genres,refresh){showMediaFolderLibrary(title,type,true)}
                     if(folderId.isBlank()) {
                         val names=views.mapNotNull{it.optString("Name").takeIf(String::isNotBlank)}.joinToString(", ")
                         root.addView(TextView(this).apply { text="Die Jellyfin-Bibliothek „$title“ wurde nicht gefunden.${if(names.isNotBlank()) "\nGefunden: $names" else ""}"; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
@@ -1694,26 +1659,61 @@ class MainActivity : Activity() {
         catalogItems("/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=$type&SortBy=SortName"+scope)
             .map { it.optString("Name") }.filter { it.isNotBlank() }.distinct().sorted()
     }.getOrDefault(emptyList())
-    private fun genreButton(selected:String)=button(if(selected.isBlank()) "Genre: Alle ▾" else "$selected ▾") {}.apply {
-        isEnabled=false
-        textSize=15f
-        minWidth=0
-        gravity=Gravity.CENTER_VERTICAL or Gravity.START
-        setPadding(dp(8),0,dp(12),0)
+    private fun glassBackground(active:Boolean,focused:Boolean,round:Boolean=false)=GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(
+            if(active) (VelarisDesign.color("accent",0xFF7C5CFC.toInt()) and 0x00FFFFFF) or 0x66000000 else 0x36FFFFFF,
+            0x0CFFFFFF, if(active) (VelarisDesign.color("accent",0xFF7C5CFC.toInt()) and 0x00FFFFFF) or 0x44000000 else 0x28B4B4D3
+        )).apply {
+        cornerRadius=dp(if(round) 100 else 28).toFloat()
+        setStroke(dp(if(focused)2 else 1),if(focused)Color.WHITE else if(active)VelarisDesign.color("accent",0xFF7C5CFC.toInt()) else 0x40FFFFFF)
     }
-    private fun bindGenreButton(filter:Button,title:String,selected:String,genres:List<String>,reload:()->Unit) {
-        val options=listOf("Alle Genres")+(genres+listOf(selected)).filter { it.isNotBlank() }.distinct().sorted()
-        filter.isEnabled=true
-        filter.setOnClickListener {
-            val checked=if(selected.isBlank()) 0 else options.indexOf(selected).coerceAtLeast(0)
-            AlertDialog.Builder(this).setTitle("Genre auswählen")
-                .setSingleChoiceItems(options.toTypedArray(),checked) { dialog,index ->
-                    val next=if(index==0) "" else options[index]
-                    libraryGenres[genreKey(title)]=next
-                    dialog.dismiss()
-                    if(next!=selected)reload()
-                }.setNegativeButton("Abbrechen",null).show()
+    private fun glassArrow(direction:String,label:String,click:()->Unit)=object:View(this) {
+        private val pen=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color=0xFFE1E1E7.toInt();style=android.graphics.Paint.Style.STROKE
+            strokeWidth=dp(3).toFloat();strokeCap=android.graphics.Paint.Cap.ROUND;strokeJoin=android.graphics.Paint.Join.ROUND
         }
+        override fun onDraw(canvas:android.graphics.Canvas) {
+            super.onDraw(canvas)
+            canvas.save();canvas.translate(width/2f,height/2f)
+            canvas.rotate(when(direction){"left"->180f;"up"->270f;"down"->90f;else->0f})
+            val p=android.graphics.Path().apply {moveTo(-dp(4).toFloat(),-dp(7).toFloat());lineTo(dp(4).toFloat(),0f);lineTo(-dp(4).toFloat(),dp(7).toFloat())}
+            canvas.drawPath(p,pen);canvas.restore()
+        }
+    }.apply {
+        contentDescription=label;isFocusable=true;isClickable=true
+        background=glassBackground(false,false,true)
+        setOnClickListener{click()}
+        setOnFocusChangeListener{v,focused->v.background=glassBackground(false,focused,true);v.animate().scaleX(if(focused)1.05f else 1f).scaleY(if(focused)1.05f else 1f).setDuration(100).start()}
+    }
+    private fun genreRail()=LinearLayout(this).apply {
+        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
+    }
+    private fun bindGenreRail(rail:LinearLayout,title:String,selected:String,genres:List<String>,restoreFocus:Boolean,reload:()->Unit) {
+        val scroll=HorizontalScrollView(this).apply {isHorizontalScrollBarEnabled=false;clipChildren=false;clipToPadding=false}
+        val chips=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),dp(6),dp(6),dp(6));clipChildren=false;clipToPadding=false}
+        scroll.addView(chips)
+        val left=glassArrow("left","Vorherige Genres"){scroll.smoothScrollBy(-scroll.width*3/4,0)}
+        val right=glassArrow("right","Weitere Genres"){scroll.smoothScrollBy(scroll.width*3/4,0)}
+        rail.addView(left,LinearLayout.LayoutParams(dp(40),dp(40)))
+        rail.addView(scroll,LinearLayout.LayoutParams(0,-1,1f))
+        rail.addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
+        var selectedChip:Button?=null
+        (listOf("")+(genres+listOf(selected)).filter{it.isNotBlank()}.distinct().sorted()).forEach { genre ->
+            val active=genre==selected
+            val chip=Button(this).apply {
+                text=genre.ifBlank{"Alle"};contentDescription=text.toString();isAllCaps=false;textSize=14f
+                setTextColor(Color.WHITE);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0
+                setPadding(dp(20),0,dp(20),0);stateListAnimator=null;elevation=0f
+                isFocusable=true;background=glassBackground(active,false)
+                setOnFocusChangeListener{v,focused->v.background=glassBackground(active,focused);if(focused)scroll.requestChildFocus(chips,v)}
+                setOnClickListener{if(!active){libraryGenres[genreKey(title)]=genre;reload()}}
+            }
+            chips.addView(chip,LinearLayout.LayoutParams(-2,dp(42)).apply{marginEnd=dp(10)})
+            if(active)selectedChip=chip
+        }
+        fun update(){val max=(chips.width-scroll.width).coerceAtLeast(0);left.alpha=if(scroll.scrollX>0)1f else .3f;right.alpha=if(scroll.scrollX<max)1f else .3f}
+        scroll.setOnScrollChangeListener{_,_,_,_,_->update()}
+        rail.post {selectedChip?.let{scroll.scrollTo((it.left-scroll.width/2+it.width/2).coerceAtLeast(0),0);if(restoreFocus)it.requestFocus()};update()}
     }
     private fun showLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""
@@ -1723,10 +1723,9 @@ class MainActivity : Activity() {
         val selected=if(filterable) libraryGenres[account].orEmpty() else ""
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading(title))
-        val filter=genreButton(selected)
+        val filter=genreRail()
         if(filterable) {
-            filter.isEnabled=false
-            root.addView(filter,LinearLayout.LayoutParams(-2,dp(48)))
+            root.addView(filter,LinearLayout.LayoutParams(-1,dp(62)))
         }
         val loading=premiumLoadingScene()
         root.addView(loading,LinearLayout.LayoutParams(-1,-2))
@@ -1740,7 +1739,7 @@ class MainActivity : Activity() {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading)
                     homeRoot=root
-                    if(filterable)bindGenreButton(filter,title,selected,genres){showLibrary(title,type,true)}
+                    if(filterable)bindGenreRail(filter,title,selected,genres,refresh){showLibrary(title,type,true)}
                     if(data.isEmpty()) root.addView(TextView(this).apply {
                         text="Keine passenden Titel vorhanden."
                         textSize=19f;setTextColor(Color.LTGRAY);setPadding(0,dp(28),0,dp(24))
@@ -3122,7 +3121,7 @@ class MainActivity : Activity() {
         background=GradientDrawable().apply{setColor(VelarisDesign.color("surface",0xFF18181E.toInt()));cornerRadius=dp(12).toFloat()}
         addView(TextView(this@MainActivity).apply{text=icon;textSize=26f;setTextColor(Color.WHITE);gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(54),dp(54)))
         addView(LinearLayout(this@MainActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,0,0);addView(TextView(this@MainActivity).apply{text=title;textSize=20f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD});addView(TextView(this@MainActivity).apply{text=sub;textSize=14f;setTextColor(Color.GRAY)})},LinearLayout.LayoutParams(0,-2,1f))
-        addView(TextView(this@MainActivity).apply{text="›";textSize=30f;setTextColor(Color.LTGRAY)})
+        addView(glassArrow("right","Öffnen"){click()}.apply{isFocusable=false;isClickable=false},LinearLayout.LayoutParams(dp(40),dp(40)))
         stateListAnimator=null
         setOnClickListener{click()}
         setOnFocusChangeListener{_,focused->
