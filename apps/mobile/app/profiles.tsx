@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as ImagePicker from 'expo-image-picker';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { colors, profileLimit } from '@/theme';
 import { useVelarisTheme } from '@/context/ThemeContext';
 import { getBackdropUrl, getLatest } from '@/services/jellyfin';
-import { updateProfileAvatar, updateProfilePhoto, updateProfileAccent, updateProfileName, type VelarisProfile } from '@/services/session';
+import { updateProfileAvatar, updateProfileAccent, updateProfileName, type VelarisProfile } from '@/services/session';
 
 const AVATARS=[
  require('../assets/AvatarRot.png'),
@@ -68,21 +67,6 @@ export default function ProfilesScreen(){
   catch(e){Alert.alert('Profilbild',e instanceof Error?e.message:'Der Avatar konnte nicht gespeichert werden.')}
   finally{setSaving(false)}
  }
- async function uploadPhoto(){
-  if(!selected||saving)return;
-  try{
-   const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
-   if(!permission.granted){Alert.alert('Fotos freigeben','Erlaube Velaris den Zugriff auf deine Galerie.');return}
-   const result=await ImagePicker.launchImageLibraryAsync({
-    mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:0.85
-   });
-   if(result.canceled||!result.assets[0]?.uri)return;
-   setSaving(true);
-   await updateProfilePhoto(selected.id,result.assets[0].uri);
-   await refreshProfiles();setSelected(null);
-  }catch{Alert.alert('Fehler','Das Profilbild konnte nicht gespeichert werden.')}
-  finally{setSaving(false)}
- }
 
  if(!session)return <Redirect href="/connect"/>;
  const hero=heroes[slide];
@@ -140,15 +124,12 @@ export default function ProfilesScreen(){
     <View style={styles.colorChoices}>{PROFILE_COLORS.map(color=><Pressable key={color} disabled={saving} accessibilityLabel={'Profilfarbe '+color} onPress={async()=>{setSaving(true);try{await updateProfileAccent(selected.id,color);await refreshProfiles();setSelected(null)}catch{Alert.alert('Fehler','Farbe konnte nicht gespeichert werden.')}finally{setSaving(false)}}} style={[styles.colorDot,{backgroundColor:color},selected.accentColor===color&&styles.colorSelected]}/>)}</View>
     <Text style={styles.editorSection}>Avatar auswählen</Text>
     <View style={styles.avatarChoices}>
-     {AVATARS.map((src,i)=><Pressable key={i} style={({pressed})=>[styles.choice,pressed&&styles.choicePressed]} disabled={saving}
+     {AVATARS.map((src,i)=><Pressable key={i} accessibilityRole="button" accessibilityLabel={LABELS[i]} style={({pressed})=>[styles.choice,pressed&&styles.choicePressed]} disabled={saving}
        onPress={()=>selectAvatar(i)}>
        <Image source={src} style={styles.choiceImage}/>
        <Text style={styles.choiceName}>{LABELS[i]}</Text>
      </Pressable>)}
     </View>
-    <Pressable style={styles.uploadButton} disabled={saving} onPress={uploadPhoto}>
-     <Text style={styles.uploadText}>Eigenes Bild auswählen</Text>
-    </Pressable>
     <Pressable style={styles.cancel} onPress={()=>setSelected(null)} disabled={saving}>
      <Text style={styles.cancelText}>Abbrechen</Text>
     </Pressable>

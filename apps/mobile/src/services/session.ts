@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import { Image } from 'react-native';
+import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { jellyfinAuthorizationHeader } from '@/lib/device';
 import type { Session } from '@/types/jellyfin';
@@ -48,7 +48,7 @@ async function sharedProfile(p:VelarisProfile):Promise<VelarisProfile>{
  }catch{return p}
 }
 export async function loadProfiles(){return Promise.all((await readProfiles()).map(sharedProfile))}
-export async function updateProfileAvatar(id:string,avatar:number){const p=await readProfiles();const x=p.find(v=>v.id===id);if(x){const source=Image.resolveAssetSource(AVATARS[avatar]);if(!source?.uri)throw new Error('Avatar nicht verfügbar');await uploadProfileImage(x.session,source.uri);x.avatar=avatar;delete x.photoUri;await persistProfiles(p)}}
+export async function updateProfileAvatar(id:string,avatar:number){const p=await readProfiles();const x=p.find(v=>v.id===id);if(x){if(!Number.isInteger(avatar)||avatar<0||avatar>=AVATARS.length)throw new Error('Avatar nicht verfügbar');const asset=Asset.fromModule(AVATARS[avatar]);await asset.downloadAsync();if(!asset.localUri)throw new Error('Avatar konnte nicht geladen werden');await uploadProfileImage(x.session,asset.localUri);x.avatar=avatar;delete x.photoUri;await persistProfiles(p)}}
 export async function updateProfilePhoto(id:string,photoUri:string){const p=await readProfiles();const x=p.find(v=>v.id===id);if(x){await uploadProfileImage(x.session,photoUri);delete x.photoUri;await persistProfiles(p)}}
 export async function removeProfile(id:string){const p=(await readProfiles()).filter(v=>v.id!==id);await persistProfiles(p);const a=await SecureStore.getItemAsync(ACTIVE_KEY);if(a===id)await SecureStore.deleteItemAsync(ACTIVE_KEY)}
 export async function loadSession():Promise<Session|null>{const p=await readProfiles();const a=await SecureStore.getItemAsync(ACTIVE_KEY);const x=p.find(v=>v.id===a);if(x)return x.session;const raw=await SecureStore.getItemAsync(LEGACY_KEY);if(!raw)return null;try{return JSON.parse(raw) as Session}catch{return null}}
