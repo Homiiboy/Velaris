@@ -62,6 +62,9 @@ class MainActivity : Activity() {
     private var playbackReturnSection: String? = null
     private var playbackReturnCollection = ""
     private var playbackReturnItem = ""
+    private data class DetailRoute(val id:String,val series:Boolean)
+    private var visibleDetail:DetailRoute? = null
+    private var playbackReturnDetail:DetailRoute? = null
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -70,6 +73,10 @@ class MainActivity : Activity() {
             outState.putString("playback_return_collection", playbackReturnCollection)
             outState.putString("playback_return_item", playbackReturnItem)
             outState.putString("playback_return_user", userId)
+            playbackReturnDetail?.let { detail ->
+                outState.putString("playback_detail_id",detail.id)
+                outState.putBoolean("playback_detail_series",detail.series)
+            }
         }
     }
 
@@ -91,14 +98,37 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if(requestCode != playbackRequestCode) return
-        val section = playbackReturnSection ?: return
-        val collection = playbackReturnCollection
-        val item = playbackReturnItem
-        playbackReturnSection = null
-        playbackReturnCollection = ""
-        playbackReturnItem = ""
-        if(server.isNotBlank() && token.isNotBlank() && userId.isNotBlank()) {
-            restorePlaybackCategory(section, collection, item)
+        val section=playbackReturnSection ?: return
+        val collection=playbackReturnCollection
+        val item=playbackReturnItem
+        val detail=playbackReturnDetail
+        playbackReturnSection=null
+        playbackReturnCollection=""
+        playbackReturnItem=""
+        playbackReturnDetail=null
+        if(server.isBlank() || token.isBlank() || userId.isBlank())return
+        // The player is a separate Activity. Keep the existing detail view,
+        // including its focus and scroll position, when it is still attached.
+        if(detail!=null && visibleDetail==detail)return
+        if(detail!=null) {
+            if(detail.series)showSeries(detail.id) else showDetails(detail.id)
+            return
+        }
+        // Playback can also be started directly from a poster or the home hero.
+        // Resolve episodes to their series so Back returns to the series page.
+        io.execute {
+            val itemInfo=runCatching { request("/Users/$userId/Items/$item") }.getOrNull()
+            runOnUiThread {
+                if(destroyed || isFinishing)return@runOnUiThread
+                when(itemInfo?.optString("Type")) {
+                    "Series" -> showSeries(item)
+                    "Episode" -> {
+                        val seriesId=itemInfo.optString("SeriesId")
+                        if(seriesId.isNotBlank())showSeries(seriesId) else showDetails(item)
+                    }
+                    else -> showDetails(item)
+                }
+            }
         }
     }
 
@@ -166,6 +196,9 @@ class MainActivity : Activity() {
                 playbackReturnSection = savedInstanceState.getString("playback_return_section")
                 playbackReturnCollection = savedInstanceState.getString("playback_return_collection").orEmpty()
                 playbackReturnItem = savedInstanceState.getString("playback_return_item").orEmpty()
+                playbackReturnDetail=savedInstanceState.getString("playback_detail_id")?.let {
+                    DetailRoute(it,savedInstanceState.getBoolean("playback_detail_series"))
+                }
                 restorePlaybackCategory(playbackReturnSection ?: "Start", playbackReturnCollection, playbackReturnItem)
             }
             else -> showProfiles(true)
@@ -255,6 +288,7 @@ class MainActivity : Activity() {
         root.addView(connectButton, params(260, 64, 18))
         configureTvInput(input,connectButton,done=true)
         homeVisible=false
+        visibleDetail=null
         setContentView(root)
     }
 
@@ -292,6 +326,7 @@ class MainActivity : Activity() {
         configureTvInput(user,pass)
         configureTvInput(pass,signInButton,done=true)
         homeVisible=false
+        visibleDetail=null
         setContentView(root)
         root.post{user.requestFocus()}
     }
@@ -411,6 +446,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAppPage(page:View) {
+        visibleDetail=null
         val frame=FrameLayout(this).apply{
             setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt()))
         }
@@ -471,6 +507,7 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
+        visibleDetail=null
         activeSection="Start";activeCollectionId=""
         if(!suppressHistory) backStack.clear()
 
@@ -912,7 +949,7 @@ class MainActivity : Activity() {
         val isFav=item.optJSONObject("UserData")?.optBoolean("IsFavorite",false)?:false
         actions.addView(actionButton(if(isFav)"✓  Meine Liste" else "+  Meine Liste",false) { setFavorite(id,!isFav){showHome()} },
             LinearLayout.LayoutParams(dp(210),dp(58)).apply{marginEnd=dp(12)})
-        actions.addView(actionButton("ⓘ  Mehr Infos",false){showDetails(id)},
+        actions.addView(actionButton("ⓘ  Mehr Infos",false){openMediaItem(item)},
             LinearLayout.LayoutParams(dp(195),dp(58)))
         info.addView(actions)
         hero.addView(info,FrameLayout.LayoutParams(-1,-1))
@@ -1252,7 +1289,7 @@ class MainActivity : Activity() {
                     if(which==0)showCollection(id)
                 }else when(which){
                     0->playNative(id,item.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L)
-                    1->showDetails(id)
+                    1->openMediaItem(item)
                     2->setFavorite(id,!favorite){showHome()}
                 }
             }
@@ -1537,7 +1574,6 @@ class MainActivity : Activity() {
     private fun openMediaItem(item:JSONObject) {
         val id=item.optString("Id")
         if(id.isBlank())return
-        restoreMediaFocusId=id
         when(item.optString("Type")) {
             "BoxSet" -> showCollection(id)
             "Series" -> showSeries(id)
@@ -2114,8 +2150,45 @@ class MainActivity : Activity() {
         return if(num>0)"$num. $title" else title
     }
 
+    /** Retain the actual browsing view so its page, filters and scroll positions
+     * survive opening a detail page. Restore the focused poster with the D-pad. */
+    private fun rememberDetailOrigin(id:String,series:Boolean) {
+        if(visibleDetail==DetailRoute(id,series) || suppressHistory)return
+        val host=findViewById<android.view.ViewGroup>(android.R.id.content)
+        val screen=host.getChildAt(0) ?: return
+        val previousRoot=homeRoot
+        val previousSection=activeSection
+        val previousCollection=activeCollectionId
+        val previousHome=homeVisible
+        val previousDetail=visibleDetail
+        val focused=currentFocus
+        var ancestor=focused
+        while(ancestor!=null && ancestor.tag!="velaris_media_$id")ancestor=ancestor.parent as? View
+        val target=ancestor ?: screen.findViewWithTag<View>("velaris_media_$id") ?: focused
+        val scrollPositions=mutableListOf<Triple<View,Int,Int>>()
+        var parent=target?.parent as? View
+        while(parent!=null) {
+            if(parent is ScrollView || parent is HorizontalScrollView)
+                scrollPositions.add(Triple(parent,parent.scrollX,parent.scrollY))
+            parent=parent.parent as? View
+        }
+        rememberBack {
+            homeRoot=previousRoot
+            activeSection=previousSection
+            activeCollectionId=previousCollection
+            homeVisible=previousHome
+            visibleDetail=previousDetail
+            setContentView(screen)
+            screen.post {
+                if(!screen.isAttachedToWindow)return@post
+                target?.requestFocus()
+                scrollPositions.forEach { (view,x,y) -> view.scrollTo(x,y) }
+            }
+        }
+    }
+
     private fun showSeries(seriesId:String) {
-        rememberBack { showHome() }
+        rememberDetailOrigin(seriesId,true)
         io.execute {
             try {
                 val series=request("/Users/$userId/Items/$seriesId")
@@ -2295,6 +2368,7 @@ class MainActivity : Activity() {
                         text="Keine Staffeln gefunden.";textSize=16f;setTextColor(Color.LTGRAY)
                     },params(-1,-2,12))
                     showAppPage(ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(root)})
+                    visibleDetail=DetailRoute(seriesId,true)
                 }
             } catch(e:Exception){ runOnUiThread{toast("Serie konnte nicht geladen werden")} }
         }
@@ -2348,7 +2422,7 @@ class MainActivity : Activity() {
     private fun startEpisode(id:String,ticks:Long,nextId:String="")=playNative(id,ticks,nextId)
 
     private fun showDetails(id:String) {
-        rememberBack { showHome() }
+        rememberDetailOrigin(id,false)
         io.execute {
             try {
                 val x=request("/Users/$userId/Items/$id")
@@ -2456,6 +2530,7 @@ class MainActivity : Activity() {
                     homeRoot=outer
                     addRow("Ähnliche Titel",similar)
                     showAppPage(ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(outer)})
+                    visibleDetail=DetailRoute(id,false)
                 }
             } catch(e:Exception){ runOnUiThread{toast("Details konnten nicht geladen werden")} }
         }
@@ -2872,6 +2947,7 @@ class MainActivity : Activity() {
             topMargin=dp(14)
         })
         homeVisible=false
+        visibleDetail=null
         setContentView(scene)
         scene.post { firstProfile?.requestFocus() }
         loadProfileHeroCarousel(scene,hero)
@@ -2983,6 +3059,7 @@ class MainActivity : Activity() {
         },params(330,58,24))
         root.addView(actionButton("Zurück",false){showProfiles()},params(180,56,12))
         homeVisible=false
+        visibleDetail=null
         setContentView(ScrollView(this).apply{
             isFillViewport=true;isVerticalScrollBarEnabled=false
             clipChildren=false;clipToPadding=false
@@ -3017,6 +3094,7 @@ class MainActivity : Activity() {
         playbackReturnSection = activeSection
         playbackReturnCollection = activeCollectionId
         playbackReturnItem = id
+        playbackReturnDetail=visibleDetail
         startActivityForResult(android.content.Intent(this, PlayerActivity::class.java).apply {
             putExtra("server",server)
             putExtra("token",token)

@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.3**, versionCode 18.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.4**, versionCode 19.
 
 ## Unified Profiles
 
@@ -77,3 +77,7 @@ Auf der Startseite beendet die Zurück-Taste die App unmittelbar und entfernt de
 ## Standardserver
 
 TV 4.6.3 verwendet bei einer Neuinstallation `http://192.168.254.74:8097` aus dem gemeinsamen Design und als lokalen Fallback. Bereits gespeicherte Serveradressen bleiben erhalten.
+
+## Rücknavigation
+
+Der Player kehrt zur geöffneten Detailseite zurück. Beim Zurückgehen von dort bleiben Kategorie, Fokus und Scrollposition erhalten. Direkt aus einem Poster gestartete Wiedergabe öffnet beim Zurückgehen die zugehörige Detailseite.

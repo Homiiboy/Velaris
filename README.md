@@ -13,7 +13,7 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **4.6.3** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **4.6.4** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **4.5.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **4.5.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
@@ -208,3 +208,7 @@ Serien und Filme schließen Titel aus den erkannten Anime-, Cartoon- und Animati
 ### TV 4.6.3 – Jellyfin-Standardadresse
 
 Bei einer Neuinstallation wird `http://192.168.254.74:8097` vorausgefüllt. Gespeicherte Serveradressen bleiben bei Updates erhalten.
+
+### TV 4.6.4 – Rücknavigation
+
+Beim Verlassen des Players bleibt die Film- oder Seriendetailseite geöffnet. Zurück von der Detailseite stellt den vorherigen Fokus und die Scrollposition in der Kategorie wieder her, auch für Cartoons, Animation und Anime Filme.
