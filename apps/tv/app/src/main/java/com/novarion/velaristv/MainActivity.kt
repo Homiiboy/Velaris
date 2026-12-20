@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private var token = ""
     private var userId = ""
     private var homeRoot: LinearLayout? = null
+    private var homeVisible = false
     private var activeSection = "Start"
         set(value) { field = value; VelarisDesign.setCategory(value) }
     private var activeCollectionId = ""
@@ -181,6 +182,10 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if(homeVisible) {
+            finishAndRemoveTask()
+            return
+        }
         if(backStack.isNotEmpty()) {
             val action=backStack.removeLast()
             suppressHistory=true
@@ -249,6 +254,7 @@ class MainActivity : Activity() {
         }
         root.addView(connectButton, params(260, 64, 18))
         configureTvInput(input,connectButton,done=true)
+        homeVisible=false
         setContentView(root)
     }
 
@@ -285,6 +291,7 @@ class MainActivity : Activity() {
         backButton.nextFocusLeftId=signInButton.id
         configureTvInput(user,pass)
         configureTvInput(pass,signInButton,done=true)
+        homeVisible=false
         setContentView(root)
         root.post{user.requestFocus()}
     }
@@ -413,6 +420,7 @@ class MainActivity : Activity() {
         (page as? ScrollView)?.setOnScrollChangeListener { _,_,scrollY,_,_ ->
             updateTvHeaderAtmosphere(header,scrollY>dp(55))
         }
+        homeVisible=false
         setContentView(frame)
         // Small, non-blocking reveal for navigating between media sections.
         // The header remains fixed and responds immediately to the remote.
@@ -489,6 +497,7 @@ class MainActivity : Activity() {
             updateTvHeaderAtmosphere(header,scrollY>dp(55))
         }
         setContentView(screen)
+        homeVisible=true
         loadHome()
     }
 
@@ -1487,19 +1496,11 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val views=items("/Users/$userId/Views")
-                fun normalized(value:String)=java.text.Normalizer.normalize(value.lowercase(),java.text.Normalizer.Form.NFD)
-                    .replace(Regex("[\\u0300-\\u036f]"),"")
-                    .replace(Regex("[^a-z0-9]"),"")
-                val aliases=when(title) {
-                    "Anime Filme" -> listOf("animemovies","animefilme","animefilms")
-                    "Animation" -> listOf("animation","animations","animationsfilme")
-                    "Cartoons" -> listOf("cartoons","cartoon","zeichentrick","zeichentrickfilme")
-                    else -> listOf("anime","animes","animeserien","animeseries")
-                }
-                val folder=views.firstOrNull { view -> aliases.contains(normalized(view.optString("Name"))) }
+                val folder=views.firstOrNull { TvLibraryPolicy.matchesLibrary(title,it.optString("Name")) }
                 val folderId=folder?.optString("Id").orEmpty()
                 val genres=if(filterable && folderId.isNotBlank())loadGenres(type,folderId) else emptyList()
-                val data=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true"+genreSuffix(selected))
+                val raw=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true"+genreSuffix(selected))
+                val data=if(title=="Animation" || title=="Cartoons")categorizedOnly(raw,views,title) else raw
                 runOnUiThread {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading); homeRoot=root
@@ -1729,34 +1730,38 @@ class MainActivity : Activity() {
         views.firstOrNull { TvLibraryPolicy.matchesLibrary(section,it.optString("Name")) }
             ?.optString("Id").orEmpty()
 
-    // Jellyfin's unscoped Series query includes anime libraries as well.
-    // Membership also handles anime without an Anime genre in their metadata.
-    private val animeMembership=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,Set<String>>>()
-    private fun animeSeriesIds(views:List<JSONObject>):Set<String> {
-        val folders=views.filter { TvLibraryPolicy.matchesLibrary("Anime",it.optString("Name")) }
-            .map { it.optString("Id") }.filter { it.isNotBlank() }.distinct().sorted()
-        if(folders.isEmpty())return emptySet()
-        val key="$server|$userId|${folders.joinToString(",")}"
+    // Cache dedicated library membership briefly. Titles without genre tags are
+    // still classified by their Jellyfin library.
+    private val categoryMembership=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,Map<String,Set<String>>>>()
+    private fun categoryIds(views:List<JSONObject>):Map<String,Set<String>> {
+        val categories=listOf("Anime","Anime Filme","Cartoons","Animation")
+        val folders=categories.associateWith { section ->
+            views.filter { TvLibraryPolicy.matchesLibrary(section,it.optString("Name")) }
+                .map { it.optString("Id") }.filter { it.isNotBlank() }.distinct().sorted()
+        }
+        val key="$server|$userId|$folders"
         val now=android.os.SystemClock.elapsedRealtime()
-        animeMembership[key]?.let { (time,ids) -> if(now-time<60_000L)return ids }
-        val ids=folders.flatMap { folder ->
-            catalogItems("/Users/$userId/Items?ParentId=$folder&Recursive=true&IncludeItemTypes=Series")
-                .map { it.optString("Id") }.filter { it.isNotBlank() }
-        }.toSet()
-        animeMembership[key]=now to ids
+        categoryMembership[key]?.let { (time,ids) -> if(now-time<60_000L)return ids }
+        val ids=folders.mapValues { (_,sectionFolders) ->
+            sectionFolders.flatMap { folder ->
+                catalogItems("/Users/$userId/Items?ParentId=$folder&Recursive=true&IncludeItemTypes=Movie,Series")
+                    .map { it.optString("Id") }.filter { it.isNotBlank() }
+            }.toSet()
+        }
+        categoryMembership[key]=now to ids
         return ids
     }
 
-    private fun regularSeriesOnly(data:List<JSONObject>,views:List<JSONObject>):List<JSONObject> {
-        val animeIds=animeSeriesIds(views)
+    private fun categorizedOnly(data:List<JSONObject>,views:List<JSONObject>,section:String):List<JSONObject> {
+        val memberships=categoryIds(views)
         return data.filter { item ->
             val genres=item.optJSONArray("Genres")
             val names=if(genres==null) emptyList() else (0 until genres.length()).map { genres.optString(it) }
-            TvLibraryPolicy.isRegularSeries(item.optString("Id"),names,animeIds)
+            TvLibraryPolicy.belongsTo(section,item.optString("Id"),names,memberships)
         }
     }
 
-    private fun seriesParent(views:List<JSONObject>):String = libraryId(views,"Serien")
+    private val separatedSections=setOf("Serien","Filme","Cartoons","Animation")
 
     private fun showLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""
@@ -1775,13 +1780,13 @@ class MainActivity : Activity() {
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val views=if(title=="Serien")items("/Users/$userId/Views") else emptyList()
-                val parent=if(title=="Serien")seriesParent(views) else ""
+                val views=if(title in separatedSections)items("/Users/$userId/Views") else emptyList()
+                val parent=if(title in separatedSections)libraryId(views,title) else ""
                 val genres=if(filterable) loadGenres(type,parent) else emptyList()
                 val suffix=genreSuffix(selected)
                 val scope=if(parent.isBlank()) "" else "ParentId=$parent&"
                 val raw=catalogItems("/Users/$userId/Items?${scope}Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
-                val data=if(title=="Serien")regularSeriesOnly(raw,views) else raw
+                val data=if(title in separatedSections)categorizedOnly(raw,views,title) else raw
                 runOnUiThread {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading)
@@ -1921,8 +1926,8 @@ class MainActivity : Activity() {
                 if(valid(g,q))io.execute {
                     try {
                         val raw=items(searchPath(q,false,fromSection,fromCollection,mode,50))
-                        val results=if(fromSection=="Serien" && fromCollection.isBlank())
-                            regularSeriesOnly(raw,items("/Users/$searchUser/Views")).take(12) else raw.take(12)
+                        val results=if(fromSection in separatedSections && fromCollection.isBlank())
+                            categorizedOnly(raw,items("/Users/$searchUser/Views"),fromSection).take(12) else raw.take(12)
                         runOnUiThread {
                             if(!valid(g,q))return@runOnUiThread
                             suggestions.removeAllViews()
@@ -2056,8 +2061,8 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val raw=catalogItems(searchPath(query,person,scope,collectionId,mode,150))
-                val data=if(scope=="Serien" && collectionId.isBlank())
-                    regularSeriesOnly(raw,items("/Users/$userId/Views")) else raw
+                val data=if(scope in separatedSections && collectionId.isBlank())
+                    categorizedOnly(raw,items("/Users/$userId/Views"),scope) else raw
                 runOnUiThread {
                     val root=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL
@@ -2866,6 +2871,7 @@ class MainActivity : Activity() {
         rail.addView(editor,LinearLayout.LayoutParams(-1,dp(54)).apply {
             topMargin=dp(14)
         })
+        homeVisible=false
         setContentView(scene)
         scene.post { firstProfile?.requestFocus() }
         loadProfileHeroCarousel(scene,hero)
@@ -2976,6 +2982,7 @@ class MainActivity : Activity() {
             }
         },params(330,58,24))
         root.addView(actionButton("Zurück",false){showProfiles()},params(180,56,12))
+        homeVisible=false
         setContentView(ScrollView(this).apply{
             isFillViewport=true;isVerticalScrollBarEnabled=false
             clipChildren=false;clipToPadding=false

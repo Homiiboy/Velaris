@@ -10,8 +10,8 @@ android {
         applicationId = "com.novarion.velaristv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "4.6.1"
+        versionCode = 17
+        versionName = "4.6.2"
     }
 
     sourceSets {

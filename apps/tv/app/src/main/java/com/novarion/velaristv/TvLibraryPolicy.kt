@@ -22,6 +22,22 @@ internal object TvLibraryPolicy {
     fun matchesLibrary(section: String, name: String): Boolean =
         normalize(name) in aliases[section].orEmpty()
 
-    fun isRegularSeries(id: String, genres: List<String>, animeIds: Set<String>): Boolean =
-        id !in animeIds && genres.none { normalize(it) in setOf("anime", "animes", "japaneseanimation") }
+    private val animeTags = setOf("anime", "animes", "japaneseanimation")
+    private val cartoonTags = setOf("cartoon", "cartoons", "zeichentrick")
+    private val animationTags = setOf("animation", "animations", "animationsfilm")
+
+    /** Dedicated libraries take precedence over general genre labels. */
+    fun belongsTo(section: String, id: String, genres: List<String>, memberships: Map<String, Set<String>>): Boolean {
+        val tags = genres.map(::normalize).toSet()
+        val anime = id in memberships["Anime"].orEmpty() ||
+            id in memberships["Anime Filme"].orEmpty() || tags.any { it in animeTags }
+        val cartoon = id in memberships["Cartoons"].orEmpty() || tags.any { it in cartoonTags }
+        val animation = id in memberships["Animation"].orEmpty() || tags.any { it in animationTags }
+        return when(section) {
+            "Serien", "Filme" -> !anime && !cartoon && !animation
+            "Cartoons" -> !anime
+            "Animation" -> !anime && !cartoon
+            else -> true
+        }
+    }
 }

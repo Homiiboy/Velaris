@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.1**, versionCode 16.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.2**, versionCode 17.
 
 ## Unified Profiles
 
@@ -67,3 +67,9 @@ Der Quellcode ist aktualisiert; APK-Build und Abnahme der neuen Funktionen auf e
 ## Serien und Anime
 
 Die Serienansicht und die zugehörige Suche grenzen Anime anhand der erkannten Anime-Bibliotheken und expliziter Anime-Genres aus. Die Bibliothek „Serien“ wird bevorzugt als Quelle verwendet. Für nicht gekennzeichnete Titel außerhalb der Anime-Bibliotheken ist keine automatische Einordnung möglich.
+
+## Kategorien und Zurück-Taste
+
+Serien und Filme blenden Titel aus den erkannten Anime-, Cartoon- und Animationsbibliotheken aus. Cartoons schließen Anime aus. Animation schließt Anime und Cartoons aus. Explizite Genre-Tags werden ebenfalls berücksichtigt. Ohne passende Bibliotheksnamen oder Genre-Tags kann Velaris Titel nicht sicher zuordnen.
+
+Auf der Startseite beendet die Zurück-Taste die App unmittelbar und entfernt den Android-Task. Auf Unterseiten bleibt die bisherige Zurück-Navigation erhalten.
