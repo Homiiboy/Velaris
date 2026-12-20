@@ -18,7 +18,7 @@ Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über
 - Kategorienabhängige Live-Suchvorschläge ab drei Zeichen.
 - Detailseiten, Sammlungen, Staffeln und Episoden.
 - Media3/ExoPlayer mit Clean-Minimal-Steuerung, Audio, Untertiteln, Qualität, 10-Sekunden-Sprüngen und Media-Segment-Skips.
-- Automatische nächste Folge und Rückkehr zur vorherigen Kategorie beim Schließen des Players.
+- Automatische nächste Folge. Beim Schließen des Players bleibt die Detailseite geöffnet; von dort führt Zurück zum vorherigen Poster mit erhaltener Scrollposition.
 - D-Pad-Navigation mit vollständig sichtbaren Kategorien und eigenständigen Seitenpfeilen.
 - Glass-Genre-Auswahl für Filme, Serien, Anime und Anime Filme.
 - Kompaktes Folgen-Popup unten rechts in den letzten zehn Sekunden mit Vorschaubild, Titel, Abspielen und Schließen. Der Countdown erscheint bei aktivierter Automatik.
@@ -30,7 +30,7 @@ JDK 17, Android SDK 36 und Gradle 9.6+ bzw. Android Studio. Aus dem Repository:
 
 ```bash
 cd apps/tv
-gradle :app:lintDebug :app:assembleDebug
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die Debug-APK aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
@@ -56,11 +56,11 @@ Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern di
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 4.5.0 / 14 |
+| Version / Code | 4.6.4 / 19 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
-Der Quellcode ist aktualisiert; APK-Build und Abnahme der neuen Funktionen auf echten Geräten sind separat zu prüfen.
+Der [TV-Build 4.6.4](https://github.com/Homiiboy/Velaris/actions/runs/50613940056) war erfolgreich. Die Abnahme auf einem echten Fernseher steht aus.
 
 [Zur Projektübersicht](../../README.md)
 
@@ -76,7 +76,7 @@ Auf der Startseite beendet die Zurück-Taste die App unmittelbar und entfernt de
 
 ## Standardserver
 
-TV 4.6.3 verwendet bei einer Neuinstallation `http://192.168.254.74:8097` aus dem gemeinsamen Design und als lokalen Fallback. Bereits gespeicherte Serveradressen bleiben erhalten.
+Die TV-App verwendet bei einer Neuinstallation `http://192.168.254.74:8097` aus dem gemeinsamen Design und als lokalen Fallback. Bereits gespeicherte Serveradressen bleiben erhalten.
 
 ## Rücknavigation
 

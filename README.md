@@ -20,7 +20,19 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräteabnahme sind separate Schritte. Die zuletzt bestätigte Web/PWA-Stable-Basis ist [3.0.0](apps/web/RELEASE_3.0.0.md).
 
-## Velaris 4.5.0 – Cinematic Intro & Cast
+## Aktueller TV-Stand 4.6.4
+
+- Die Kategorienavigation zeigt vollständige Schaltflächen und unterstützt die Fernbedienung mit eigenen Seitenpfeilen.
+- Filme, Serien, Anime und Anime Filme bieten eine kompakte Glass-Genre-Auswahl.
+- Serien und Filme trennen die erkannten Anime-, Cartoon- und Animationsbibliotheken. Cartoons schließen Anime aus, Animation schließt zusätzlich Cartoons aus. Explizite Genre-Tags ergänzen die Zuordnung.
+- Der Player zeigt in den letzten zehn Sekunden ein kompaktes Folgen-Popup unten rechts. Bei aktivierter Automatik zählt es bis zum Wechsel herunter.
+- Zurück aus dem Player öffnet die zugehörige Detailseite. Beim Zurückgehen von dort bleiben Kategorie, Poster-Fokus und Scrollposition erhalten, auch bei Anime Filmen, Cartoons und Animation.
+- Zurück auf der Startseite beendet die TV-App.
+- Bei einer Neuinstallation ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Gespeicherte Adressen bleiben bei Updates erhalten.
+
+Die Kategoriezuordnung hängt von Bibliotheksnamen und Genre-Tags in Jellyfin ab. Die praktische Prüfung der neuen Navigation am Fernseher steht aus. Die [TV-Anleitung](apps/tv/README.md) enthält Build- und ADB-Befehle.
+
+## Plattformübergreifend – Cinematic Intro & Cast (4.5.0)
 
 ### Cinematic Startup Intro
 
@@ -62,7 +74,7 @@ Jellyfin ist die zentrale Quelle für Profilbilder pro Benutzerkonto. Web/PWA, S
 - Chromecast auf Web/PWA und Smartphone; AirPlay auf nativen iOS-Geräten.
 - Native Smartphone-Downloads für die Offline-Nutzung.
 
-**TV 4.5.0:** vollständiger paginierter Katalog, Live-Suchvorschläge ab drei Zeichen und Rückkehr zur vorherigen Kategorie nach der Wiedergabe.
+Die TV-App lädt den Katalog paginiert und bietet Live-Suchvorschläge ab drei Zeichen.
 
 ## Velaris HDMI Stick 1.0.0
 
@@ -84,7 +96,7 @@ Debug-APK über [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) be
 
 ```bash
 cd apps/tv
-gradle :app:lintDebug :app:assembleDebug
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 [TV-Build und ADB-Installation](apps/tv/README.md)
@@ -157,7 +169,7 @@ Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kate
 
 ## Validierung
 
-[GitHub Actions](https://github.com/Homiiboy/Velaris/actions) prüft Web, Cast, plattformübergreifende Konsistenz und native Android-Builds. Die letzte bestätigte grüne Validierung betraf den Stand vor Integration des Startup-Intros. Version 4.5.0 ist der aktuelle Entwicklungsstand, keine bereits hardwarevalidierte Stable-Freigabe.
+[GitHub Actions](https://github.com/Homiiboy/Velaris/actions) prüft Web, Cast, plattformübergreifende Konsistenz und native Android-Builds. Der [TV-Build für 4.6.4](https://github.com/Homiiboy/Velaris/actions/runs/50613940056) war inklusive Unit-Tests, Lint und Debug-APK erfolgreich. Die Prüfung mit der Fernbedienung am echten Fernseher steht aus. Die Versionsnummern in der Tabelle bezeichnen den jeweiligen Quellcode-Stand.
 
 ## Hinweise
 
@@ -171,7 +183,7 @@ Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kate
 
 ## Velaris Glass Design System
 
-Gemeinsames Design für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. **Player-Steuerung bleibt unverändert**, einschließlich Play/Pause, ±10 Sekunden, Cast, Audio, Untertitel, Vollbild, Intro-Skip und nächste Folge.
+Gemeinsame Designregeln für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. Die Player-Steuerung verwendet den eigenen Clean-Minimal-Stil, einschließlich Play/Pause, ±10 Sekunden, Cast, Audio, Untertitel, Vollbild, Intro-Skip und nächste Folge.
 
 | Element | Design |
 | --- | --- |
@@ -187,28 +199,3 @@ Gemeinsames Design für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. **Player
 Design-Tokens: neutraler Verlauf `#ffffff24 → #ffffff06 → #b4b4d321`, Kontur `#ffffff36`, Symbol `#e1e1e7`, Pill-Radius 28, runde Symbole 50 %, weißer Fokusrahmen. Themefarben bleiben dynamisch. Web nutzt CSS, Android native Drawables, Smartphone native Komponenten; Tkinter approximiert Glas durch deckende Flächen und Konturen. Medienposter und Player bleiben eigenständige Oberflächen.
 
 Die Design-Tabelle beschreibt den Zielstandard; vollständige Geräteabnahme und Prüfung aller Sondercontrols stehen aus.
-
-## TV 4.6.0 – Navigation und Folgen-Popup
-
-- Die gemeinsame TV-Navigation zeigt vollständige Kategorien auf jeder Seite. Mit den Pfeilen und der Fernbedienung lassen sich weitere Kategorien aufrufen.
-- Fokusflächen der Startseiten-Aktionen erhalten zusätzlichen Platz.
-- Filme, Serien, Anime und Anime Filme verwenden einen kompakten Glass-Genre-Auswahldialog.
-- Zehn Sekunden vor Folgenende erscheint unten rechts eine kompakte Karte mit Vorschaubild, Folgentitel und bei aktivierter Automatik einem Countdown. Die nächste Folge kann sofort gestartet oder für diese Folge abgewählt werden.
-
-Die Änderungen betreffen die native TV-App. Die übrigen Plattformen behalten ihren bisherigen Stand. Die Sichtprüfung auf einem realen Fernseher steht aus.
-
-### TV 4.6.1 – Trennung von Serien und Anime
-
-Die Serienansicht und ihre Suche verwenden die Jellyfin-Bibliothek „Serien“, sofern sie erkannt wird. Titel aus den Anime-Bibliotheken und Titel mit explizitem Anime-Genre werden aus der Serienansicht entfernt. Die separate Anime-Ansicht bleibt unverändert. Ohne passende Bibliothek greift die Filterung auf die verfügbaren Metadaten und Anime-Bibliotheken zurück.
-
-### TV 4.6.2 – Kategorien und Beenden
-
-Serien und Filme schließen Titel aus den erkannten Anime-, Cartoon- und Animationsbibliotheken aus. Cartoons schließen Anime aus, Animation schließt zusätzlich Cartoons aus. Explizite Genre-Tags ergänzen die Zuordnung. Die Zurück-Taste auf der Startseite beendet die TV-App und entfernt ihren Task.
-
-### TV 4.6.3 – Jellyfin-Standardadresse
-
-Bei einer Neuinstallation wird `http://192.168.254.74:8097` vorausgefüllt. Gespeicherte Serveradressen bleiben bei Updates erhalten.
-
-### TV 4.6.4 – Rücknavigation
-
-Beim Verlassen des Players bleibt die Film- oder Seriendetailseite geöffnet. Zurück von der Detailseite stellt den vorherigen Fokus und die Scrollposition in der Kategorie wieder her, auch für Cartoons, Animation und Anime Filme.
