@@ -65,7 +65,7 @@
       "label": "Graue Robbe"
     }
   ],
-  "defaultServerUrl": "http://192.168.0.74:8097",
+  "defaultServerUrl": "http://192.168.254.74:8097",
   "navigationOrder": [
     "home",
     "animation",
