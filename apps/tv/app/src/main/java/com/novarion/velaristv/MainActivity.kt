@@ -312,114 +312,94 @@ class MainActivity : Activity() {
         }
     }
 
-    /** One navigation strip on every media screen; profile/settings only on Start. */
+    /** Shared TV header. Only complete tabs are rendered on each page. */
     private fun appHeader(home:Boolean):View {
         val top=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-            setPadding(dp(48),dp(16),dp(48),dp(8))
-            // Keep the scrolling navigation strictly inside its own viewport.
-            clipChildren=true;clipToPadding=true
-            background=GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xE608080D.toInt(),0x9908080D.toInt(),0x0008080D)
-            )
+            setPadding(dp(40),dp(10),dp(40),dp(10))
+            clipChildren=false;clipToPadding=false
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xE608080D.toInt(),0x9908080D.toInt(),0x0008080D))
         }
         top.addView(TextView(this).apply {
-            text=if(activeSection=="Start") "VELARIS" else "VELARIS ${activeSection.uppercase(java.util.Locale.ROOT)}"; textSize=if(activeSection=="Start")26f else 21f; typeface=Typeface.DEFAULT_BOLD
-            letterSpacing=0.12f
-            setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
-            gravity=Gravity.CENTER_VERTICAL
-            // Full VELARIS + category title shares one solid section accent.
-            paint.shader=null
-            ellipsize=android.text.TextUtils.TruncateAt.END
-            maxLines=1
-        },LinearLayout.LayoutParams(if(activeSection=="Start")dp(152) else dp(258),dp(50)).apply{marginEnd=dp(18)})
-        // Keep all destinations reachable with the D-pad, even on smaller/overscanned TVs.
-        val nav=LinearLayout(this).apply {
+            text="VELARIS";textSize=23f;typeface=Typeface.DEFAULT_BOLD
+            letterSpacing=0.1f;setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
+            gravity=Gravity.CENTER_VERTICAL;maxLines=1
+        },LinearLayout.LayoutParams(dp(124),dp(50)).apply{marginEnd=dp(12)})
+        val destinations=listOf<Pair<String,()->Unit>>(
+            VelarisDesign.navigation("home","Start") to {showHome()},
+            VelarisDesign.navigation("movies","Filme") to {showLibrary("Filme","Movie")},
+            VelarisDesign.navigation("series","Serien") to {showLibrary("Serien","Series")},
+            VelarisDesign.navigation("anime","Anime") to {showMediaFolderLibrary("Anime","Series")},
+            VelarisDesign.navigation("animeMovies","Anime Filme") to {showMediaFolderLibrary("Anime Filme","Movie")},
+            VelarisDesign.navigation("animation","Animation") to {showMediaFolderLibrary("Animation","Movie,Series")},
+            VelarisDesign.navigation("cartoons","Cartoons") to {showMediaFolderLibrary("Cartoons","Movie,Series")},
+            "Meine Liste" to {showFavorites()},
+            VelarisDesign.navigation("collections","Sammlungen") to {showLibrary("Sammlungen","BoxSet")}
+        )
+        val box=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-            clipChildren=true;clipToPadding=true
+            clipChildren=false;clipToPadding=false
         }
-        listOf(
-            VelarisDesign.navigation("home","Start") to navButton(VelarisDesign.navigation("home","Start")){showHome()},
-            VelarisDesign.navigation("movies","Filme") to navButton(VelarisDesign.navigation("movies","Filme")){showLibrary("Filme","Movie")},
-            VelarisDesign.navigation("series","Serien") to navButton(VelarisDesign.navigation("series","Serien")){showLibrary("Serien","Series")},
-            VelarisDesign.navigation("anime","Anime") to navButton(VelarisDesign.navigation("anime","Anime")){showMediaFolderLibrary("Anime","Series")},
-            VelarisDesign.navigation("animeMovies","Anime Filme") to navButton(VelarisDesign.navigation("animeMovies","Anime Filme")){showMediaFolderLibrary("Anime Filme","Movie")},
-            VelarisDesign.navigation("animation","Animation") to navButton(VelarisDesign.navigation("animation","Animation")){showMediaFolderLibrary("Animation","Movie,Series")},
-            VelarisDesign.navigation("cartoons","Cartoons") to navButton(VelarisDesign.navigation("cartoons","Cartoons")){showMediaFolderLibrary("Cartoons","Movie,Series")},
-            "Meine Liste" to navButton("Meine Liste"){showFavorites()},
-            VelarisDesign.navigation("collections","Sammlungen") to navButton(VelarisDesign.navigation("collections","Sammlungen")){showLibrary("Sammlungen","BoxSet")}
-        ).forEach { (label,button) ->
-            button.isSelected=(label==activeSection)
-            styleNavButton(button,false)
-            // Measure the real text rather than forcing category names into fixed boxes.
-            val width=(((button.paint.measureText(label)/resources.displayMetrics.density).toInt()+32).coerceAtLeast(76))
-            nav.addView(button,LinearLayout.LayoutParams(dp(width),dp(42)).apply{marginEnd=dp(8)})
-        }
-        // Reserve real space after the last tab so its pill and focus outline
-        // are completely visible at the scroll limit (also on overscanned TVs).
-        nav.addView(View(this).apply{isFocusable=false},
-            LinearLayout.LayoutParams(dp(30),dp(1)))
-        val navScroll=HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled=false
-            isFillViewport=false
-            isFocusable=false
-            clipChildren=true;clipToPadding=true
-            overScrollMode=View.OVER_SCROLL_NEVER
-            setPadding(dp(12),0,dp(24),0)
-            addView(nav,FrameLayout.LayoutParams(-2,-1))
-        }
-        // Arrow has its own reserved slot: text never disappears below a gradient
-        // overlay or a partially drawn button.
-        val navBox=LinearLayout(this).apply {
+        val tabs=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-            clipChildren=true;clipToPadding=true
+            setPadding(dp(6),dp(5),dp(6),dp(5));clipChildren=false;clipToPadding=false
         }
-        navBox.addView(navScroll,LinearLayout.LayoutParams(0,dp(48),1f))
-        // Draw the chevron geometrically rather than as a font glyph.
-        // Text glyph baselines vary by Google TV font and visually shift the arrow.
-        val moreArrow=glassArrow("right","Weitere Kategorien nach rechts") {}.apply {
-            setOnClickListener {
-                // Snap forward to show the NEXT whole chip instead of stopping
-                // with half of the final category cut off.
-                val visibleRight=navScroll.scrollX+navScroll.width-navScroll.paddingRight-dp(10)
-                val next=(0 until nav.childCount)
-                    .map { nav.getChildAt(it) }
-                    .firstOrNull { it is Button && it.right>visibleRight }
-                val maxX=(nav.width+navScroll.paddingLeft+navScroll.paddingRight-navScroll.width)
-                    .coerceAtLeast(0)
-                val nextX=next?.let {
-                    (it.right+navScroll.paddingRight+dp(18)-navScroll.width)
-                        .coerceIn(0,maxX)
-                } ?: maxX
-                navScroll.smoothScrollTo(nextX,0)
+        var page=0
+        var pages:List<List<Int>> = emptyList()
+        val left=glassArrow("left","Vorherige Kategorien") {}
+        val right=glassArrow("right","Weitere Kategorien") {}
+        fun renderPage(focus:Boolean=false) {
+            if(pages.isEmpty())return
+            page=page.coerceIn(pages.indices)
+            tabs.removeAllViews()
+            pages[page].forEach { index ->
+                val (label,action)=destinations[index]
+                val button=navButton(label,action).apply {
+                    isSelected=label==activeSection;styleNavButton(this,false)
+                }
+                val width=(button.paint.measureText(label)/resources.displayMetrics.density).toInt()+32
+                tabs.addView(button,LinearLayout.LayoutParams(dp(width.coerceAtLeast(72)),dp(42)).apply{marginEnd=dp(8)})
+            }
+            left.alpha=if(page>0)1f else .3f;left.isFocusable=page>0;left.isClickable=page>0
+            right.alpha=if(page<pages.lastIndex)1f else .3f;right.isFocusable=page<pages.lastIndex;right.isClickable=page<pages.lastIndex
+            if(focus)tabs.getChildAt(0)?.requestFocus()
+        }
+        left.setOnClickListener { if(page>0){page--;renderPage(true)} }
+        right.setOnClickListener { if(page<pages.lastIndex){page++;renderPage(true)} }
+        box.addView(left,LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(4)})
+        box.addView(tabs,LinearLayout.LayoutParams(0,dp(54),1f))
+        box.addView(right,LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginStart=dp(4)})
+        top.addView(box,LinearLayout.LayoutParams(0,dp(54),1f).apply{marginEnd=dp(10)})
+        top.addView(navButton("⌕"){showSearch()},LinearLayout.LayoutParams(dp(46),dp(44)).apply{marginEnd=dp(6)})
+        top.addView(navButton("Profil"){showProfiles()},LinearLayout.LayoutParams(dp(70),dp(44)).apply{marginEnd=dp(6)})
+        top.addView(navButton("⚙"){showSettingsDialog()},LinearLayout.LayoutParams(dp(46),dp(44)))
+        var lastWidth=0
+        box.addOnLayoutChangeListener { _,l,_,r,_,ol,_,or_,_ ->
+            val width=r-l
+            if(width>0 && width!=lastWidth) {
+                lastWidth=width
+                box.post {
+                    val available=(width-dp(104)).coerceAtLeast(dp(72))
+                    val result=mutableListOf<MutableList<Int>>()
+                    var used=dp(12)
+                    destinations.forEachIndexed { index,entry ->
+                        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            textSize=15f*resources.displayMetrics.scaledDensity
+                            typeface=Typeface.DEFAULT_BOLD
+                        }
+                        val size=dp(((paint.measureText(entry.first)/resources.displayMetrics.density).toInt()+32).coerceAtLeast(72))+dp(8)
+                        if(result.isEmpty() || (used+size>available && result.last().isNotEmpty())) {
+                            result.add(mutableListOf());used=dp(12)
+                        }
+                        result.last().add(index);used+=size
+                    }
+                    pages=result
+                    page=pages.indexOfFirst { group -> group.any { destinations[it].first==activeSection } }.coerceAtLeast(0)
+                    renderPage()
+                }
             }
         }
-        navBox.addView(moreArrow,LinearLayout.LayoutParams(dp(40),dp(40)).apply{
-            marginStart=dp(6);marginEnd=dp(7)
-        })
-        val updateArrow={
-            val hasMore=navScroll.canScrollHorizontally(1)
-            moreArrow.visibility=if(hasMore)View.VISIBLE else View.INVISIBLE
-            moreArrow.isFocusable=hasMore
-        }
-        navScroll.setOnScrollChangeListener { _,_,_,_,_->updateArrow() }
-        navScroll.post {
-            // Keep the selected category visible immediately after navigation.
-            val selected=(0 until nav.childCount).map { nav.getChildAt(it) }
-                .firstOrNull { it is Button && it.isSelected }
-            if(selected!=null) {
-                val centered=(selected.left+selected.width/2-navScroll.width/2)
-                    .coerceIn(0,(nav.width+navScroll.paddingLeft+navScroll.paddingRight-navScroll.width).coerceAtLeast(0))
-                navScroll.scrollTo(centered,0)
-            }
-            updateArrow()
-        }
-        top.addView(navBox,LinearLayout.LayoutParams(0,dp(54),1f))
-        top.addView(navButton("⌕"){showSearch()},LinearLayout.LayoutParams(dp(54),dp(46)).apply{marginEnd=dp(4)})
-        // Profile/settings stay reachable from library screens too, as on desktop Web.
-        top.addView(navButton("Profil"){showProfiles()},LinearLayout.LayoutParams(dp(78),dp(46)).apply{marginEnd=dp(4)})
-        top.addView(navButton("⚙"){showSettingsDialog()},LinearLayout.LayoutParams(dp(54),dp(46)))
         return top
     }
 
@@ -880,6 +860,7 @@ class MainActivity : Activity() {
         val info=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.BOTTOM
+            clipChildren=false;clipToPadding=false
             setPadding(dp(52),0,dp(52),dp(65))
         }
         info.addView(heroEyebrow(VelarisDesign.themeText("heroLabel","IM RAMPENLICHT")))
@@ -913,7 +894,8 @@ class MainActivity : Activity() {
 
         val actions=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
-            setPadding(0,dp(24),0,0)
+            clipChildren=false;clipToPadding=false
+            setPadding(dp(8),dp(24),dp(8),dp(8))
         }
         actions.addView(actionButton(if(ticks>0) "▶  Fortsetzen" else "▶  Abspielen",true) {
             playNative(id,ticks)
@@ -1688,32 +1670,60 @@ class MainActivity : Activity() {
     private fun genreRail()=LinearLayout(this).apply {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
     }
+    /** Anchored, remote-focusable glass genre selector. */
     private fun bindGenreRail(rail:LinearLayout,title:String,selected:String,genres:List<String>,restoreFocus:Boolean,reload:()->Unit) {
-        val scroll=HorizontalScrollView(this).apply {isHorizontalScrollBarEnabled=false;clipChildren=false;clipToPadding=false}
-        val chips=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),dp(6),dp(6),dp(6));clipChildren=false;clipToPadding=false}
-        scroll.addView(chips)
-        val left=glassArrow("left","Vorherige Genres"){scroll.smoothScrollBy(-scroll.width*3/4,0)}
-        val right=glassArrow("right","Weitere Genres"){scroll.smoothScrollBy(scroll.width*3/4,0)}
-        rail.addView(left,LinearLayout.LayoutParams(dp(40),dp(40)))
-        rail.addView(scroll,LinearLayout.LayoutParams(0,-1,1f))
-        rail.addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
-        var selectedChip:Button?=null
-        (listOf("")+(genres+listOf(selected)).filter{it.isNotBlank()}.distinct().sorted()).forEach { genre ->
-            val active=genre==selected
-            val chip=Button(this).apply {
-                text=genre.ifBlank{"Alle"};contentDescription=text.toString();isAllCaps=false;textSize=14f
-                setTextColor(Color.WHITE);minWidth=0;minimumWidth=0;minHeight=0;minimumHeight=0
-                setPadding(dp(20),0,dp(20),0);stateListAnimator=null;elevation=0f
-                isFocusable=true;background=glassBackground(active,false)
-                setOnFocusChangeListener{v,focused->v.background=glassBackground(active,focused);if(focused)scroll.smoothScrollTo((v.left-scroll.width/2+v.width/2).coerceAtLeast(0),0)}
-                setOnClickListener{if(!active){libraryGenres[genreKey(title)]=genre;reload()}}
-            }
-            chips.addView(chip,LinearLayout.LayoutParams(-2,dp(42)).apply{marginEnd=dp(10)})
-            if(active)selectedChip=chip
+        rail.removeAllViews()
+        rail.setPadding(dp(6),dp(6),dp(6),dp(6))
+        val anchor=Button(this).apply {
+            text="Genre · ${selected.ifBlank{"Alle"}}  ▾"
+            isAllCaps=false;textSize=15f;setSingleLine(true);includeFontPadding=false
+            minWidth=0;minimumWidth=0;setPadding(dp(18),0,dp(18),0)
+            background=glassBackground(selected.isNotBlank(),false)
+            setTextColor(Color.WHITE);stateListAnimator=null
+            setOnFocusChangeListener { v,focused -> v.background=glassBackground(selected.isNotBlank(),focused) }
         }
-        fun update(){val max=(chips.width-scroll.width).coerceAtLeast(0);left.alpha=if(scroll.scrollX>0)1f else .3f;right.alpha=if(scroll.scrollX<max)1f else .3f}
-        scroll.setOnScrollChangeListener{_,_,_,_,_->update()}
-        rail.post {selectedChip?.let{scroll.scrollTo((it.left-scroll.width/2+it.width/2).coerceAtLeast(0),0);if(restoreFocus)it.requestFocus()};update()}
+        rail.addView(anchor,LinearLayout.LayoutParams(-2,dp(44)))
+        anchor.setOnClickListener {
+            val options=(listOf("")+(genres+listOf(selected)).filter{it.isNotBlank()}.distinct().sorted())
+            val list=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))
+            }
+            val scroll=android.widget.ScrollView(this).apply {
+                isVerticalScrollBarEnabled=true
+                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xF52A2540.toInt(),0xFA171624.toInt())).apply {
+                    cornerRadius=dp(16).toFloat();setStroke(dp(1),0x66C5B7FF)
+                }
+                clipToOutline=true;addView(list)
+            }
+            val popup=android.widget.PopupWindow(scroll,dp(240),
+                minOf(dp(360),resources.displayMetrics.heightPixels/2),true).apply {
+                isOutsideTouchable=true
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                elevation=dp(12).toFloat()
+            }
+            var selectedButton:Button?=null
+            options.forEach { genre ->
+                val button=Button(this).apply {
+                    text=genre.ifBlank{"Alle"};isAllCaps=false;textSize=15f
+                    gravity=Gravity.CENTER_VERTICAL or Gravity.START
+                    minWidth=0;minimumWidth=0;setPadding(dp(16),0,dp(12),0)
+                    setTextColor(Color.WHITE);stateListAnimator=null
+                    background=glassBackground(genre==selected,false)
+                    setOnFocusChangeListener { v,focused -> v.background=glassBackground(genre==selected,focused) }
+                    setOnClickListener {
+                        popup.dismiss()
+                        if(genre!=selected){libraryGenres[genreKey(title)]=genre;reload()}
+                    }
+                }
+                list.addView(button,LinearLayout.LayoutParams(-1,dp(42)).apply{bottomMargin=dp(4)})
+                if(genre==selected)selectedButton=button
+            }
+            popup.setOnDismissListener { if(anchor.isAttachedToWindow)anchor.requestFocus() }
+            popup.showAsDropDown(anchor,0,dp(6))
+            selectedButton?.let { button -> list.post { button.requestFocus();scroll.scrollTo(0,button.top-dp(8)) } }
+        }
+        if(restoreFocus)anchor.post { if(anchor.isAttachedToWindow)anchor.requestFocus() }
     }
     private fun showLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""

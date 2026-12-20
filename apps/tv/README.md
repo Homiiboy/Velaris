@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.5.0**, versionCode 14.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.0**, versionCode 15.
 
 ## Unified Profiles
 
@@ -19,7 +19,10 @@ Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über
 - Detailseiten, Sammlungen, Staffeln und Episoden.
 - Media3/ExoPlayer mit Clean-Minimal-Steuerung, Audio, Untertiteln, Qualität, 10-Sekunden-Sprüngen und Media-Segment-Skips.
 - Automatische nächste Folge und Rückkehr zur vorherigen Kategorie beim Schließen des Players.
-- D-Pad-Navigation, Fokusanimation und lokal gespeicherte Einstellungen.
+- D-Pad-Navigation mit vollständig sichtbaren Kategorien und eigenständigen Seitenpfeilen.
+- Glass-Genre-Auswahl für Filme, Serien, Anime und Anime Filme.
+- Kompaktes Folgen-Popup unten rechts in den letzten zehn Sekunden mit Vorschaubild, Titel, Abspielen und Schließen. Der Countdown erscheint bei aktivierter Automatik.
+- Fokusanimation und lokal gespeicherte Einstellungen.
 
 ## Build und Installation
 

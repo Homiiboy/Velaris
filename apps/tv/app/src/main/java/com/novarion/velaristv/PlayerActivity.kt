@@ -62,6 +62,10 @@ class PlayerActivity : Activity() {
     private var nextOverlay: Button? = null
     private var nextEpisodeLabel = ""
     private var nextEpisodeImage: ImageView? = null
+    private var nextCard: LinearLayout? = null
+    private var nextTitle: TextView? = null
+    private var nextCountdown: TextView? = null
+    private var dismissedFor = ""
     private var nextResolvedFor = ""
     private var autoNextEnabled = true
     private var lastPlaybackLabel = "Auto"
@@ -162,25 +166,90 @@ class PlayerActivity : Activity() {
         root.addView(playbackTimeText, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
             marginEnd = 34; bottomMargin = 42
         })
-        nextOverlay=Button(this).apply {
-            text="Nächste Folge";textSize=17f;isAllCaps=false
-            styleMinimalAction(this)
-            visibility=View.GONE
-            setOnClickListener { playNextEpisodeNow() }
+        // A compact end-of-episode card, independent of the transport controls.
+        fun cardBackground(focused:Boolean=false)=GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xF52A2540.toInt(),0xFA171624.toInt())
+        ).apply {
+            cornerRadius=playerPx(12).toFloat()
+            setStroke(playerPx(if(focused)2 else 1),if(focused)Color.WHITE else 0x80C5B7FF.toInt())
         }
-        root.addView(nextOverlay,FrameLayout.LayoutParams(420,90,android.view.Gravity.END or android.view.Gravity.BOTTOM).apply{marginEnd=42;bottomMargin=140})
-        nextEpisodeImage=ImageView(this).apply{
-            scaleType=ImageView.ScaleType.CENTER_CROP
-            visibility=View.GONE
-            background=GradientDrawable().apply {
-                setColor(0xFF202027.toInt())
-                cornerRadius=12f
-            }
+        nextCard=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            background=cardBackground()
             clipToOutline=true
+            visibility=View.GONE
+            elevation=playerPx(8).toFloat()
+        }
+        val thumb=FrameLayout(this).apply {setBackgroundColor(0xFF28223F.toInt())}
+        nextEpisodeImage=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.CENTER_CROP
             isFocusable=false
         }
-        root.addView(nextEpisodeImage,FrameLayout.LayoutParams(105,90,android.view.Gravity.END or android.view.Gravity.BOTTOM).apply{
-            marginEnd=357;bottomMargin=140
+        thumb.addView(nextEpisodeImage,FrameLayout.LayoutParams(-1,-1))
+        nextCountdown=TextView(this).apply {
+            textSize=12f;typeface=Typeface.DEFAULT_BOLD
+            gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+            background=GradientDrawable().apply {
+                shape=GradientDrawable.OVAL;setColor(0xDD141121.toInt())
+                setStroke(playerPx(2),0xFFB49BFF.toInt())
+            }
+        }
+        thumb.addView(nextCountdown,FrameLayout.LayoutParams(playerPx(28),playerPx(28),
+            Gravity.TOP or Gravity.END).apply{topMargin=playerPx(6);marginEnd=playerPx(6)})
+        nextCard!!.addView(thumb,LinearLayout.LayoutParams(-1,playerPx(72)))
+        val details=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;setPadding(playerPx(10),playerPx(7),playerPx(10),playerPx(6))
+        }
+        details.addView(TextView(this).apply {
+            text="NÄCHSTE FOLGE";textSize=10f;letterSpacing=.10f
+            typeface=Typeface.DEFAULT_BOLD;setTextColor(0xFFC1AFFF.toInt())
+        })
+        nextTitle=TextView(this).apply {
+            textSize=15f;typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
+            maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
+            setPadding(0,playerPx(3),0,playerPx(5))
+        }
+        details.addView(nextTitle,LinearLayout.LayoutParams(-1,-2))
+        nextOverlay=Button(this).apply {
+            text="▶  Abspielen";textSize=13f;isAllCaps=false;includeFontPadding=false
+            minHeight=0;minimumHeight=0;setPadding(playerPx(4),0,playerPx(4),0)
+            stateListAnimator=null;setTextColor(Color.WHITE)
+            fun style(focused:Boolean) {
+                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF7654E5.toInt(),0xFF5032B1.toInt())).apply {
+                    cornerRadius=playerPx(7).toFloat()
+                    setStroke(playerPx(if(focused)2 else 1),if(focused)Color.WHITE else 0xFFBCA6FF.toInt())
+                }
+            }
+            style(false)
+            setOnFocusChangeListener { _,focused -> style(focused) }
+            setOnClickListener { playNextEpisodeNow() }
+        }
+        details.addView(nextOverlay,LinearLayout.LayoutParams(-1,playerPx(32)))
+        details.addView(Button(this).apply {
+            text="Schließen";textSize=11f;isAllCaps=false;includeFontPadding=false
+            minHeight=0;minimumHeight=0;stateListAnimator=null
+            setTextColor(0xFFD8D1E8.toInt())
+            fun style(focused:Boolean) {
+                background=GradientDrawable().apply {
+                    cornerRadius=playerPx(6).toFloat()
+                    setColor(Color.TRANSPARENT)
+                    if(focused)setStroke(playerPx(2),Color.WHITE)
+                }
+            }
+            style(false)
+            setOnFocusChangeListener { _,focused -> style(focused) }
+            setOnClickListener {
+                dismissedFor=itemId
+                nextCard?.visibility=View.GONE
+                playerView.requestFocus()
+            }
+        },LinearLayout.LayoutParams(-1,playerPx(26)))
+        nextCard!!.addView(details,LinearLayout.LayoutParams(-1,-2))
+        root.addView(nextCard,FrameLayout.LayoutParams(playerPx(220),-2,
+            Gravity.END or Gravity.BOTTOM).apply {
+            marginEnd=playerPx(40);bottomMargin=playerPx(72)
         })
         // Keep the proven Media3 controller for playback/seek, and add focus-safe
         // premium quick actions. These appear only while controls are shown.
@@ -302,9 +371,9 @@ class PlayerActivity : Activity() {
             }
             override fun onPlaybackStateChanged(state:Int) {
                 if(state==Player.STATE_ENDED) {
-                    nextOverlay?.visibility=View.GONE
+                    nextCard?.visibility=View.GONE
                     reportStoppedOnce()
-                    if(nextItemId.isNotBlank() && autoNextEnabled) {
+                    if(nextItemId.isNotBlank() && autoNextEnabled && dismissedFor!=itemId) {
                         val upcoming=nextItemId
                         itemId=upcoming
                         stoppedReported=false;sessionStarted=false
@@ -358,10 +427,9 @@ class PlayerActivity : Activity() {
 
     private fun preparePlayback(exo:ExoPlayer,id:String,resumeTicks:Long,forceCompatible:Boolean=false) {
         synchronized(mediaSegments){mediaSegments.clear()}
-        nextOverlay?.visibility=View.GONE
+        dismissedFor=""
+        nextCard?.visibility=View.GONE
         activeSegment=null
-        nextOverlay?.visibility=View.GONE
-        nextEpisodeImage?.visibility=View.GONE
         skipIntroButton?.visibility=View.GONE
         loadMediaSegments(id)
         val request=++playbackRequestSerial
@@ -406,8 +474,7 @@ class PlayerActivity : Activity() {
             runOnUiThread {
                 if(itemId.isNotBlank() && nextItemId==id && !isFinishing){
                     nextEpisodeImage?.setImageBitmap(bitmap)
-                    if(bitmap!=null && nextOverlay?.visibility==View.VISIBLE)
-                        nextEpisodeImage?.visibility=View.VISIBLE
+                    // The thumbnail remains optional; the card works without an image.
                 }
             }
         }
@@ -418,7 +485,7 @@ class PlayerActivity : Activity() {
         val exo=player
         if(target.isBlank() || exo==null)return
         reportStoppedOnce()
-        nextOverlay?.visibility=View.GONE
+        nextCard?.visibility=View.GONE
         nextItemId=""
         itemId=target
         stoppedReported=false
@@ -429,18 +496,18 @@ class PlayerActivity : Activity() {
 
     private fun updateNextOverlay() {
         val exo=player ?: return
-        val button=nextOverlay ?: return
+        val card=nextCard ?: return
         val total=exo.duration
         val remaining=if(total>0L && total!=C.TIME_UNSET)total-exo.currentPosition else Long.MAX_VALUE
-        if(nextItemId.isBlank()||remaining !in 1..90_000L) {
-            if(button.visibility==View.VISIBLE)button.visibility=View.GONE
-            nextEpisodeImage?.visibility=View.GONE
+        if(nextItemId.isBlank() || dismissedFor==itemId || remaining !in 1..10_000L) {
+            if(card.visibility==View.VISIBLE)card.visibility=View.GONE
             return
         }
-        val seconds=((remaining+999L)/1000L).coerceAtLeast(1L)
-        button.text="▶  Nächste Folge\n${nextEpisodeLabel.ifBlank{"Jetzt weiterschauen"}} · ${seconds}s"
-        if(button.visibility!=View.VISIBLE)button.visibility=View.VISIBLE
-        if(nextEpisodeImage?.drawable!=null)nextEpisodeImage?.visibility=View.VISIBLE
+        val seconds=((remaining+999L)/1000L).coerceIn(1L,10L)
+        nextCountdown?.visibility=if(autoNextEnabled)View.VISIBLE else View.GONE
+        nextCountdown?.text=seconds.toString()
+        nextTitle?.text=nextEpisodeLabel.ifBlank { "Jetzt weiterschauen" }
+        if(card.visibility!=View.VISIBLE)card.visibility=View.VISIBLE
     }
 
     // Resolve the actual next episode from this series, rather than guessing an ID.
@@ -476,8 +543,7 @@ class PlayerActivity : Activity() {
                 if(itemId==id && nextResolvedFor==id && !isFinishing && !isDestroyed) {
                     nextItemId=following
                     nextEpisodeLabel=label
-                    nextOverlay?.visibility=View.GONE
-                    nextEpisodeImage?.visibility=View.GONE
+                    nextCard?.visibility=View.GONE
                     nextEpisodeImage?.setImageDrawable(null)
                     if(following.isNotBlank())loadNextEpisodeThumbnail(following)
                 }

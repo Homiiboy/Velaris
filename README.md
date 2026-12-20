@@ -13,7 +13,7 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **4.5.0** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **4.6.0** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **4.5.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **4.5.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
@@ -187,3 +187,12 @@ Gemeinsames Design für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. **Player
 Design-Tokens: neutraler Verlauf `#ffffff24 → #ffffff06 → #b4b4d321`, Kontur `#ffffff36`, Symbol `#e1e1e7`, Pill-Radius 28, runde Symbole 50 %, weißer Fokusrahmen. Themefarben bleiben dynamisch. Web nutzt CSS, Android native Drawables, Smartphone native Komponenten; Tkinter approximiert Glas durch deckende Flächen und Konturen. Medienposter und Player bleiben eigenständige Oberflächen.
 
 Die Design-Tabelle beschreibt den Zielstandard; vollständige Geräteabnahme und Prüfung aller Sondercontrols stehen aus.
+
+## TV 4.6.0 – Navigation und Folgen-Popup
+
+- Die gemeinsame TV-Navigation zeigt vollständige Kategorien auf jeder Seite. Mit den Pfeilen und der Fernbedienung lassen sich weitere Kategorien aufrufen.
+- Fokusflächen der Startseiten-Aktionen erhalten zusätzlichen Platz.
+- Filme, Serien, Anime und Anime Filme verwenden einen kompakten Glass-Genre-Auswahldialog.
+- Zehn Sekunden vor Folgenende erscheint unten rechts eine kompakte Karte mit Vorschaubild, Folgentitel und bei aktivierter Automatik einem Countdown. Die nächste Folge kann sofort gestartet oder für diese Folge abgewählt werden.
+
+Die Änderungen betreffen die native TV-App. Die übrigen Plattformen behalten ihren bisherigen Stand. Die Sichtprüfung auf einem realen Fernseher steht aus.
