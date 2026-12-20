@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.2**, versionCode 17.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.3**, versionCode 18.
 
 ## Unified Profiles
 
@@ -47,7 +47,7 @@ Bei abweichender Signatur ist ein direktes Update nicht möglich. Eine Deinstall
 
 ## Jellyfin
 
-Beim ersten Start die erreichbare Jellyfin-Adresse eingeben, z. B. `http://192.168.1.50:8096`. Ein Velaris-Web-Server ist nicht erforderlich.
+Beim ersten Start ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Bei Bedarf kann sie geändert werden. Nach dem Verbinden speichert die App die Adresse lokal. Ein Velaris-Web-Server ist nicht erforderlich.
 
 Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern die Segmente bereitstehen. Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die INFO-Taste, soweit auf der Fernbedienung verfügbar.
 
@@ -73,3 +73,7 @@ Die Serienansicht und die zugehörige Suche grenzen Anime anhand der erkannten A
 Serien und Filme blenden Titel aus den erkannten Anime-, Cartoon- und Animationsbibliotheken aus. Cartoons schließen Anime aus. Animation schließt Anime und Cartoons aus. Explizite Genre-Tags werden ebenfalls berücksichtigt. Ohne passende Bibliotheksnamen oder Genre-Tags kann Velaris Titel nicht sicher zuordnen.
 
 Auf der Startseite beendet die Zurück-Taste die App unmittelbar und entfernt den Android-Task. Auf Unterseiten bleibt die bisherige Zurück-Navigation erhalten.
+
+## Standardserver
+
+TV 4.6.3 verwendet bei einer Neuinstallation `http://192.168.254.74:8097` aus dem gemeinsamen Design und als lokalen Fallback. Bereits gespeicherte Serveradressen bleiben erhalten.
