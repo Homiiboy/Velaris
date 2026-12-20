@@ -42,7 +42,7 @@ jobs:
           gradle-version: "9.6.0"
 
       - name: Build and lint debug APK
-        run: gradle :app:lintDebug :app:assembleDebug --stacktrace
+        run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

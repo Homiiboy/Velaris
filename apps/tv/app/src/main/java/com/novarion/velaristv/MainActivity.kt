@@ -1725,6 +1725,39 @@ class MainActivity : Activity() {
         }
         if(restoreFocus)anchor.post { if(anchor.isAttachedToWindow)anchor.requestFocus() }
     }
+    private fun libraryId(views:List<JSONObject>,section:String):String =
+        views.firstOrNull { TvLibraryPolicy.matchesLibrary(section,it.optString("Name")) }
+            ?.optString("Id").orEmpty()
+
+    // Jellyfin's unscoped Series query includes anime libraries as well.
+    // Membership also handles anime without an Anime genre in their metadata.
+    private val animeMembership=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,Set<String>>>()
+    private fun animeSeriesIds(views:List<JSONObject>):Set<String> {
+        val folders=views.filter { TvLibraryPolicy.matchesLibrary("Anime",it.optString("Name")) }
+            .map { it.optString("Id") }.filter { it.isNotBlank() }.distinct().sorted()
+        if(folders.isEmpty())return emptySet()
+        val key="$server|$userId|${folders.joinToString(",")}"
+        val now=android.os.SystemClock.elapsedRealtime()
+        animeMembership[key]?.let { (time,ids) -> if(now-time<60_000L)return ids }
+        val ids=folders.flatMap { folder ->
+            catalogItems("/Users/$userId/Items?ParentId=$folder&Recursive=true&IncludeItemTypes=Series")
+                .map { it.optString("Id") }.filter { it.isNotBlank() }
+        }.toSet()
+        animeMembership[key]=now to ids
+        return ids
+    }
+
+    private fun regularSeriesOnly(data:List<JSONObject>,views:List<JSONObject>):List<JSONObject> {
+        val animeIds=animeSeriesIds(views)
+        return data.filter { item ->
+            val genres=item.optJSONArray("Genres")
+            val names=if(genres==null) emptyList() else (0 until genres.length()).map { genres.optString(it) }
+            TvLibraryPolicy.isRegularSeries(item.optString("Id"),names,animeIds)
+        }
+    }
+
+    private fun seriesParent(views:List<JSONObject>):String = libraryId(views,"Serien")
+
     private fun showLibrary(title:String, type:String, refresh:Boolean=false) {
         activeSection=title;activeCollectionId=""
         if(!refresh)rememberBack { showHome() }
@@ -1742,9 +1775,13 @@ class MainActivity : Activity() {
         showAppPage(ScrollView(this).apply { addView(root) })
         io.execute {
             try {
-                val genres=if(filterable) loadGenres(type) else emptyList()
+                val views=if(title=="Serien")items("/Users/$userId/Views") else emptyList()
+                val parent=if(title=="Serien")seriesParent(views) else ""
+                val genres=if(filterable) loadGenres(type,parent) else emptyList()
                 val suffix=genreSuffix(selected)
-                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
+                val scope=if(parent.isBlank()) "" else "ParentId=$parent&"
+                val raw=catalogItems("/Users/$userId/Items?${scope}Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
+                val data=if(title=="Serien")regularSeriesOnly(raw,views) else raw
                 runOnUiThread {
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading)
@@ -1883,7 +1920,9 @@ class MainActivity : Activity() {
             val task=Runnable {
                 if(valid(g,q))io.execute {
                     try {
-                        val results=items(searchPath(q,false,fromSection,fromCollection,mode,12))
+                        val raw=items(searchPath(q,false,fromSection,fromCollection,mode,50))
+                        val results=if(fromSection=="Serien" && fromCollection.isBlank())
+                            regularSeriesOnly(raw,items("/Users/$searchUser/Views")).take(12) else raw.take(12)
                         runOnUiThread {
                             if(!valid(g,q))return@runOnUiThread
                             suggestions.removeAllViews()
@@ -1984,20 +2023,8 @@ class MainActivity : Activity() {
             })
             if(mode=="Ungesehen")queryParts.add("Filters=IsUnplayed")
         } else {
-            val aliases=when(scope) {
-                "Anime" -> listOf("anime","animes","animeserien","animeseries")
-                "Anime Filme" -> listOf("animemovies","animefilme","animefilms")
-                "Animation" -> listOf("animation","animations","animationsfilme")
-                "Cartoons" -> listOf("cartoons","cartoon","zeichentrick","zeichentrickfilme")
-                "Filme" -> listOf("filme","movies","movie")
-                "Serien" -> listOf("serien","series","tvshows","shows")
-                else -> emptyList()
-            }
-            fun norm(name:String)=java.text.Normalizer.normalize(name.lowercase(),java.text.Normalizer.Form.NFD)
-                .replace(Regex("[\\u0300-\\u036f]"),"")
-                .replace(Regex("[^a-z0-9]"),"")
             val folder=items("/Users/$userId/Views")
-                .firstOrNull { aliases.contains(norm(it.optString("Name"))) }
+                .firstOrNull { TvLibraryPolicy.matchesLibrary(scope,it.optString("Name")) }
             val id=folder?.optString("Id").orEmpty()
             if(id.isNotBlank())queryParts.add("ParentId=$id")
             else if(scope!="Filme" && scope!="Serien")queryParts.add("ParentId=00000000000000000000000000000000")
@@ -2028,7 +2055,9 @@ class MainActivity : Activity() {
         val mode=searchMode
         io.execute {
             try {
-                val data=catalogItems(searchPath(query,person,scope,collectionId,mode,150))
+                val raw=catalogItems(searchPath(query,person,scope,collectionId,mode,150))
+                val data=if(scope=="Serien" && collectionId.isBlank())
+                    regularSeriesOnly(raw,items("/Users/$userId/Views")) else raw
                 runOnUiThread {
                     val root=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL

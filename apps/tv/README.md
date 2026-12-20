@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.0**, versionCode 15.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 4.6.1**, versionCode 16.
 
 ## Unified Profiles
 
@@ -63,3 +63,7 @@ Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern di
 Der Quellcode ist aktualisiert; APK-Build und Abnahme der neuen Funktionen auf echten Geräten sind separat zu prüfen.
 
 [Zur Projektübersicht](../../README.md)
+
+## Serien und Anime
+
+Die Serienansicht und die zugehörige Suche grenzen Anime anhand der erkannten Anime-Bibliotheken und expliziter Anime-Genres aus. Die Bibliothek „Serien“ wird bevorzugt als Quelle verwendet. Für nicht gekennzeichnete Titel außerhalb der Anime-Bibliotheken ist keine automatische Einordnung möglich.
