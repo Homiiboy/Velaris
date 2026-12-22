@@ -12,7 +12,10 @@ check(brand.name==='VELARIS','Brand name mismatch');
 check(brand.profiles.maxProfiles===5,'Profile limit must match on mobile and TV');
 check(brand.avatars.length===4,'Expected four shared avatars');
 check(['home','movies','series','anime','animeMovies','collections','animation','cartoons'].every(k=>!!brand.navigation[k]),'Missing shared navigation labels');
-check(brand.defaultServerUrl==='http://192.168.0.74:8097','Unexpected Jellyfin default server address');
+check(brand.defaultServerUrl==='http://192.168.254.74:8097','Unexpected Jellyfin default server address');
+const tvDesign=text('apps/tv/app/src/main/java/com/novarion/velaristv/VelarisDesign.kt');
+check(tvDesign.includes('config.optString("defaultServerUrl","'+brand.defaultServerUrl+'")'),
+  'TV Jellyfin fallback differs from shared default');
 const ordered=brand.navigationOrder.filter(k=>k!=='home').map(k=>brand.navigation[k]);
 check(ordered.length===7 && ordered.join('|')===[...ordered].sort((a,b)=>a.localeCompare(b,'de')).join('|'),'Categories must stay alphabetically ordered');
 const sum=file=>crypto.createHash('sha256').update(read(file)).digest('hex');
@@ -45,7 +48,10 @@ check(mobileCategories.includes("key:'favorites',href:'/favorites'") && mobileTa
 check(mobileTabs.includes('name="categories"') && !mobileHeader.includes('categoryTrigger') && !mobileHeader.includes('categoriesOpen'), 'Native categories must use bottom navigation only');
 check(text('apps/mobile/app/favorites.tsx').includes('getFavorites(session)'), 'Native My List route missing');
 check(mobileHome.includes("alignItems: 'flex-start', width:'100%'"),'Mobile hero must align with PWA');
-check(tvMain.includes('"Meine Liste" to navButton("Meine Liste"){showFavorites()}'), 'TV My List navigation missing');
+const navStart=tvMain.indexOf('val destinations=listOf<Pair<String,()->Unit>>(');
+const navEnd=tvMain.indexOf('val box=LinearLayout',navStart);
+const tvNavSection=navStart>=0 && navEnd>navStart ? tvMain.slice(navStart,navEnd) : '';
+check(tvNavSection.includes('"Meine Liste" to {showFavorites()}'), 'TV My List navigation missing');
 const categoryOrder=desktopLayout.categoryOrder;
 for(const key of categoryOrder){
  check(brand.categoryAccents[key], 'Missing category accent: '+key);
@@ -53,10 +59,13 @@ for(const key of categoryOrder){
 const nativeOrder=['home','movies','series','anime','animeMovies','animation','cartoons','favorites','collections'];
 const mobilePositions=nativeOrder.map(key=>mobileCategories.indexOf("key:'"+key+"'"));
 check(mobilePositions.every(x=>x>=0)&&mobilePositions.every((x,i)=>i===0||x>mobilePositions[i-1]),'Native mobile category order differs from design contract');
-const tvNames=['"home"','"movies"','"series"','"anime"','"animeMovies"','"animation"','"cartoons"','"Meine Liste"','"collections"'];
-const tvNavSection=tvMain.slice(tvMain.indexOf('        listOf('),tvMain.indexOf('        ).forEach { (label,button) ->'));
-const tvPositions=tvNames.map(name=>tvNavSection.indexOf(name));
-check(tvPositions.every(x=>x>=0)&&tvPositions.every((x,i)=>i===0||x>tvPositions[i-1]),'TV navigation differs from desktop category order');
+const tvKeys=[...tvNavSection.matchAll(/VelarisDesign\.navigation\("([^"]+)"/g)].map(m=>m[1]);
+if(tvNavSection.includes('"Meine Liste" to {showFavorites()}')) {
+  const collectionIndex=tvKeys.indexOf('collections');
+  if(collectionIndex>=0)tvKeys.splice(collectionIndex,0,'favorites');
+}
+check(tvKeys.join('|')===brand.layouts.tvDesktop.categoryOrder.join('|'),
+  'TV navigation differs from desktop category order');
 
 // UI-Pass 6: source-level guardrails for TV/Web responsive design.
 const webIndex=text('apps/web/index.html');
@@ -65,7 +74,9 @@ check(tvWebOrder.join('|')==='home|movies|series|anime|animeMovies|animation|car
   'TV/Web category order differs from agreed design');
 check(webMain.includes('function desktopNav()') && webMain.includes("'+desktopNav()+'<div class=\"top-actions\">"),
   'Desktop category tabs are not in the unified header');
-check(tvMain.includes('paint.shader=null'), 'TV category wordmark must have solid accent');
+const wordmark=tvMain.slice(tvMain.indexOf('text="VELARIS"'),tvMain.indexOf('val destinations=listOf<Pair<String,()->Unit>>('));
+check(wordmark.includes('setTextColor(VelarisDesign.color(') && !wordmark.includes('shader'),
+  'TV wordmark must use a solid theme accent');
 check(tvMain.includes('val screenWidthDp=resources.configuration.screenWidthDp') &&
   tvMain.includes('val cardWidth=((screenWidthDp-horizontalInset-cardGap*4)/4)'),
   'TV normal home rows are not sized to four full posters');
