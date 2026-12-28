@@ -65,3 +65,26 @@ body,.shell,.page,.details-screen,.auth-wrap,.profiles-screen{background:var(--b
 .shell .p8-option,.shell .profile-editor,.shell .genre-filter,.shell .genre-select,.shell .category-panel,.shell .episode,.shell .quality-badge{border-color:var(--edge)!important}
 .shell .quality-badge,.shell .episode img,.shell .episode-placeholder,.shell .skeleton-poster,.shell .skeleton-banner{background:var(--surface-raised)!important;color:var(--text-primary)!important}
 .shell .genre-filter button.selected,.shell .genre-chip.selected,.shell .genre-filter button.active{background:var(--surface-raised)!important;color:var(--accent)!important}
+/* Approved Cinema home composition, populated solely with the active Jellyfin profile. */
+.cinema-greeting{margin:18px 3.5% 8px}
+.cinema-greeting h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;margin:0;font-weight:750;color:var(--text-primary)}
+.cinema-hero-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,26%);gap:16px;margin:12px 3.5% 28px;align-items:stretch}
+.shell .cinema-hero-grid .hero-stage{margin:0;min-width:0}
+.cinema-next{display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0;padding:16px;background:var(--surface);border:1px solid var(--edge);border-radius:24px;color:var(--text-primary)}
+.cinema-next h2{font-size:16px;line-height:1.25;margin:0;letter-spacing:-.02em}
+.cinema-next-art{position:relative;display:grid;place-items:center;overflow:hidden;aspect-ratio:16/10;width:100%;border-radius:14px;background:var(--surface-raised);border:1px solid var(--edge);color:var(--text-primary)}
+.cinema-next-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cinema-next-art span{position:relative;z-index:1;border:1px solid #ffffff50;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:#0007;backdrop-filter:blur(8px)}
+.cinema-next-copy h3{font-size:19px;margin:2px 0 5px;line-height:1.2}
+.cinema-next-copy p,.cinema-next-time{color:var(--text-secondary);font-size:12px;margin:4px 0}
+.cinema-next-track{height:4px;background:var(--surface-raised);border-radius:4px;overflow:hidden;margin-top:12px}
+.cinema-next-track i{height:100%;background:var(--accent);display:block}
+.cinema-next-time{display:flex;justify-content:space-between;gap:4px}
+.cinema-next-play{border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:750;padding:12px}
+.cinema-nav-icon{display:inline-grid;place-items:center;width:22px;flex-shrink:0;margin-right:8px;color:var(--text-secondary)}
+@media(max-width:1250px){.cinema-hero-grid{grid-template-columns:minmax(0,1fr) minmax(174px,25%)}}
+@media(min-width:1050px){.shell .cinema-hero-grid .hero.hero-cinematic-v41{min-height:390px;height:clamp(390px,35vw,540px);max-height:540px;padding-left:28px;padding-right:24px}.shell .cinema-hero-grid .hero-cinematic-v41 .hero-copy{width:100%;max-width:100%}.shell .cinema-hero-grid .hero-cinematic-v41 .hero-copy h1{font-size:clamp(32px,3.8vw,60px)}}
+@media(max-width:1049px){.cinema-hero-grid{display:block}.cinema-next{display:none}.cinema-nav-icon{display:none}}
+@media(max-width:849px){.cinema-greeting{margin:16px 16px 8px}.cinema-hero-grid{margin:8px 12px 14px}.shell .cinema-hero-grid .hero-stage{margin:0}}
+.cinema-next-copy h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+@media(max-width:390px){.shell>.top{padding-inline:10px!important;gap:4px!important}.shell>.top .category-logo{min-width:85px!important}.shell>.top .top-actions .pill{min-width:30px!important;width:30px;padding:4px!important}}

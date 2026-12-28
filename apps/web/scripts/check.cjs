@@ -539,3 +539,8 @@ assert(/velaris-shell-v\d+-web-pwa-5\.0\.0/.test(sw),
 assert(fs.existsSync(path.join(root,'RELEASE_3.0.0.md')),
  'Stable release notes must be present');
 console.log('Velaris Web & iPhone PWA: 5.0.0 Cinema version contract passed.');
+
+// Cinema home uses the active user and actual Jellyfin resume/media data, never prototype fixtures.
+for(const token of ['function cinemaNextPanel(item)','visibleResume=p8Prefs().hidden.includes','cinema-greeting','cinema-hero-grid','safeHeroAction(\'play\',nextTitle)'])assert(runtime.includes(token),'Cinema home guard missing: '+token);
+assert(fs.readFileSync(path.join(root,'cinema.css'),'utf8').includes('.cinema-next-art'),'Cinema next-title surface missing');
+console.log('Velaris 5.0: active profile, next-title card and existing playback path verified.');

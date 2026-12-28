@@ -156,7 +156,7 @@ function p8Wire(){app.querySelectorAll('[data-item]').forEach(b=>{const item=[..
 const VELARIS_CATEGORIES=[['home','Start'],['movies','Filme'],['series','Serien'],['anime','Anime'],['animeMovies','Anime Filme'],['animation','Animation'],['cartoons','Cartoons'],['favorites','Meine Liste'],['collections','Sammlungen'],['youtube','YouTube']];
 const VELARIS_MOBILE_TABS=['home','categories','favorites','profile'];
 function desktopNav(){
- const button=([id,label])=>'<button data-tab="'+id+'" type="button" aria-label="'+label+'" aria-current="'+(state.tab===id?'page':'false')+'" class="'+(state.tab===id?'selected':'')+'"><span>'+label+'</span></button>';
+ const button=([id,label])=>'<button data-tab="'+id+'" type="button" aria-label="'+label+'" aria-current="'+(state.tab===id?'page':'false')+'" class="'+(state.tab===id?'selected':'')+'"><span class="cinema-nav-icon" aria-hidden="true">'+(glyphs[id]||'•')+'</span><span>'+label+'</span></button>';
  return '<nav class="tabs desktop-navigation" aria-label="Medienkategorien">'+VELARIS_CATEGORIES.map(button).join('')+'</nav>';
 }
 function mobileNav(){
@@ -238,13 +238,19 @@ function row(title,items,key=''){
 }
 
 function section(items,title){layout('<main class="page category-page"><header class="category-heading"><h1>VELARIS '+esc(title.toLocaleUpperCase('de-DE'))+'</h1><p>Entdecke '+esc(title)+' in deiner Mediathek</p></header>'+(items.length?'<div class="grid">'+items.map(post).join('')+'</div>':'<div class="empty">Hier sind noch keine Medien vorhanden.</div>')+'</main>');wireItems()}
+function cinemaNextPanel(item){
+ if(!item)return '';
+ const progress=playbackPercent(item),src=image(item,'Backdrop',600)||image(item,'Primary',360),minutes=remainingMinutes(item)??runtimeMinutes(item);
+ const subtitle=[item.Type==='Episode'?item.SeriesName:item.Type==='Series'?'Serie':'Film',item.Type==='Episode'&&item.ParentIndexNumber!=null&&item.IndexNumber!=null?'S'+item.ParentIndexNumber+' · E'+item.IndexNumber:item.ProductionYear].filter(Boolean).join(' · ');
+ return '<aside class="cinema-next"><h2>Dein nächster Titel</h2><button type="button" class="cinema-next-art" data-next-action="play" aria-label="'+esc(item.Name)+' abspielen">'+(src?'<img src="'+esc(src)+'" alt="" loading="lazy">':'')+'<span aria-hidden="true">▶</span></button><div class="cinema-next-copy"><h3>'+esc(item.Name)+'</h3><p>'+esc(subtitle)+'</p><div class="cinema-next-track"><i style="width:'+Math.max(0,Math.min(100,progress))+'%"></i></div><div class="cinema-next-time"><span>'+Math.round(progress)+'% gesehen</span><span>'+(minutes==null?'':minutes+' Min.')+'</span></div></div><button type="button" class="cinema-next-play" data-next-action="play">▶ '+(progress>0?'Fortsetzen':'Abspielen')+'</button></aside>';
+}
 function render(){stopHero();if(!session())return auth();
  const categoryLabels={movies:'Filme',series:'Serien',anime:'Anime',animeMovies:'Anime Filme',animation:'Animation',cartoons:'Cartoons'};
  if(state.tab==='youtube')return globalThis.VelarisYouTube.show();
  if(state.tab==='favorites')return section(state.favorites,'Meine Liste');
  if(state.tab==='collections')return section(state.collections||[],'Sammlungen');
  if(categoryLabels[state.tab])return section(state.categories[state.tab]||[],categoryLabels[state.tab]);
- const featured=state.items.filter(i=>i.BackdropImageTags?.length).slice(0,6);if(!featured.length&&state.items[0])featured.push(state.items[0]);heroIndex=Math.min(heroIndex,Math.max(0,featured.length-1));const h=featured.length?'<section class="hero-stage" aria-label="Im Rampenlicht"><div id="hero-mount"></div><div class="hero-dots" id="hero-dots" role="group" aria-label="Highlights"></div></section>':'<main class="page"><h1>Willkommen bei Velaris</h1><p>Jellyfin hat für diese Anmeldung keine Filme oder Serien an Velaris zurückgegeben.</p><p class="hint" id="catalog-status">'+esc(state.catalogStatus||'API-Abfrage ohne Treffer')+'</p><button type="button" class="primary" id="catalog-retry">Mediathek erneut laden</button></main>';layout(h+'<div class="rows">'+p8HomeRows()+'</div><div class="install">Tipp: In Safari über Teilen → Zum Home-Bildschirm hinzufügen kannst du Velaris wie eine App starten.</div>');wireItems();if(!featured.length){const retry=app.querySelector('#catalog-retry');if(retry)retry.onclick=load;return;}const mount=app.querySelector('#hero-mount'),dots=app.querySelector('#hero-dots');const heroAction=async(action,item)=>{
+ const featured=state.items.filter(i=>i.BackdropImageTags?.length).slice(0,6);if(!featured.length&&state.items[0])featured.push(state.items[0]);heroIndex=Math.min(heroIndex,Math.max(0,featured.length-1));const h=featured.length?'<section class="hero-stage" aria-label="Im Rampenlicht"><div id="hero-mount"></div><div class="hero-dots" id="hero-dots" role="group" aria-label="Highlights"></div></section>':'<main class="page"><h1>Willkommen bei Velaris</h1><p>Jellyfin hat für diese Anmeldung keine Filme oder Serien an Velaris zurückgegeben.</p><p class="hint" id="catalog-status">'+esc(state.catalogStatus||'API-Abfrage ohne Treffer')+'</p><button type="button" class="primary" id="catalog-retry">Mediathek erneut laden</button></main>';const visibleResume=p8Prefs().hidden.includes('resume')?[]:state.resume;const nextTitle=visibleResume.find(item=>item.Id!==featured[heroIndex]?.Id)||visibleResume[0]||featured[1]||featured[0];const homeContent=featured.length?'<div class="cinema-greeting"><h1>Hallo, '+esc(session().name||"Velaris")+'</h1></div><div class="cinema-hero-grid">'+h+cinemaNextPanel(nextTitle)+'</div>':h;layout(homeContent+'<div class="rows">'+p8HomeRows()+'</div><div class="install">Tipp: In Safari über Teilen → Zum Home-Bildschirm hinzufügen kannst du Velaris wie eine App starten.</div>');wireItems();if(!featured.length){const retry=app.querySelector('#catalog-retry');if(retry)retry.onclick=load;return;}const mount=app.querySelector('#hero-mount'),dots=app.querySelector('#hero-dots');const heroAction=async(action,item)=>{
  if(action==='details')return detail(item.Id);
  if(action!=='play')return;
  if(item.Type!=='Series')return play(item);
@@ -267,6 +273,7 @@ const safeHeroAction=(action,item)=>{
   if(result&&typeof result.catch==='function')result.catch(error=>showHeroError(error));
  }catch(error){showHeroError(error)}
 };
+app.querySelectorAll('[data-next-action]').forEach(button=>button.onclick=()=>{if(nextTitle)safeHeroAction('play',nextTitle)});
 const showHeroError=error=>{
  console.error('Velaris hero action failed',error);
  const target=mount.querySelector('#hero-action-error');
