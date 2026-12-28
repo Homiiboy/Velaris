@@ -11,7 +11,9 @@ import threading
 import time
 import math
 import uuid
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit, parse_qsl
 from urllib.request import Request, urlopen
@@ -40,6 +42,13 @@ _OWNER_LOCKS = {}
 _SESSION_APP = {}
 _PERSISTENT = set()  # Explicitly connected device IDs; stop media is not disconnect.
 _MEDIA_ITEMS = {}
+_DISCONNECTED_AT = {}
+_RECONNECT_AT = {}
+_RESUME_POINTS = {}  # (user, item) -> (position, monotonic timestamp); no tokens.
+_CAST_LISTENERS = {}
+_CAST_EVENTS = {}
+_RECONNECT_GRACE = 90
+_RESUME_TTL = 1800
 _THEMES = {'purple','green','yellow','red','orange','blue'}
 _DEFAULT_RECEIVER = "CC1AD845"
 
@@ -74,22 +83,34 @@ _CAST_PROFILE = {
 }
 
 
+def cast_device_id(device_id):
+    return "velaris-cast-" + uuid.uuid5(uuid.NAMESPACE_URL, str(device_id)).hex
+
+
 def cast_auth(token, device_id):
     return {"X-Emby-Token": token, "X-Emby-Authorization":
-            'MediaBrowser Client="Velaris Cast", Device="Chromecast", DeviceId="velaris-cast-' +
-            uuid.uuid5(uuid.NAMESPACE_URL, str(device_id)).hex + '", Version="4.5.0"'}
+            'MediaBrowser Client="Velaris Cast", Device="Chromecast", DeviceId="' +
+            cast_device_id(device_id) + '", Version="4.5.0"'}
 
 
-def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None, device_id="bridge"):
+def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None, device_id="bridge",
+                           source_id=None, force_reencode=False):
+    # Jellyfin applies stream indices to the selected MediaSourceId. For a
+    # recovery load keep the HLS timeline at zero and seek via Cast LOAD.
+    # A new PlaySessionId gives the transcoder a fresh output directory.
+    transcode_only = force_reencode or audio is not None or subtitle is not None
     body = json.dumps({
         "UserId": user_id,
         "IsPlayback": True,
         "AutoOpenLiveStream": True,
-        "EnableDirectPlay": True,
-        "EnableDirectStream": True,
+        "EnableDirectPlay": not transcode_only,
+        "EnableDirectStream": not transcode_only,
         "EnableTranscoding": True,
+        "AllowVideoStreamCopy": not force_reencode,
+        "AllowAudioStreamCopy": not force_reencode,
         "MaxStreamingBitrate": 12_000_000,
         "DeviceProfile": _CAST_PROFILE,
+        **({"MediaSourceId": source_id} if source_id else {}),
         **({"AudioStreamIndex": audio} if audio is not None else {}),
         **({"SubtitleStreamIndex": subtitle} if subtitle is not None else {}),
     }).encode("utf-8")
@@ -106,7 +127,8 @@ def jellyfin_playback_info(item_id, user_id, token, audio=None, subtitle=None, d
         return json.load(response)
 
 
-def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
+def cast_media_source(item_id, token, playback, audio=None, subtitle=None, device_id="bridge",
+                      force_reencode=False):
     """Return LAN URL and receiver MIME; never return an unplayable source path."""
     sources = playback.get("MediaSources") or []
     if not sources:
@@ -115,17 +137,21 @@ def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
     source_id = source.get("Id") or ""
     session_id = playback.get("PlaySessionId") or ""
     container = str(source.get("Container") or "").lower()
-    codecs = {str(track.get("Type") or "").lower():
-              str(track.get("Codec") or "").lower()
-              for track in (source.get("MediaStreams") or [])
-              if track.get("Type") in ("Video", "Audio")}
+    streams = source.get("MediaStreams") or []
+    video = next((t for t in streams if t.get("Type") == "Video"), {})
+    audio_tracks = [t for t in streams if t.get("Type") == "Audio"]
+    default_audio = source.get("DefaultAudioStreamIndex")
+    audio_track = next((t for t in audio_tracks if default_audio is not None and
+                        t.get("Index") == default_audio), audio_tracks[0] if audio_tracks else {})
+    codecs = {"video": str(video.get("Codec") or "").lower(),
+              "audio": str(audio_track.get("Codec") or "").lower()}
     can_direct = (
         source.get("SupportsDirectPlay") is not False
         and container in ("mp4", "m4v", "mov")
         and codecs.get("video") == "h264"
         and codecs.get("audio") in ("aac", "mp3")
     )
-    if can_direct and audio is None and subtitle is None:
+    if can_direct and audio is None and subtitle is None and not force_reencode:
         params = {"Static": "true", "api_key": token}
         if source_id:
             params["MediaSourceId"] = source_id
@@ -135,7 +161,7 @@ def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
         return url, "video/mp4", "Direct Play"
 
     transcoding = source.get("TranscodingUrl") or ""
-    if transcoding and audio is None and subtitle is None:
+    if transcoding:
         # A negotiated path is trusted only if it belongs to our Jellyfin
         # server. Never send credentials to an external playback endpoint.
         parts = urlsplit(urljoin(JELLYFIN_LOCAL + "/", transcoding))
@@ -161,7 +187,10 @@ def cast_media_source(item_id, token, playback, audio=None, subtitle=None):
     params = {
         "api_key": token, "VideoCodec": "h264", "AudioCodec": "aac",
         "TranscodingContainer": "ts", "MaxStreamingBitrate": "12000000",
+        "DeviceId": cast_device_id(device_id),
     }
+    if force_reencode:
+        params.update(AllowVideoStreamCopy="false", AllowAudioStreamCopy="false")
     if audio is not None:
         params["AudioStreamIndex"] = audio
     if subtitle is not None:
@@ -247,6 +276,11 @@ def stop_discovery():
             _PERSISTENT.clear()
             _SESSION_APP.clear()
             _MEDIA_ITEMS.clear()
+            _DISCONNECTED_AT.clear()
+            _RECONNECT_AT.clear()
+            _RESUME_POINTS.clear()
+            _CAST_LISTENERS.clear()
+            _CAST_EVENTS.clear()
         for cast in casts:
             try:
                 if cast.socket_client.is_alive():
@@ -266,7 +300,10 @@ def device_for(device_id, user_id, allow_new=False):
         owner = _ACTIVE.get(device_id)
     if cast is None:
         raise ValueError("Chromecast nicht gefunden. Bitte Geräte erneut suchen.")
-    if owner is not None and not session_alive(device_id, cast):
+    # A dead socket is not proof that the receiver stopped playing. Keep the
+    # owner and media state while the transport is being re-established.
+    if (owner is not None and transport_alive(cast) and receiver_app(cast)
+            and _SESSION_APP.get(device_id) != receiver_app(cast)):
         forget_session(device_id)
         owner = None
     if owner is not None and owner != user_id:
@@ -286,45 +323,141 @@ def owner_lock(user_id):
         return _OWNER_LOCKS.setdefault(user_id, threading.RLock())
 
 
+def transport_alive(cast):
+    return bool(cast is not None and cast.socket_client.is_alive())
+
+
+class CastStateListener:
+    """Snapshot state transitions without blocking PyChromecast's socket thread."""
+    def __init__(self, device_id, cast):
+        self.device_id = device_id
+        self.cast = cast
+
+    def new_media_status(self, status):
+        if getattr(status, "player_state", None) not in ("PAUSED", "PLAYING"):
+            return
+        custom = getattr(status, "media_custom_data", None)
+        snapshot = SimpleNamespace(
+            player_state=status.player_state,
+            content_id=getattr(status, "content_id", None),
+            media_custom_data=dict(custom) if isinstance(custom, dict) else {},
+            media_session_id=getattr(status, "media_session_id", None),
+            adjusted_current_time=getattr(status, "adjusted_current_time", None),
+            current_time=getattr(status, "current_time", None),
+        )
+        with _LOCK:
+            if _DEVICES.get(self.device_id) is self.cast and self.device_id in _ACTIVE:
+                _CAST_EVENTS.setdefault(self.device_id, deque(maxlen=32)).append(snapshot)
+
+
+def watch_cast_status(device_id, cast):
+    controller = cast.media_controller
+    register = getattr(controller, "register_status_listener", None)
+    if not register:
+        return
+    with _LOCK:
+        previous = _CAST_LISTENERS.get(device_id)
+        if previous is not None and previous.cast is cast:
+            return
+        listener = CastStateListener(device_id, cast)
+        register(listener)
+        _CAST_LISTENERS[device_id] = listener
+        _CAST_EVENTS.pop(device_id, None)
+
+
+def consume_cast_events(device_id):
+    with _LOCK:
+        events = list(_CAST_EVENTS.pop(device_id, ()))
+    entry = _MEDIA_ITEMS.get(device_id)
+    if not entry:
+        return
+    for status in events:
+        if not matches_cast_media(entry, status):
+            continue
+        # Preserve the pause anchor until the worker can reload the stream.
+        if status.player_state == "PLAYING" and entry.get("is_hls") and entry.get("last_state") == "PAUSED":
+            continue
+        capture_status_position(entry, status)
+
+
+def new_cast_transport(device_id, cast):
+    """Replace a stopped Python thread without discarding the receiver session.
+
+    Call under the device lock. Never launch or quit the receiver here.
+    """
+    browser = _DISCOVERY_BROWSER
+    if browser is None:
+        raise RuntimeError("Chromecast-Erkennung ist nicht verfügbar.")
+    replacement = pychromecast.get_chromecast_from_cast_info(
+        cast.cast_info, browser.zc, tries=1, timeout=8
+    )
+    try:
+        replacement.wait(timeout=12)
+        if not transport_alive(replacement):
+            raise RuntimeError("Chromecast-Verbindung beendet.")
+    except Exception:
+        if transport_alive(replacement):
+            replacement.disconnect(timeout=2)
+        raise
+    with _LOCK:
+        _DEVICES[device_id] = replacement
+    watch_cast_status(device_id, replacement)
+    LOG.info("Reconnected Chromecast transport for %s", device_id)
+    return replacement
+
+
 def connected_cast(device_id, user_id):
-    """Call only under the device lock; Python threads cannot be restarted."""
+    """Call under the device lock. A stopped socket thread cannot be restarted."""
     cast = device_for(device_id, user_id, allow_new=True)
-    for attempt in range(2):
-        client = cast.socket_client
-        if client.ident is not None and not client.is_alive():
-            with _LOCK:
-                _ACTIVE.pop(device_id, None)
-                _PERSISTENT.discard(device_id)
-                _SESSION_APP.pop(device_id, None)
-                _MEDIA_ITEMS.pop(device_id, None)
-                cast = pychromecast.get_chromecast_from_cast_info(
-                    cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
-                )
-                _DEVICES[device_id] = cast
-            LOG.info("Recreated stopped Chromecast connection for %s", device_id)
-        try:
-            cast.wait(timeout=12)
-            if not cast.socket_client.is_alive():
-                raise RuntimeError("Chromecast connection ended")
+    if cast.socket_client.ident is not None and not transport_alive(cast):
+        return new_cast_transport(device_id, cast)
+    try:
+        cast.wait(timeout=12)
+        if not transport_alive(cast):
+            raise RuntimeError("Chromecast connection ended")
+        watch_cast_status(device_id, cast)
+        return cast
+    except RuntimeError as exc:
+        if "threads can only be started once" not in str(exc).lower():
+            raise
+        return new_cast_transport(device_id, cast)
+
+
+def maintain_cast_connection(device_id):
+    """Reattach to an existing receiver after transport loss, with backoff."""
+    cast = _DEVICES.get(device_id)
+    if session_alive(device_id, cast):
+        _DISCONNECTED_AT.pop(device_id, None)
+        _RECONNECT_AT.pop(device_id, None)
+        return cast
+    now = time.monotonic()
+    since = _DISCONNECTED_AT.setdefault(device_id, now)
+    if now - since > _RECONNECT_GRACE:
+        remember_resume(device_id, None)
+        forget_session(device_id)
+        return None
+    if cast is None or now - _RECONNECT_AT.get(device_id, -float("inf")) < 10:
+        return None
+    _RECONNECT_AT[device_id] = now
+    try:
+        if not transport_alive(cast):
+            cast = new_cast_transport(device_id, cast)
+        if session_alive(device_id, cast):
+            _DISCONNECTED_AT.pop(device_id, None)
+            _RECONNECT_AT.pop(device_id, None)
+            refresh_cast_status(cast)
             return cast
-        except RuntimeError as exc:
-            if attempt or "threads can only be started once" not in str(exc).lower():
-                raise
-            # A socket may terminate between is_alive() and wait().
-            with _LOCK:
-                _ACTIVE.pop(device_id, None)
-                _PERSISTENT.discard(device_id)
-                _SESSION_APP.pop(device_id, None)
-                cast = pychromecast.get_chromecast_from_cast_info(
-                    cast.cast_info, _DISCOVERY_BROWSER.zc, tries=1, timeout=8
-                )
-                _DEVICES[device_id] = cast
-            LOG.info("Recreated Chromecast after thread restart race for %s", device_id)
-    raise RuntimeError("Chromecast konnte nicht verbunden werden.")
+        # A different foreground app means the receiver was taken over.
+        if transport_alive(cast) and receiver_app(cast):
+            remember_resume(device_id, None)
+            forget_session(device_id)
+    except Exception as exc:
+        LOG.info("Cast reconnect pending for %s: %s", device_id, type(exc).__name__)
+    return None
 
 
 def receiver_app(cast):
-    status = cast.status
+    status = getattr(cast, "status", None)
     return getattr(status, "app_id", None)
 
 
@@ -359,7 +492,7 @@ def launch_receiver(cast, device_id=None):
 
 
 def session_alive(device_id, cast):
-    if not cast.socket_client.is_alive():
+    if not transport_alive(cast):
         return False
     expected = _SESSION_APP.get(device_id)
     return bool(expected and receiver_app(cast) == expected)
@@ -383,6 +516,23 @@ def report_cast(entry, event, position, paused=False):
     except (URLError, OSError, ValueError) as exc:
         LOG.warning("Cast Jellyfin report failed event=%s error=%s", event or "Start", type(exc).__name__)
     return False
+
+
+def stop_cast_encoding(entry):
+    """Stop only this Cast transcode, never other sessions on the device."""
+    report = entry.get("report", {})
+    session_id = report.get("PlaySessionId")
+    if report.get("PlayMethod") != "Transcode" or not session_id:
+        return
+    params = urlencode({"DeviceId": cast_device_id(entry["device_id"]),
+                        "PlaySessionId": session_id})
+    req = Request(JELLYFIN_LOCAL + "/Videos/ActiveEncodings?" + params, method="DELETE",
+                  headers=cast_auth(entry["token"], entry["device_id"]))
+    try:
+        with urlopen(req, timeout=3):
+            pass
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        LOG.info("Cast encoding cleanup failed: %s", type(exc).__name__)
 
 
 def matches_cast_media(entry, status):
@@ -409,50 +559,134 @@ def matches_cast_media(entry, status):
         return False
 
 
-def refresh_cast_status(cast):
+def same_cast_session(entry, status):
+    if matches_cast_media(entry, status):
+        return True
+    custom = getattr(status, "media_custom_data", None)
+    if isinstance(custom, dict) and custom.get("velarisLoadId"):
+        return False
+    session = getattr(status, "media_session_id", None)
+    return session is not None and session == entry.get("media_session")
+
+
+def refresh_cast_status(cast, wait=False):
     if cast is None:
         return
     try:
-        cast.media_controller.update_status()
+        if wait:
+            response = threading.Event()
+            cast.media_controller.update_status(callback_function=lambda *_: response.set())
+            response.wait(timeout=2)
+        else:
+            cast.media_controller.update_status()
     except Exception as exc:
         LOG.debug("Cast status request failed: %s", type(exc).__name__)
 
 
-def sync_cast_progress(device_id, cast, final=False):
+def capture_cast_position(entry, cast):
+    """Only trust a position belonging to this LOAD, never a previous stream."""
+    status = cast.media_controller.status if cast is not None else None
+    return capture_status_position(entry, status)
+
+
+def capture_status_position(entry, status):
+    if entry.get("needs_reload"):
+        return False
+    state = getattr(status, "player_state", None)
+    if not matches_cast_media(entry, status) or state not in ("PLAYING", "PAUSED", "BUFFERING"):
+        return False
+    position = getattr(status, "adjusted_current_time", None)
+    if position is None:
+        position = getattr(status, "current_time", None)
+    if state != "BUFFERING" and isinstance(position, (int, float)) and math.isfinite(position):
+        duration = entry.get("duration") or float("inf")
+        entry["position"] = min(duration, max(0, position))
+    media_session = getattr(status, "media_session_id", None)
+    if media_session is not None:
+        entry["media_session"] = media_session
+    entry["observed"] = True
+    if state != "BUFFERING":
+        entry["last_state"] = state
+    return True
+
+
+def remember_resume(device_id, cast):
+    entry = _MEDIA_ITEMS.get(device_id)
+    if not entry:
+        return
+    capture_cast_position(entry, cast)
+    position, duration = entry.get("position", 0), entry.get("duration", 0)
+    if not entry.get("observed") or position <= 0 or (duration and position >= duration - 5):
+        return
+    now = time.monotonic()
+    with _LOCK:
+        for key, (_, at) in list(_RESUME_POINTS.items()):
+            if now - at > _RESUME_TTL:
+                _RESUME_POINTS.pop(key, None)
+        _RESUME_POINTS[(entry["user_id"], entry["itemId"])] = (position, now)
+
+
+def resume_position(user_id, item_id, item, from_start=False):
+    if from_start:
+        return 0
+    with _LOCK:
+        cached = _RESUME_POINTS.get((user_id, item_id))
+    if cached and time.monotonic() - cached[1] <= _RESUME_TTL:
+        return cached[0]
+    return max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000)
+
+
+def sync_cast_progress(device_id, cast, final=False, stop_encoding=True):
     entry = _MEDIA_ITEMS.get(device_id)
     if not entry or "report" not in entry:
+        return
+    if (entry.get("needs_reload") or entry.get("load_failed")) and not final:
         return
     status = cast.media_controller.status if cast is not None else None
     state = getattr(status, "player_state", None)
     matched = matches_cast_media(entry, status)
-    media_session = getattr(status, "media_session_id", None)
-    if matched and state in ("PLAYING", "PAUSED", "BUFFERING"):
-        if media_session is not None:
-            entry["media_session"] = media_session
-        position = getattr(status, "adjusted_current_time", None)
-        if position is None:
-            position = getattr(status, "current_time", None)
-        if isinstance(position, (int, float)) and math.isfinite(position):
-            entry["position"] = max(0, position)
-        entry["observed"] = True
+    same_session = same_cast_session(entry, status)
+    if not final and not entry.get("observed"):
+        result = entry.get("load_result", {})
+        active = matched and state in ("PLAYING", "PAUSED", "BUFFERING")
+        timed_out = time.monotonic() - entry.get("loaded_at", time.monotonic()) > 60
+        if not active and (result.get("ok") is False or timed_out or
+                (matched and state == "IDLE" and getattr(status, "idle_reason", None) == "ERROR")):
+            entry["needs_reload" if entry.get("recovery_load") else "load_failed"] = True
+            for old in entry.pop("pending_encodings", []):
+                stop_cast_encoding(old)
+            stop_cast_encoding(entry)
+            return
+    if capture_cast_position(entry, cast):
+        for old in entry.pop("pending_encodings", []):
+            stop_cast_encoding(old)
         if not entry["started"]:
             entry["started"] = report_cast(entry, "", entry["position"], state == "PAUSED")
         if entry["started"] and not final:
             report_cast(entry, "/Progress", entry["position"], state == "PAUSED")
-    elif not final and not (entry.get("observed") and state == "IDLE"):
+    elif (not final and entry.get("is_hls") and entry.get("last_state") == "PAUSED"
+          and state == "IDLE" and same_session and getattr(status, "idle_reason", None) == "ERROR"):
+        # A transcoder can expire while paused. Keep the last confirmed
+        # position so Resume can negotiate a fresh stream.
+        entry["needs_reload"] = True
+        return
+    elif not final and not (entry.get("observed") and state == "IDLE" and same_session):
         if time.monotonic() - entry.get("last_diagnostic", 0) >= 30:
             entry["last_diagnostic"] = time.monotonic()
             LOG.info("Cast progress waiting state=%s media_match=%s content_present=%s",
                      state, matched, bool(getattr(status, "content_id", None)))
         return
-    if final or (entry.get("observed") and state == "IDLE"):
-        same_session = matched or (media_session is not None and media_session == entry.get("media_session"))
+    if final or (entry.get("observed") and state == "IDLE" and same_session):
         if same_session and state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED":
             entry["position"] = entry["duration"] or entry["position"]
         if entry.get("observed"):
             if not entry["started"]:
                 entry["started"] = report_cast(entry, "", entry["position"])
             report_cast(entry, "/Stopped", entry["position"])
+        if stop_encoding:
+            for old in entry.get("pending_encodings", []):
+                stop_cast_encoding(old)
+            stop_cast_encoding(entry)
         _MEDIA_ITEMS.pop(device_id, None)
 
 
@@ -461,28 +695,33 @@ def progress_worker():
     while True:
         time.sleep(5)
         with _LOCK:
-            ids = list(_MEDIA_ITEMS)
+            ids = list(_ACTIVE)
         for key in ids:
             try:
                 with device_lock(key):
-                    cast = _DEVICES.get(key)
-                    alive = cast is not None and session_alive(key, cast)
-                    if alive:
-                        refresh_cast_status(cast)
-                    if alive:
-                        smart_cast_tick(key, cast)
-                    sync_cast_progress(key, cast, final=not alive)
+                    cast = maintain_cast_connection(key)
+                    if cast is None:
+                        continue
+                    refresh_cast_status(cast)
+                    consume_cast_events(key)
+                    recover_external_resume(key, cast)
+                    smart_cast_tick(key, cast)
+                    sync_cast_progress(key, cast)
             except Exception as exc:
                 LOG.warning("Cast progress synchronization failed: %s", type(exc).__name__)
 
 
 def forget_session(device_id):
-    sync_cast_progress(device_id, _DEVICES.get(device_id), final=True)
+    cast = _DEVICES.get(device_id)
+    sync_cast_progress(device_id, cast if session_alive(device_id, cast) else None, final=True)
     with _LOCK:
         _ACTIVE.pop(device_id, None)
         _PERSISTENT.discard(device_id)
         _SESSION_APP.pop(device_id, None)
         _MEDIA_ITEMS.pop(device_id, None)
+        _DISCONNECTED_AT.pop(device_id, None)
+        _RECONNECT_AT.pop(device_id, None)
+        _CAST_EVENTS.pop(device_id, None)
 
 
 def release_other_sessions(user_id, keep):
@@ -496,8 +735,12 @@ def release_other_sessions(user_id, keep):
                     continue
                 cast = _DEVICES.get(key)
             if cast is not None and session_alive(key, cast):
-                sync_cast_progress(key, cast, final=True)
+                refresh_cast_status(cast, wait=True)
+                remember_resume(key, cast)
                 cast.quit_app()
+                sync_cast_progress(key, None, final=True)
+            else:
+                remember_resume(key, None)
             forget_session(key)
 
 
@@ -568,23 +811,63 @@ def skip_segment(cast, entry, kind=None):
     end = min(segment["end"], entry.get("duration") or segment["end"])
     if end <= position:
         return False
-    cast.media_controller.seek(end)
+    seek_cast(cast, end)
     entry["skipped"].add(key)
     LOG.info("Cast skipped %s to %.1fs", segment["type"], end)
     return True
 
 
+def seek_cast(cast, position):
+    controller = cast.media_controller
+    status = controller.status
+    if getattr(status, "player_state", None) != "PAUSED":
+        controller.seek(position)
+        return
+    # pychromecast.seek() always requests PLAYBACK_START. Preserve pause.
+    session_id = getattr(status, "media_session_id", None)
+    if session_id is None:
+        raise ValueError("Keine aktive Medien-Sitzung.")
+    response = threading.Event()
+    result = []
+    def completed(success, _data):
+        result.append(success)
+        response.set()
+    controller.send_message({"type": "SEEK", "mediaSessionId": session_id,
+                             "currentTime": position, "resumeState": "PLAYBACK_PAUSE"},
+                            inc_session_id=True, callback_function=completed)
+    if not response.wait(timeout=10) or not result[0]:
+        raise RuntimeError("Position konnte nicht geändert werden.")
+
+
 def start_cast_media(device_id, user_id, token, item_id, audio=None, subtitle=None, theme="purple",
-                     prefs=None, changing=False, from_start=False):
+                     prefs=None, changing=False, from_start=False, position_override=None,
+                     force_reencode=False, autoplay=None):
     prefs = playback_prefs(prefs)
+    previous = _MEDIA_ITEMS.get(device_id, {}) if changing else {}
+    cast = connected_cast(device_id, user_id)
+    if changing:
+        capture_cast_position(previous, cast)
+    else:
+        old = _MEDIA_ITEMS.get(device_id)
+        if old:
+            capture_cast_position(old, cast)
+    if position_override is not None:
+        position = max(0, position_override)
+    elif changing:
+        position = previous.get("position", 0)
+    else:
+        position = None
+    if autoplay is None:
+        autoplay = not (changing and previous.get("last_state") == "PAUSED")
     item = jellyfin_get("/Users/" + quote(user_id) + "/Items/" + quote(item_id), token)
     if item.get("Type") not in ("Movie", "Episode"):
         raise ValueError("Nur Filme und Episoden können abgespielt werden.")
     check_cast_jellyfin_url()
-    cast = connected_cast(device_id, user_id)
     # Select a playable receiver source before sending LOAD. The TV
     # fetches it over LAN; the PWA's Tailscale URL is not usable there.
-    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle, device_id)
+    source_id = previous.get("report", {}).get("MediaSourceId")
+    playback = jellyfin_playback_info(item_id, user_id, token, audio, subtitle, device_id,
+                                     source_id=source_id, force_reencode=force_reencode)
     streams = (playback.get("MediaSources") or [{}])[0].get("MediaStreams") or []
     tracks = [{"index": t.get("Index"), "type": t.get("Type"), "name": t.get("DisplayTitle") or t.get("Language") or str(t.get("Index"))}
               for t in streams if t.get("Type") in ("Audio", "Subtitle") and isinstance(t.get("Index"), int)]
@@ -592,28 +875,48 @@ def start_cast_media(device_id, user_id, token, item_id, audio=None, subtitle=No
         raise ValueError("Audiospur nicht verfügbar.")
     if subtitle is not None and subtitle != -1 and not any(t["index"] == subtitle and t["type"] == "Subtitle" for t in tracks):
         raise ValueError("Untertitel nicht verfügbar.")
-    url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle)
-    position = max(0, getattr(cast.media_controller.status, "current_time", 0) or 0) if changing else (0 if from_start else max(0, (item.get("UserData", {}).get("PlaybackPositionTicks") or 0) / 10000000))
+    url, mime, mode = cast_media_source(item_id, token, playback, audio, subtitle, device_id,
+                                        force_reencode=force_reencode)
+    if position is None:
+        position = resume_position(user_id, item_id, item, from_start)
+    duration = (item.get("RunTimeTicks") or 0) / 10000000
+    if duration:
+        position = min(position, duration)
     LOG.info("Cast media request device=%s mode=%s mime=%s", cast.name, mode, mime)
-    segments = load_segments(item_id, token)
-    episodes = load_episodes(item, user_id, token)
+    segments = previous.get("segments", []) if changing else load_segments(item_id, token)
+    episodes = previous.get("episodes", []) if changing else load_episodes(item, user_id, token)
     target = launch_receiver(cast, device_id)
-    sync_cast_progress(device_id, cast, final=True)
     title = item.get("SeriesName") or item.get("Name", "Velaris")
     subtitle_text = ("S%s E%s · %s" % (item.get("ParentIndexNumber", ""), item.get("IndexNumber", ""), item.get("Name", ""))) if item.get("SeriesName") else ""
     artwork = JELLYFIN_CAST + "/Items/" + quote(item_id) + "/Images/Primary?maxWidth=640"
     load_id = uuid.uuid4().hex
+    load_result = {}
+    def load_completed(success, _data):
+        load_result["ok"] = success
     cast.media_controller.play_media(url, mime, title=title, thumb=artwork,
                                      media_info={"customData": {"theme": theme, "velarisLoadId": load_id}, "metadata": {"metadataType": 0, "title": title, "subtitle": subtitle_text, "images": [{"url": artwork}]}},
                                      current_time=position,
-                                     autoplay=not (changing and getattr(cast.media_controller.status, "player_state", None) == "PAUSED"),
-                                     stream_type="BUFFERED")
+                                     autoplay=autoplay,
+                                     stream_type="BUFFERED", callback_function=load_completed)
+    # Finish the old Jellyfin session using its captured position, even if a
+    # status for the new LOAD has already arrived on the socket.
+    old_entry = _MEDIA_ITEMS.get(device_id, {})
+    pending_encodings = list(old_entry.get("pending_encodings", []))
+    if old_entry:
+        pending_encodings.append({key: old_entry[key] for key in ("report", "token", "device_id")})
+    sync_cast_progress(device_id, None, final=True, stop_encoding=False)
     with _LOCK:
         _ACTIVE[device_id] = user_id
+        _PERSISTENT.add(device_id)
         _SESSION_APP[device_id] = target
+        _RESUME_POINTS.pop((user_id, item_id), None)
         _MEDIA_ITEMS[device_id] = {"itemId": item_id, "tracks": tracks, "audio": audio, "subtitle": subtitle, "theme": theme,
             "title": title, "subtitleText": subtitle_text, "artwork": artwork, "url": url, "token": token,
             "position": position, "duration": (item.get("RunTimeTicks") or 0) / 10000000, "started": False,
+            "is_hls": mime == "application/vnd.apple.mpegurl", "last_state": None,
+            "pending_encodings": pending_encodings,
+            "load_result": load_result, "loaded_at": time.monotonic(),
+            "recovery_load": force_reencode,
             "device_id": device_id, "load_id": load_id, "user_id": user_id,
             "segments": segments, "episodes": episodes, "prefs": prefs, "skipped": set(),
             "report": {"ItemId": item_id, "MediaSourceId": (playback.get("MediaSources") or [{}])[0].get("Id"),
@@ -621,6 +924,41 @@ def start_cast_media(device_id, user_id, token, item_id, audio=None, subtitle=No
                        "CanSeek": True}}
     return {"ok": True, "device": cast.name, "state": "STARTING",
             "mode": mode, "receiver": target, "customReceiver": target != _DEFAULT_RECEIVER}
+
+
+def reload_paused_hls(device_id, cast, entry):
+    """Rebuild an HLS stream at the last confirmed position after a pause.
+
+    Request fresh H.264/AAC encoding to avoid carrying a stale transcoder or
+    source timestamps into the resumed receiver. Cast positions stay on the
+    full media timeline; do not also add a Jellyfin StartTimeTicks offset.
+    """
+    return start_cast_media(
+        device_id, entry["user_id"], entry["token"], entry["itemId"],
+        entry.get("audio"), entry.get("subtitle"), entry.get("theme", "purple"),
+        entry.get("prefs"), changing=True, position_override=entry.get("position", 0),
+        force_reencode=True, autoplay=True
+    )
+
+
+def recover_external_resume(device_id, cast):
+    entry = _MEDIA_ITEMS.get(device_id)
+    if (not entry or entry.get("needs_reload") or not entry.get("is_hls")
+            or entry.get("last_state") != "PAUSED"):
+        return
+    status = cast.media_controller.status
+    if matches_cast_media(entry, status) and getattr(status, "player_state", None) == "PLAYING":
+        try:
+            reload_paused_hls(device_id, cast, entry)
+            LOG.info("Reloaded HLS after receiver-side resume for %s", device_id)
+        except Exception as exc:
+            # Keep the paused position and allow an explicit retry in the PWA.
+            entry["needs_reload"] = True
+            try:
+                cast.media_controller.pause()
+            except Exception:
+                pass
+            LOG.warning("HLS resume recovery failed for %s: %s", device_id, type(exc).__name__)
 
 
 def switch_cast_episode(device_id, cast, entry, episode_id):
@@ -646,7 +984,7 @@ def smart_cast_tick(device_id, cast):
             skip_segment(cast, entry, segment["type"])
     if state == "IDLE" and getattr(status, "idle_reason", None) == "FINISHED" and prefs.get("autoNext"):
         media_session = getattr(status, "media_session_id", None)
-        if not (matches_cast_media(entry, status) or (media_session is not None and media_session == entry.get("media_session"))):
+        if not same_cast_session(entry, status):
             return
         following = next_episode(entry)
         if following:
@@ -704,22 +1042,39 @@ class Handler(BaseHTTPRequestHandler):
                             if _ACTIVE.get(device_id) != user_id:
                                 continue
                             cast = _DEVICES.get(device_id)
-                        if cast is None or not session_alive(device_id, cast):
-                            forget_session(device_id)
-                            continue
-                        status = cast.media_controller.status
+                        connected = session_alive(device_id, cast)
+                        status = cast.media_controller.status if connected else None
+                        entry = _MEDIA_ITEMS.get(device_id, {})
+                        matched = matches_cast_media(entry, status) if entry else False
+                        same_session = (status is not None and
+                            getattr(status, "media_session_id", None) is not None and
+                            getattr(status, "media_session_id", None) == entry.get("media_session"))
+                        state = getattr(status, "player_state", None)
+                        if not connected:
+                            state = "RECONNECTING"
+                        elif entry.get("needs_reload"):
+                            state = "PAUSED"
+                        elif entry.get("load_failed"):
+                            state = "IDLE"
+                        elif entry and not matched and not (same_session and state == "IDLE"):
+                            state = "STARTING"
+                        position = entry.get("position", 0)
+                        if matched and state in ("PLAYING", "PAUSED", "BUFFERING"):
+                            value = getattr(status, "adjusted_current_time", None)
+                            if isinstance(value, (int, float)) and math.isfinite(value):
+                                position = max(0, min(entry.get("duration") or float("inf"), value))
                         persistent = device_id in _PERSISTENT
-                        results.append({"deviceId": device_id, "name": cast.name,
-                                        "connected": True, "persistent": persistent,
-                                        "receiver": receiver_app(cast),
-                                        "state": getattr(status, "player_state", None) or ("IDLE" if persistent else "UNKNOWN"),
-                                        "idleReason": getattr(status, "idle_reason", None),
-                                        "position": getattr(status, "adjusted_current_time", None) or getattr(status, "current_time", None) or 0,
-                                        "itemId": _MEDIA_ITEMS.get(device_id, {}).get("itemId"),
-                                        "title": _MEDIA_ITEMS.get(device_id, {}).get("title"),
-                                        "subtitleText": _MEDIA_ITEMS.get(device_id, {}).get("subtitleText"),
-                                        "artwork": _MEDIA_ITEMS.get(device_id, {}).get("artwork"),
-                                        "duration": getattr(status, "duration", None) or _MEDIA_ITEMS.get(device_id, {}).get("duration", 0),
+                        results.append({"deviceId": device_id, "name": getattr(cast, "name", "Chromecast"),
+                                        "connected": connected, "persistent": persistent,
+                                        "receiver": receiver_app(cast) if connected else _SESSION_APP.get(device_id),
+                                        "state": state or ("IDLE" if persistent else "UNKNOWN"),
+                                        "idleReason": "ERROR" if entry.get("load_failed") else getattr(status, "idle_reason", None),
+                                        "position": position,
+                                        "itemId": entry.get("itemId"),
+                                        "title": entry.get("title"),
+                                        "subtitleText": entry.get("subtitleText"),
+                                        "artwork": entry.get("artwork"),
+                                        "duration": entry.get("duration", 0),
                                         "tracks": _MEDIA_ITEMS.get(device_id, {}).get("tracks", []),
                                         "episodes": _MEDIA_ITEMS.get(device_id, {}).get("episodes", []),
                                         "nextEpisode": next_episode(_MEDIA_ITEMS.get(device_id, {})),
@@ -756,10 +1111,14 @@ class Handler(BaseHTTPRequestHandler):
                         cast = _DEVICES.get(device_id)
                     if owner is not None and owner != user_id:
                         raise PermissionError("Dieses Gerät wird von einem anderen Profil verwendet.")
-                    if owner == user_id and cast is not None and session_alive(device_id, cast):
-                        sync_cast_progress(device_id, cast, final=True)
-                        cast.quit_app()
                     if owner == user_id:
+                        if session_alive(device_id, cast):
+                            refresh_cast_status(cast, wait=True)
+                            remember_resume(device_id, cast)
+                            cast.quit_app()
+                            sync_cast_progress(device_id, None, final=True)
+                        else:
+                            remember_resume(device_id, None)
                         forget_session(device_id)
                     return self.answer(200, {"ok": True})
             if self.path in ("/play", "/tracks"):
@@ -784,12 +1143,19 @@ class Handler(BaseHTTPRequestHandler):
                     if len(item_id) != 32 or not all(c in "0123456789abcdefABCDEF" for c in item_id):
                         raise ValueError("Ungültige Jellyfin-Medien-ID.")
                     prefs = data.get("prefs", previous.get("prefs", {}))
+                    position = data.get("position") if not changing else None
+                    if position is not None and (type(position) not in (int, float)
+                            or not math.isfinite(position) or not 0 <= position <= 86400):
+                        raise ValueError("Ungültige Wiedergabeposition.")
                     return self.answer(200, start_cast_media(device_id, user_id, token, item_id, audio, subtitle,
-                                                            theme, prefs, changing))
+                                                            theme, prefs, changing, position_override=position))
 
             if self.path == "/control":
                 with owner_lock(user_id), device_lock(device_id):
-                    cast = device_for(device_id, user_id)
+                    device_for(device_id, user_id)
+                    cast = connected_cast(device_id, user_id)
+                    if not session_alive(device_id, cast):
+                        raise RuntimeError("Chromecast-Verbindung wird wiederhergestellt.")
                     action = data.get("action")
                     entry = _MEDIA_ITEMS.get(device_id, {})
                     if action in ("nextEpisode", "episode"):
@@ -806,19 +1172,32 @@ class Handler(BaseHTTPRequestHandler):
                         entry["prefs"] = playback_prefs(data.get("prefs"))
                     elif action == "pause":
                         cast.media_controller.pause()
-                        refresh_cast_status(cast)
+                        refresh_cast_status(cast, wait=True)
+                        capture_cast_position(entry, cast)
                     elif action == "resume":
+                        refresh_cast_status(cast, wait=True)
+                        status = cast.media_controller.status
+                        paused = (entry.get("needs_reload") or
+                                  (matches_cast_media(entry, status) and
+                                   getattr(status, "player_state", None) == "PAUSED"))
+                        if entry.get("is_hls") and paused:
+                            return self.answer(200, reload_paused_hls(device_id, cast, entry))
+                        if not entry or not matches_cast_media(entry, status):
+                            raise ValueError("Keine aktive Medienquelle.")
                         cast.media_controller.play()
                     elif action == "stop":
-                        sync_cast_progress(device_id, cast, final=True)
+                        refresh_cast_status(cast, wait=True)
+                        remember_resume(device_id, cast)
+                        capture_cast_position(entry, cast)
                         cast.media_controller.stop()
+                        sync_cast_progress(device_id, None, final=True)
                         if device_id not in _PERSISTENT:
                             forget_session(device_id)
                     elif action == "seek":
                         position = float(data.get("position", 0))
                         if not 0 <= position <= 86400:
                             raise ValueError("Ungültige Position.")
-                        cast.media_controller.seek(position)
+                        seek_cast(cast, position)
                         refresh_cast_status(cast)
                     else:
                         raise ValueError("Unbekannter Wiedergabebefehl.")

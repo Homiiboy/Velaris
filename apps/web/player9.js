@@ -104,7 +104,7 @@ function p9Play(item){
  };
  const stageUpdate=name=>{stage=name;mediaDiagnostic()};
 
- const report=async(type,positionOverride)=>{if(!isAlive()&&type!=='Stopped')return;const pos=Number.isFinite(positionOverride)?positionOverride:(castCtrl?.isCasting()?castCtrl.currentTime():(Number.isFinite(video.currentTime)?video.currentTime:0));try{await api('/Sessions/Playing/'+type,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ItemId:item.Id,PositionTicks:Math.floor(pos*10000000),IsPaused:castCtrl?.isCasting()?castCtrl.remotePaused():video.paused,MediaSourceId:playbackInfo?.MediaSources?.[0]?.Id,PlaySessionId:playbackInfo?.PlaySessionId,PlayMethod:playbackInfo?.MediaSources?.[0]?.TranscodingUrl?'Transcode':'DirectStream'})},currentSession)}catch{}};
+ const report=async(type,positionOverride)=>{if(video.dataset.velarisCastHandoff)return;if(!isAlive()&&type!=='Stopped')return;const pos=Number.isFinite(positionOverride)?positionOverride:(castCtrl?.isCasting()?castCtrl.currentTime():(Number.isFinite(video.currentTime)?video.currentTime:0));try{await api('/Sessions/Playing/'+type,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ItemId:item.Id,PositionTicks:Math.floor(pos*10000000),IsPaused:castCtrl?.isCasting()?castCtrl.remotePaused():video.paused,MediaSourceId:playbackInfo?.MediaSources?.[0]?.Id,PlaySessionId:playbackInfo?.PlaySessionId,PlayMethod:playbackInfo?.MediaSources?.[0]?.TranscodingUrl?'Transcode':'DirectStream'})},currentSession)}catch{}};
  const tryPlay=()=>{
   const request=video.play();
   if(request&&typeof request.catch==='function')request.catch(err=>{
@@ -299,7 +299,7 @@ function p9Play(item){
   onReceiverFailed:()=>{
    if(!isAlive()||typeof VelarisCastBridge==='undefined')return;
    castButton.dataset.bridge='1';
-   VelarisCastBridge.open(item,currentSession,()=>{if(root.isConnected)video.pause()});
+   VelarisCastBridge.open(item,currentSession,VelarisCastBridge.playerHandoff(video,root));
   },
   onStarted:position=>{
    if(!isAlive())return;
@@ -322,7 +322,7 @@ function p9Play(item){
  castButton.onclick=()=>{if(castCtrl?.isCasting()){
   castStatus.textContent='Bereits verbunden. Mit „TV-Wiedergabe beenden“ trennen.';
  }else if(castButton.dataset.bridge==='1'){
-   if(typeof VelarisCastBridge!=='undefined')VelarisCastBridge.open(item,currentSession,()=>{if(root.isConnected)video.pause()});
+   if(typeof VelarisCastBridge!=='undefined')VelarisCastBridge.open(item,currentSession,VelarisCastBridge.playerHandoff(video,root));
   }else void castCtrl.start()};
  castStop.onclick=()=>castCtrl.stop();
  retry.onclick=()=>{

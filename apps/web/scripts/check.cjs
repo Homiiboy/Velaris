@@ -504,8 +504,11 @@ assert(fullscreenCast.includes('class="vfc-cast"'), 'Fullscreen player needs Cas
 assert(fullscreenCast.includes('VelarisCastBridge.open(item,session()'), 'Fullscreen Cast button must open bridge');
 assert(bridgeUi.includes('const hasMedia=!!item?.Id'), 'Cast dialog must allow home device discovery');
 assert(bridgeUi.includes('if(!hasMedia){'), 'Home device selection must not initiate playback');
-assert(bridgeUi.includes("if(state==='PLAYING'&&awaitingMedia&&!localPaused)")&&bridgeUi.includes("if(typeof onStarted==='function')onStarted();"),
- 'Local video should pause only when TV reports successful playback');
+assert(bridgeUi.includes('handoff?.take?.()')&&bridgeUi.includes('{position:handoffPosition}')&&
+ bridgeUi.includes('if(error.status)handoff?.failed?.()'),
+ 'Cast handoff must pause locally at the transferred position and handle rejected requests');
+for(const src of [classic,player,fullscreenCast])assert(src.includes('VelarisCastBridge.playerHandoff(video,root)'),
+ 'All player Cast buttons must transfer the local playback position');
 console.log('Velaris Web: Cast access on Home and player verified.');
 
 

@@ -23,6 +23,7 @@ jobs:
           node --check apps/web/player9.js
           node --check apps/web/sw.js
           node --check apps/web/scripts/check.cjs
+          node --test apps/web/scripts/test-cast-handoff.cjs
       - name: Validate PWA assets and manifest
         run: node apps/web/scripts/check.cjs
       - name: Validate Chromecast Bridge Python and media negotiation

@@ -20,6 +20,8 @@ Host only apps/cast-receiver on HTTPS reachable by the receiver. Register a Cust
 - Connect from home with no media; verify logo and correct receiver ID.
 - Play movie and episode; verify direct play and HLS, receiver network access and CORS.
 - Pause/resume, seek ±10 s, change audio/subtitles while paused and playing; verify position and actual track.
+- Pause an HLS transcode, resume after a long pause and check picture/audio synchronization at the same position. Repeat from the TV remote.
+- Interrupt the sender network connection, reconnect and verify the existing receiver session is retained. Explicitly disconnect, select the same item again and verify the saved position.
 - End naturally, stop manually, invalid stream; verify standby and subsequent playback.
 - Disconnect explicitly; verify receiver exits.
 - Test PWA background/foreground, Wi-Fi loss, device switch, separate profiles and logout.

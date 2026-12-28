@@ -71,7 +71,7 @@ function velarisInstallFullscreenUI(root, video, item) {
  };
  q('.vfc-cast').onclick=()=>{
   if(typeof VelarisCastBridge==='undefined'||!session())return;
-  VelarisCastBridge.open(item,session(),()=>{if(root.isConnected)video.pause()});
+  VelarisCastBridge.open(item,session(),VelarisCastBridge.playerHandoff(video,root));
   display();
  };
  q('.vfc-collapse').onclick=hide;

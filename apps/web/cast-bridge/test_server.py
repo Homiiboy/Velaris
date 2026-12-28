@@ -1,12 +1,18 @@
 """Pure playback selection regression tests; does not need a live Chromecast."""
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import types
 import unittest
 from unittest.mock import patch
 
-sys.modules.setdefault("pychromecast", types.ModuleType("pychromecast"))
+try:
+    import pychromecast
+except ModuleNotFoundError as exc:
+    if exc.name != "pychromecast":
+        raise
+    sys.modules["pychromecast"] = types.ModuleType("pychromecast")
 spec = importlib.util.spec_from_file_location(
     "velaris_cast_server", Path(__file__).with_name("server.py")
 )
@@ -345,6 +351,237 @@ class ReceiverFallbackTests(unittest.TestCase):
         with patch.object(bridge, "_RECEIVER_ID", "CC1AD845"):
             self.assertEqual(bridge.launch_receiver(cast), "CC1AD845")
         self.assertEqual(calls, ["CC1AD845"])
+
+
+class CastResumeTests(unittest.TestCase):
+    def setUp(self):
+        bridge.stop_discovery()
+        self.status = types.SimpleNamespace(
+            content_id="http://server/stream?PlaySessionId=old",
+            media_custom_data={"velarisLoadId": "old-load"},
+            media_session_id=7, player_state="PAUSED", adjusted_current_time=123.5,
+            idle_reason=None,
+        )
+        self.commands = []
+        self.controller = types.SimpleNamespace(
+            status=self.status,
+            play_media=lambda *args, **kwargs: self.commands.append((args, kwargs)),
+        )
+        self.cast = types.SimpleNamespace(
+            name="TV", status=types.SimpleNamespace(app_id="CC1AD845"),
+            socket_client=types.SimpleNamespace(ident=1, is_alive=lambda: True),
+            media_controller=self.controller, wait=lambda **_: None,
+        )
+        self.entry = {
+            "itemId": ITEM, "user_id": "alice", "token": TOKEN, "device_id": "tv",
+            "url": self.status.content_id, "load_id": "old-load", "media_session": 7,
+            "position": 123.5, "duration": 900, "started": True, "observed": True,
+            "is_hls": True, "last_state": "PAUSED", "audio": 2, "subtitle": -1,
+            "report": {"ItemId": ITEM, "MediaSourceId": "source", "PlaySessionId": "old"},
+            "segments": [], "episodes": [], "prefs": {},
+        }
+        bridge._DEVICES["tv"] = self.cast
+        bridge._ACTIVE["tv"] = "alice"
+        bridge._SESSION_APP["tv"] = "CC1AD845"
+        bridge._PERSISTENT.add("tv")
+        bridge._MEDIA_ITEMS["tv"] = self.entry
+
+    def tearDown(self):
+        bridge.stop_discovery()
+
+    def test_selected_tracks_use_negotiated_url_and_source(self):
+        requests = []
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                pass
+            def read(self):
+                return b'{"MediaSources":[]}'
+        def open_request(request, **_):
+            requests.append(request)
+            return Response()
+        with patch.object(bridge, "urlopen", open_request):
+            bridge.jellyfin_playback_info(ITEM, "alice", TOKEN, 2, -1, "tv",
+                                         source_id="source", force_reencode=True)
+        body = json.loads(requests[0].data)
+        self.assertEqual((body["MediaSourceId"], body["AudioStreamIndex"], body["SubtitleStreamIndex"]),
+                         ("source", 2, -1))
+        self.assertFalse(body["EnableDirectPlay"])
+        self.assertFalse(body["AllowVideoStreamCopy"])
+        self.assertFalse(body["AllowAudioStreamCopy"])
+        self.assertNotIn("StartTimeTicks", body)
+        info = {"MediaSources": [{"Id": "source", "TranscodingUrl":
+                "/Videos/" + ITEM + "/master.m3u8?PlaySessionId=new&AudioStreamIndex=2"}]}
+        url, mime, mode = bridge.cast_media_source(ITEM, TOKEN, info, 2, -1, "tv", True)
+        self.assertIn("PlaySessionId=new", url)
+        self.assertIn("AudioStreamIndex=2", url)
+        self.assertIn("api_key=", url)
+        self.assertIn("HLS", mode)
+
+    def test_resume_reloads_at_full_timeline_position_with_new_session(self):
+        item = {"Type": "Movie", "Name": "Film", "RunTimeTicks": 9000000000}
+        info = {"PlaySessionId": "new", "MediaSources": [{"Id": "source",
+                "TranscodingUrl": "/Videos/" + ITEM + "/master.m3u8?PlaySessionId=new",
+                "MediaStreams": [{"Type": "Audio", "Index": 2}]}]}
+        with patch.object(bridge, "jellyfin_get", return_value=item), \
+             patch.object(bridge, "check_cast_jellyfin_url"), \
+             patch.object(bridge, "jellyfin_playback_info", return_value=info) as negotiate, \
+             patch.object(bridge, "report_cast", return_value=True):
+            bridge.reload_paused_hls("tv", self.cast, self.entry)
+        self.assertEqual(negotiate.call_args.kwargs, {"source_id": "source", "force_reencode": True})
+        args, kwargs = self.commands[0]
+        self.assertIn("PlaySessionId=new", args[0])
+        self.assertEqual(kwargs["current_time"], 123.5)
+        self.assertTrue(kwargs["autoplay"])
+        self.assertEqual(bridge._MEDIA_ITEMS["tv"]["report"]["PlaySessionId"], "new")
+        self.assertNotEqual(bridge._MEDIA_ITEMS["tv"]["load_id"], "old-load")
+
+    def test_transport_reconnect_keeps_receiver_and_media(self):
+        self.cast.socket_client.is_alive = lambda: False
+        replacement = types.SimpleNamespace(
+            status=types.SimpleNamespace(app_id="CC1AD845"),
+            socket_client=types.SimpleNamespace(is_alive=lambda: True),
+            media_controller=self.controller, wait=lambda **_: None,
+        )
+        self.cast.cast_info = "info"
+        with patch.object(bridge, "_DISCOVERY_BROWSER", types.SimpleNamespace(zc="zc")), \
+             patch.object(bridge.pychromecast, "get_chromecast_from_cast_info",
+                          return_value=replacement, create=True), \
+             patch.object(bridge, "refresh_cast_status"):
+            self.assertIs(bridge.device_for("tv", "alice"), self.cast)
+            self.assertIs(bridge.maintain_cast_connection("tv"), replacement)
+        self.assertIs(bridge._MEDIA_ITEMS["tv"], self.entry)
+        self.assertEqual(bridge._ACTIVE["tv"], "alice")
+        self.assertEqual(self.commands, [])
+
+    def test_other_receiver_is_not_overridden(self):
+        self.cast.status.app_id = "OTHER"
+        with patch.object(bridge, "report_cast", return_value=True):
+            self.assertIsNone(bridge.maintain_cast_connection("tv"))
+        self.assertNotIn("tv", bridge._ACTIVE)
+        self.assertEqual(self.commands, [])
+
+    def test_paused_hls_error_keeps_position_for_resume(self):
+        self.status.player_state = "IDLE"
+        self.status.idle_reason = "ERROR"
+        bridge.sync_cast_progress("tv", self.cast)
+        self.assertTrue(self.entry["needs_reload"])
+        self.assertEqual(self.entry["position"], 123.5)
+        self.assertIn("tv", bridge._MEDIA_ITEMS)
+
+    def test_external_resume_only_reloads_matching_hls(self):
+        self.status.player_state = "PLAYING"
+        with patch.object(bridge, "reload_paused_hls") as reload:
+            self.status.media_custom_data["velarisLoadId"] = "other"
+            bridge.recover_external_resume("tv", self.cast)
+            reload.assert_not_called()
+            self.status.media_custom_data["velarisLoadId"] = "old-load"
+            bridge.recover_external_resume("tv", self.cast)
+            reload.assert_called_once_with("tv", self.cast, self.entry)
+            self.entry["is_hls"] = False
+            bridge.recover_external_resume("tv", self.cast)
+            self.assertEqual(reload.call_count, 1)
+
+    def test_explicit_disconnect_resume_uses_confirmed_position(self):
+        bridge.remember_resume("tv", self.cast)
+        self.assertEqual(bridge.resume_position("alice", ITEM, {"UserData": {}}), 123.5)
+        self.assertEqual(bridge.resume_position("bob", ITEM, {"UserData": {"PlaybackPositionTicks": 10000000}}), 1)
+        self.assertEqual(bridge.resume_position("alice", ITEM, {}, from_start=True), 0)
+
+    def test_paused_seek_does_not_start_playback(self):
+        def send(message, **kwargs):
+            self.commands.append(message)
+            kwargs["callback_function"](True, None)
+        self.controller.send_message = send
+        bridge.seek_cast(self.cast, 55)
+        self.assertEqual(self.commands[0], {"type": "SEEK", "mediaSessionId": 7,
+                                           "currentTime": 55, "resumeState": "PLAYBACK_PAUSE"})
+
+    def test_unrelated_idle_does_not_finish_current_media(self):
+        self.status.player_state = "IDLE"
+        self.status.media_custom_data = {"velarisLoadId": "other"}
+        self.status.media_session_id = 99
+        self.status.idle_reason = "FINISHED"
+        with patch.object(bridge, "report_cast") as report:
+            bridge.sync_cast_progress("tv", self.cast)
+        report.assert_not_called()
+        self.assertIn("tv", bridge._MEDIA_ITEMS)
+
+    def test_buffering_does_not_erase_pause_position(self):
+        self.status.player_state = "BUFFERING"
+        self.status.adjusted_current_time = 0
+        with patch.object(bridge, "report_cast", return_value=True):
+            bridge.sync_cast_progress("tv", self.cast)
+        self.assertEqual(self.entry["position"], 123.5)
+        self.assertEqual(self.entry["last_state"], "PAUSED")
+
+    def test_failed_external_recovery_retains_retry_position(self):
+        self.status.player_state = "PLAYING"
+        pauses = []
+        self.controller.pause = lambda: pauses.append(True)
+        with patch.object(bridge, "reload_paused_hls", side_effect=RuntimeError("failed")) as reload:
+            bridge.recover_external_resume("tv", self.cast)
+            bridge.recover_external_resume("tv", self.cast)
+        self.assertTrue(self.entry["needs_reload"])
+        self.assertEqual(self.entry["position"], 123.5)
+        self.assertEqual(pauses, [True])
+        reload.assert_called_once()
+
+    def test_encoding_cleanup_is_scoped_to_play_session(self):
+        self.entry["report"].update(PlayMethod="Transcode", PlaySessionId="old")
+        requests = []
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                pass
+        with patch.object(bridge, "urlopen", side_effect=lambda req, **_: requests.append(req) or Response()):
+            bridge.stop_cast_encoding(self.entry)
+        self.assertEqual(requests[0].method, "DELETE")
+        self.assertIn("PlaySessionId=old", requests[0].full_url)
+        self.assertIn("DeviceId=" + bridge.cast_device_id("tv"), requests[0].full_url)
+
+    def test_old_encoding_is_stopped_only_after_new_load_is_observed(self):
+        self.entry["report"]["PlayMethod"] = "Transcode"
+        info = {"PlaySessionId": "new", "MediaSources": [{"Id": "source",
+                "TranscodingUrl": "/Videos/" + ITEM + "/master.m3u8?PlaySessionId=new",
+                "MediaStreams": [{"Type": "Audio", "Index": 2}]}]}
+        item = {"Type": "Movie", "Name": "Film", "RunTimeTicks": 9000000000}
+        with patch.object(bridge, "jellyfin_get", return_value=item), \
+             patch.object(bridge, "check_cast_jellyfin_url"), \
+             patch.object(bridge, "jellyfin_playback_info", return_value=info), \
+             patch.object(bridge, "report_cast", return_value=True), \
+             patch.object(bridge, "stop_cast_encoding") as stop:
+            bridge.reload_paused_hls("tv", self.cast, self.entry)
+            stop.assert_not_called()
+            new = bridge._MEDIA_ITEMS["tv"]
+            bridge.sync_cast_progress("tv", self.cast)
+            stop.assert_not_called()
+            self.status.media_custom_data = {"velarisLoadId": new["load_id"]}
+            self.status.player_state = "PLAYING"
+            bridge.sync_cast_progress("tv", self.cast)
+            stop.assert_called_once()
+
+    def test_short_receiver_pause_is_observed_between_worker_polls(self):
+        listeners = []
+        self.controller.register_status_listener = listeners.append
+        self.entry["last_state"] = "PLAYING"
+        bridge.watch_cast_status("tv", self.cast)
+        bridge.watch_cast_status("tv", self.cast)
+        self.assertEqual(len(listeners), 1)
+        self.status.player_state = "PAUSED"
+        self.status.adjusted_current_time = 145
+        listeners[0].new_media_status(self.status)
+        self.status.player_state = "PLAYING"
+        self.status.adjusted_current_time = 148
+        listeners[0].new_media_status(self.status)
+        bridge.consume_cast_events("tv")
+        self.assertEqual(self.entry["last_state"], "PAUSED")
+        self.assertEqual(self.entry["position"], 145)
+        with patch.object(bridge, "reload_paused_hls") as reload:
+            bridge.recover_external_resume("tv", self.cast)
+            reload.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -42,6 +42,18 @@ Auf dem iPhone die HTTPS-Adresse in Safari öffnen → Teilen → Zum Home-Bilds
 
 Die lokale Cast Bridge nutzt das Host-Netz für mDNS-Erkennung und wird über den Nginx-Proxy unter `/api/cast/` angesprochen. Safari/iOS benötigt diesen Pfad, da das Google Cast Web Sender SDK dort nicht verfügbar ist.
 
+Beim Wechsel vom lokalen Player wird die aktuelle Position an die Bridge
+übergeben und die lokale Wiedergabe pausiert. Die Bridge versucht nach einem
+kurzen Transportabbruch bis zu 90 Sekunden lang, sich mit der bestehenden
+Empfängersitzung zu verbinden. Ein ausdrücklich getrennter Chromecast kann
+nach erneuter Medienauswahl an der gespeicherten Position fortgesetzt werden.
+
+Bei HLS wird nach einer Pause ein neuer Jellyfin-Stream mit H.264/AAC
+angefordert. Das kann auf dem Jellyfin-Server zusätzliche Rechenleistung und
+eine kurze Ladezeit verursachen. Die tatsächliche Bild-/Tonsynchronität muss
+mit dem jeweiligen Chromecast und den betroffenen Medien geprüft werden.
+Die Bridge bereinigt alte Transcodings gezielt über die PlaySessionId.
+
 Bei Bedarf in `apps/web/.env` die vom Chromecast erreichbare Jellyfin-LAN-Adresse setzen:
 
 ```dotenv
@@ -55,6 +67,11 @@ Beispieladressen an das eigene Netzwerk anpassen. Die Bridge prüft Jellyfin-Zug
 ```bash
 docker compose logs --tail 80 velaris-cast-bridge
 ```
+
+Für die Prüfung am Gerät einen Film mit HLS-Transcoding starten, pausieren,
+fortsetzen und anschließend bei getrenntem Smartphone erneut verbinden.
+Danach Bild/Ton und die angezeigte Position prüfen. Dasselbe mit einem
+direkt abspielbaren MP4 und nach einem expliziten Trennen testen.
 
 ## Aktualisierung
 

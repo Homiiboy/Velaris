@@ -3,13 +3,13 @@ const VelarisCastBridge=(()=>{
  const escText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  async function call(account,path,data){
   const response=await fetch('/api/cast/'+path,{
-   signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(data?34000:15000):undefined,
+   signal:typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'?AbortSignal.timeout(data?90000:15000):undefined,
    method:data?'POST':'GET',
    headers:{'X-Velaris-Jellyfin-Token':account.token,...(data?{'Content-Type':'application/json'}:{})},
    ...(data?{body:JSON.stringify(data)}:{})
   });
   const json=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(json.error||'Cast Bridge HTTP '+response.status);
+  if(!response.ok){const error=Error(json.error||'Cast Bridge HTTP '+response.status);error.status=response.status;throw error;}
   return json;
  }
  const theme=()=>{try{const t=typeof p8Prefs==='function'?p8Prefs().theme:'purple';return t==='violet'?'purple':t}catch{return 'purple'}};
@@ -50,7 +50,7 @@ const VelarisCastBridge=(()=>{
   if(entry)selectedDevices.set(accountKey(account),entry);else selectedDevices.delete(accountKey(account));
   const button=document.querySelector('#velaris-cast-home');
   if(button?.dataset.castAccount!==accountKey(account))return;
-  if(button){button.classList.remove('cast-status-unknown');button.classList.toggle('cast-connected',!!entry);button.setAttribute('aria-pressed',String(!!entry));}
+  if(button){const connected=!!entry&&entry.connected!==false;button.classList.toggle('cast-status-unknown',!!entry&&!connected);button.classList.toggle('cast-connected',connected);button.setAttribute('aria-pressed',String(connected));}
  }
  async function statusFor(account){
   const key=JSON.stringify([accountKey(account),account.token]);
@@ -98,10 +98,25 @@ const VelarisCastBridge=(()=>{
   let entry;
   try{entry=await current(account)}catch(error){if(!selectedDevices.has(accountKey(account)))return false;throw error}
   if(!entry)return false;
+  if(entry.connected===false)throw Error('Chromecast-Verbindung wird wiederhergestellt. Bitte kurz warten.');
   await call(account,'play',{deviceId:entry.deviceId,itemId:item.Id,theme:theme(),prefs:prefs()});watch(account);void current(account).catch(()=>{});return true;
  }
+ function playerHandoff(video,root){
+  let wasPlaying=false;
+  return {
+   take(){
+    if(!root.isConnected)return null;
+    const position=video.readyState>=1&&Number.isFinite(video.currentTime)?Math.max(0,video.currentTime):null;
+    wasPlaying=!video.paused;
+    video.dataset.velarisCastHandoff='1';
+    video.addEventListener('play',()=>{delete video.dataset.velarisCastHandoff},{once:true});
+    video.pause();return position;
+   },
+   failed(){delete video.dataset.velarisCastHandoff;if(root.isConnected&&wasPlaying)void video.play()?.catch(()=>{});}
+  };
+ }
  const icon='<svg class="velaris-cast-icon" viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="round" role="img" aria-label="Chromecast"><path d="M2 7V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-7"/><path d="M2 13a9 9 0 0 1 9 9"/><path d="M2 18a4 4 0 0 1 4 4"/><path d="M2 22h.01"/></svg>';
- function open(item,account,onStarted){
+ function open(item,account,handoff){
   if(!account?.token)return;
   const hasMedia=!!item?.Id;
   closeDialog?.();
@@ -178,7 +193,7 @@ const VelarisCastBridge=(()=>{
   const prefInputs=[...overlay.querySelectorAll('[data-cast-pref]')];
   let activeItemId=null,segmentKind=null;
   let duration=0;
-  let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,localPaused=false,persistent=false,awaitingMedia=false,busy=false,polling=false;
+  let selected=null,position=0,closed=false,interval=null,startPolls=0,confirmed=false,persistent=false,awaitingMedia=false,busy=false,polling=false;
   const info=value=>{if(!closed)feedback.textContent=value};
   const onKeyDown=event=>{if(event.key==='Escape')close()};
   const close=()=>{if(closed)return;closed=true;if(interval)clearInterval(interval);
@@ -212,11 +227,12 @@ const VelarisCastBridge=(()=>{
     trackOptions(audioSelect,entry.tracks||[],'Audio',entry.audio);trackOptions(subtitleSelect,entry.tracks||[],'Subtitle',entry.subtitle);
     const state=String(entry.state||'UNKNOWN').toUpperCase();
     const idle=String(entry.idleReason||'').toUpperCase();
-    startPolls++;
-    if(state==='PLAYING'&&awaitingMedia&&!localPaused){
-     localPaused=true;
-     if(typeof onStarted==='function')onStarted();
+    if(state==='RECONNECTING'){
+     controls.hidden=true;
+     info('Chromecast-Verbindung unterbrochen · Wiederverbindung läuft …');
+     return;
     }
+    startPolls++;
     if(state==='PLAYING'||state==='PAUSED'||state==='BUFFERING'){
      controls.hidden=false;
      if(!confirmed){
@@ -248,7 +264,10 @@ const VelarisCastBridge=(()=>{
    if(!selected||busy)return;
    busy=true;
    try{
-    await call(account,'control',{deviceId:selected,action,...extra});
+    const result=await call(account,'control',{deviceId:selected,action,...extra});
+    if(action==='resume'&&result.state==='STARTING'){
+     awaitingMedia=true;confirmed=false;startPolls=0;info('Stream wird an der letzten Position neu geladen …');
+    }
     if(action==='nextEpisode'||action==='episode'){awaitingMedia=true;confirmed=false;startPolls=0;info('Episode wird gestartet …');}
     if(action==='stop'){awaitingMedia=false;confirmed=false;controls.hidden=true;if(!persistent){selected=null;disconnect.hidden=true;markConnected(account,null)}info(persistent?'Verbunden · Bereit zum Streamen.':'Cast-Wiedergabe beendet.')}
     }catch(error){info('Steuerung fehlgeschlagen: '+error.message)}finally{busy=false;void updateStatus()}
@@ -302,14 +321,20 @@ const VelarisCastBridge=(()=>{
       }
        info('Starte '+(item.Name||'Film')+' auf '+(device.name||'Chromecast')+' …');
       try{
-       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme(),prefs:prefs()});
-       if(closed)return;
+       const handoffPosition=handoff?.take?.();
+       const result=await call(account,'play',{deviceId:device.id,itemId:item.Id,theme:theme(),prefs:prefs(),
+        ...(Number.isFinite(handoffPosition)?{position:handoffPosition}:{})});
+       // Local playback was paused at the handoff position before LOAD.
        watch(account);void current(account).catch(()=>{});
-       selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;localPaused=false;startPolls=0;
+       if(closed)return;
+       selected=device.id;awaitingMedia=true;controls.hidden=false;disconnect.hidden=false;confirmed=false;startPolls=0;
        info('Wiedergabeauftrag an '+(result.device||device.name)+' gesendet. Warte auf den Player-Status …');
        await updateStatus();
        if(!interval)interval=setInterval(updateStatus,5000);
       }catch(error){
+       // A network timeout can occur after the receiver accepted LOAD.
+       // Keep local playback paused until the user can check the TV.
+       if(error.status)handoff?.failed?.();
        if(!closed)info('Cast fehlgeschlagen: '+error.message);
       }finally{busy=false;if(!closed)devices.querySelectorAll('button').forEach(b=>b.disabled=false);void updateStatus()}
      };
@@ -319,5 +344,5 @@ const VelarisCastBridge=(()=>{
   };
   void (async()=>{try{const entry=await current(account);if(!closed&&entry){selected=entry.deviceId;persistent=!!entry.persistent;disconnect.hidden=false;await updateStatus();if(!interval)interval=setInterval(updateStatus,5000)}}catch{}if(!closed)await loadDevices()})();
  }
- return {open,icon,current,playConnected,watch,leave,disconnectAccount};
+ return {open,icon,current,playConnected,watch,leave,disconnectAccount,playerHandoff};
 })();
