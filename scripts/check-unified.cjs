@@ -74,9 +74,11 @@ check(tvWebOrder.join('|')==='home|movies|series|anime|animeMovies|animation|car
   'TV/Web category order differs from agreed design');
 check(webMain.includes('function desktopNav()') && webMain.includes("'+desktopNav()+'<div class=\"top-actions\">"),
   'Desktop category tabs are not in the unified header');
-const wordmark=tvMain.slice(tvMain.indexOf('text="VELARIS"'),tvMain.indexOf('val destinations=listOf<Pair<String,()->Unit>>('));
-check(wordmark.includes('setTextColor(VelarisDesign.color(') && !wordmark.includes('shader'),
-  'TV wordmark must use a solid theme accent');
+check(tvMain.includes('VelarisDesign.applyWordmark(this)') && tvDesign.includes('LinearGradient'),
+  'TV wordmark must use the shared spectrum');
+check(brand.defaultPalette==='polar' && Object.keys(brand.palettes).join('|')==='polar|netflix|prime|paramount|hbo',
+  'Velaris 5.0 palette presets missing or reordered');
+check(text('apps/web/cinema.css').includes('width:224px') && webIndex.includes('cinema.css'), 'Desktop Cinema sidebar missing');
 check(tvMain.includes('val screenWidthDp=resources.configuration.screenWidthDp') &&
   tvMain.includes('val cardWidth=((screenWidthDp-horizontalInset-cardGap*4)/4)'),
   'TV normal home rows are not sized to four full posters');

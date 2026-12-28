@@ -1,23 +1,24 @@
 {
-  "version": 2,
+  "version": 5,
   "name": "VELARIS",
   "theme": {
-    "background": "#08080D",
-    "surface": "#15151B",
-    "surfaceAlt": "#202027",
-    "text": "#FFFFFF",
-    "muted": "#B9B9C3",
-    "accent": "#7C5CFC",
-    "accentPressed": "#6748E8",
-    "focus": "#7E57FF",
-    "danger": "#E50914",
-    "border": "#303039",
-    "success": "#46D369",
-    "radius": 12,
-    "progress": "#E50914",
-    "overlay": "#0B0B10",
-    "posterRadius": 9,
-    "heroLabel": "IM RAMPENLICHT"
+    "background": "#0B1017",
+    "surface": "#141D28",
+    "surfaceAlt": "#212E3D",
+    "text": "#F3F6FA",
+    "muted": "#AEBCCD",
+    "accent": "#B9D5E4",
+    "accentPressed": "#B9D5E4",
+    "focus": "#B9D5E4",
+    "danger": "#F298A4",
+    "border": "#212E3D",
+    "success": "#7DD6AF",
+    "radius": 14,
+    "progress": "#B9D5E4",
+    "overlay": "#141D28",
+    "posterRadius": 14,
+    "heroLabel": "IM RAMPENLICHT",
+    "onAccent": "#0B1017"
   },
   "profiles": {
     "maxProfiles": 5,
@@ -127,7 +128,12 @@
       "heroAlignment": "left",
       "posterAspectRatio": "2:3"
     },
-    "note": "YouTube is displayed only when supported by the individual platform."
+    "note": "YouTube is displayed only when supported by the individual platform.",
+    "web": {
+      "navigation": "left-sidebar",
+      "heroAlignment": "left",
+      "posterAspectRatio": "2:3"
+    }
   },
   "controls": {
     "style": "clean-minimal",
@@ -142,5 +148,121 @@
       "form-fields",
       "dialog-surfaces"
     ]
+  },
+  "defaultPalette": "polar",
+  "brandSpectrum": [
+    "#02F0FE",
+    "#1163FB",
+    "#5135FA",
+    "#BB29FD",
+    "#F22EBF",
+    "#FE7358",
+    "#FDD523"
+  ],
+  "palettes": {
+    "polar": {
+      "label": "Velaris Polar",
+      "background": "#0B1017",
+      "surface": "#141D28",
+      "surfaceAlt": "#212E3D",
+      "text": "#F3F6FA",
+      "muted": "#AEBCCD",
+      "accent": "#B9D5E4",
+      "onAccent": "#0B1017",
+      "overlay": "#141D28",
+      "border": "#212E3D",
+      "focus": "#B9D5E4",
+      "accentPressed": "#B9D5E4",
+      "progress": "#B9D5E4"
+    },
+    "netflix": {
+      "label": "Netflix",
+      "background": "#141414",
+      "surface": "#1F1F1F",
+      "surfaceAlt": "#303030",
+      "text": "#FAFAFA",
+      "muted": "#BDBDBD",
+      "accent": "#FF676C",
+      "onAccent": "#0B1017",
+      "overlay": "#1F1F1F",
+      "border": "#303030",
+      "focus": "#FF676C",
+      "accentPressed": "#FF676C",
+      "progress": "#FF676C"
+    },
+    "prime": {
+      "label": "Prime Video",
+      "background": "#07111E",
+      "surface": "#111E2E",
+      "surfaceAlt": "#22364A",
+      "text": "#F0F6FD",
+      "muted": "#A7B9CC",
+      "accent": "#55BDF4",
+      "onAccent": "#0B1017",
+      "overlay": "#111E2E",
+      "border": "#22364A",
+      "focus": "#55BDF4",
+      "accentPressed": "#55BDF4",
+      "progress": "#55BDF4"
+    },
+    "paramount": {
+      "label": "Paramount+",
+      "background": "#080E1D",
+      "surface": "#141F36",
+      "surfaceAlt": "#233452",
+      "text": "#F4F7FF",
+      "muted": "#AABBD9",
+      "accent": "#779EFF",
+      "onAccent": "#0B1017",
+      "overlay": "#141F36",
+      "border": "#233452",
+      "focus": "#779EFF",
+      "accentPressed": "#779EFF",
+      "progress": "#779EFF"
+    },
+    "hbo": {
+      "label": "HBO Max",
+      "background": "#110D19",
+      "surface": "#1D1729",
+      "surfaceAlt": "#322541",
+      "text": "#F9F5FE",
+      "muted": "#C3B6D2",
+      "accent": "#C2A0FF",
+      "onAccent": "#0B1017",
+      "overlay": "#1D1729",
+      "border": "#322541",
+      "focus": "#C2A0FF",
+      "accentPressed": "#C2A0FF",
+      "progress": "#C2A0FF"
+    }
+  },
+  "accentOptions": {
+    "auto": {
+      "label": "Palette"
+    },
+    "jade": {
+      "label": "Jade",
+      "color": "#7DD6AF"
+    },
+    "citrine": {
+      "label": "Citrin",
+      "color": "#E7C77E"
+    },
+    "ruby": {
+      "label": "Ruby",
+      "color": "#F298A4"
+    },
+    "amber": {
+      "label": "Amber",
+      "color": "#F1AE80"
+    },
+    "cobalt": {
+      "label": "Cobalt",
+      "color": "#8DB8FA"
+    },
+    "amethyst": {
+      "label": "Amethyst",
+      "color": "#C7B5F8"
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -5,6 +6,9 @@ import { useAuth } from '@/context/AuthContext';
 import { colors } from '@/theme';
 
 export default function LoginScreen() {
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
   const params = useLocalSearchParams<{ serverUrl: string; serverName?: string; addingProfile?: string }>();
   const { signIn } = useAuth();
   const [username, setUsername] = useState('');
@@ -56,7 +60,7 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: colors.background },
   header: { marginBottom: 28 },
   eyebrow: { color: colors.muted, fontSize: 12, fontWeight: '800', letterSpacing: 2 },
@@ -67,7 +71,7 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, lineHeight: 20 },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 },
   button: { flex: 1, height: 52,  alignItems: 'center', justifyContent: 'center' ,backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
-  primary: { backgroundColor:'rgba(124,92,252,0.28)',borderColor:colors.accent,borderWidth:1,borderRadius:28},
+  primary: { backgroundColor:colors.accent+'47',borderColor:colors.accent,borderWidth:1,borderRadius:28},
   secondary: {   backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
   pressed: { opacity: 0.83, transform: [{scale: 0.985}] },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '800' },

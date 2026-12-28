@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { getFavorites } from '@/services/jellyfin';
 import { MediaCard } from '@/components/MediaCard';
 import { VelarisHeader } from '@/components/VelarisHeader';
@@ -10,6 +10,9 @@ import { colors, design } from '@/theme';
 import type { JellyfinItem } from '@/types/jellyfin';
 
 export default function FavoritesScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session}=useAuth();
  const {accentColor}=useVelarisTheme();
  const {width}=useWindowDimensions();
@@ -38,9 +41,9 @@ export default function FavoritesScreen(){
      renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth} showMeta={false}/>}/>}
  </View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{flex:1,backgroundColor:colors.background},
- title:{color:design.categoryAccents.favorites,fontSize:25,fontWeight:'900',marginHorizontal:16,marginTop:16,marginBottom:12},
+ title:{color:colors.accent,fontSize:25,fontWeight:'900',marginHorizontal:16,marginTop:16,marginBottom:12},
  loading:{marginTop:60},
  content:{paddingHorizontal:12,paddingBottom:40},
  row:{justifyContent:'space-between',marginBottom:14},

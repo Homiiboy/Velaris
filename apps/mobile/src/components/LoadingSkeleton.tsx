@@ -1,3 +1,4 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme';
@@ -8,6 +9,9 @@ type Variant='home'|'details'|'library';
 export function LoadingSkeleton({variant,columns=3}:{
  variant:Variant;columns?:number
 }){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const opacity=useRef(new Animated.Value(.48)).current;
  useEffect(()=>{
   const cycle=Animated.loop(Animated.sequence([
@@ -61,30 +65,30 @@ export function LoadingSkeleton({variant,columns=3}:{
   </Animated.View>
  </View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  pulse:{width:'100%'},
  home:{backgroundColor:colors.background},
  hero:{height:350,backgroundColor:colors.surfaceAlt},
- heroTitle:{height:33,width:'62%',borderRadius:8,backgroundColor:'#363043',alignSelf:'center',marginTop:-112},
- heroMeta:{height:12,width:'46%',borderRadius:6,backgroundColor:'#2C2935',alignSelf:'center',marginTop:17},
+ heroTitle:{height:33,width:'62%',borderRadius:8,backgroundColor:colors.surfaceAlt,alignSelf:'center',marginTop:-112},
+ heroMeta:{height:12,width:'46%',borderRadius:6,backgroundColor:colors.surfaceAlt,alignSelf:'center',marginTop:17},
  heroActions:{flexDirection:'row',gap:12,marginTop:23,paddingHorizontal:22},
- heroButton:{flex:1,height:46,borderRadius:9,backgroundColor:'#302D39'},
- heading:{height:23,width:'49%',borderRadius:7,backgroundColor:'#34303E',marginTop:38,marginHorizontal:22},
+ heroButton:{flex:1,height:46,borderRadius:9,backgroundColor:colors.surfaceAlt},
+ heading:{height:23,width:'49%',borderRadius:7,backgroundColor:colors.surfaceAlt,marginTop:38,marginHorizontal:22},
  row:{flexDirection:'row',gap:14,paddingLeft:22,marginTop:20,overflow:'hidden'},
  homePoster:{height:190,width:126,borderRadius:9,backgroundColor:colors.surfaceAlt},
  details:{flex:1,backgroundColor:colors.background},
  detailHero:{height:295,backgroundColor:colors.surfaceAlt},
  detailContent:{paddingHorizontal:20,marginTop:-32},
- eyebrow:{height:10,width:130,backgroundColor:'#504076',borderRadius:5},
- detailTitle:{height:33,width:'72%',backgroundColor:'#393342',borderRadius:8,marginTop:16},
- detailMeta:{height:12,width:'56%',backgroundColor:'#312D3B',borderRadius:6,marginTop:14},
- copy:{height:12,width:'95%',backgroundColor:'#272631',borderRadius:6,marginTop:16},
+ eyebrow:{height:10,width:130,backgroundColor:colors.accent,borderRadius:5},
+ detailTitle:{height:33,width:'72%',backgroundColor:colors.surfaceAlt,borderRadius:8,marginTop:16},
+ detailMeta:{height:12,width:'56%',backgroundColor:colors.surfaceAlt,borderRadius:6,marginTop:14},
+ copy:{height:12,width:'95%',backgroundColor:colors.surfaceAlt,borderRadius:6,marginTop:16},
  library:{flex:1,paddingHorizontal:14,paddingTop:12,backgroundColor:colors.background},
  loadingLabel:{color:colors.accent,fontSize:10,fontWeight:'900',letterSpacing:1.8,marginBottom:16},
- libraryHeading:{height:30,width:'59%',borderRadius:7,backgroundColor:'#34303E'},
- librarySub:{height:12,width:'79%',borderRadius:6,backgroundColor:'#2A2833',marginTop:15},
+ libraryHeading:{height:30,width:'59%',borderRadius:7,backgroundColor:colors.surfaceAlt},
+ librarySub:{height:12,width:'79%',borderRadius:6,backgroundColor:colors.surfaceAlt,marginTop:15},
  grid:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:22,marginTop:26},
  gridCell:{marginBottom:5},
  gridPoster:{width:'100%',aspectRatio:2/3,borderRadius:9,backgroundColor:colors.surfaceAlt},
- gridTitle:{height:11,width:'78%',borderRadius:5,backgroundColor:'#302D3A',marginTop:8}
+ gridTitle:{height:11,width:'78%',borderRadius:5,backgroundColor:colors.surfaceAlt,marginTop:8}
 });

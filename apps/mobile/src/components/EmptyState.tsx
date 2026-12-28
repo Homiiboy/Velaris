@@ -1,9 +1,13 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme';
 
 export function EmptyState({title,message,onRetry}:{
  title:string;message:string;onRetry?:()=>void
 }){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  return <View style={styles.wrap}>
   <View style={styles.emblem}><Text style={styles.monogram}>V</Text></View>
   <Text style={styles.heading}>{title}</Text>
@@ -15,7 +19,7 @@ export function EmptyState({title,message,onRetry}:{
    </Pressable>}
  </View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  wrap:{alignItems:'center',justifyContent:'center',paddingHorizontal:24,paddingVertical:44},
  emblem:{width:58,height:58,borderRadius:18,backgroundColor:'#242035',
   borderWidth:1,borderColor:'#6453A2',alignItems:'center',justifyContent:'center',marginBottom:22},

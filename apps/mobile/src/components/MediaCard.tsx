@@ -4,10 +4,13 @@ import { router } from 'expo-router';
 import { getPrimaryImageUrl, setFavorite } from '@/services/jellyfin';
 import type { JellyfinItem, Session } from '@/types/jellyfin';
 import { colors } from '@/theme';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { playbackPercent,hasResumeProgress,statusBadge } from '@/services/playbackPresentation';
 
 export function MediaCard({ item, session, width = 128, showMeta = false, showFavorite = true, onFavoriteChange }: { item: JellyfinItem; session: Session; width?: number; showMeta?: boolean; showFavorite?: boolean; onFavoriteChange?: (favorite:boolean)=>void }) {
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
   const {accentColor,display}=useVelarisTheme();
   const [imageFailed,setImageFailed]=useState(false);
   const [favorite,setFavoriteState]=useState(!!item.UserData?.IsFavorite);
@@ -93,14 +96,14 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
     </Pressable>
   );
 }
-const styles = StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
   cardLift:{shadowColor:colors.accent,shadowRadius:15,shadowOffset:{width:0,height:5}},
   poster:{width:'100%',height:'100%',backgroundColor:colors.surfaceAlt},
   posterShell:{borderRadius:colors.posterRadius,overflow:'hidden',backgroundColor:colors.surfaceAlt,borderWidth:1,borderColor:'rgba(255,255,255,0.20)'},
   posterFocused:{borderColor:'#DCCFFF',borderWidth:2},
   focusMeta:{position:'absolute',left:6,right:35,top:7,
     borderRadius:5,paddingHorizontal:7,paddingVertical:5,
-    backgroundColor:'rgba(8,8,13,.88)'},
+    backgroundColor:colors.background+'E0'},
   focusMetaText:{color:colors.text,fontWeight:'900',fontSize:9,letterSpacing:.4},
   placeholder:{alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:colors.border},
   logo:{color:colors.accent,fontWeight:'900',fontSize:11,letterSpacing:2},

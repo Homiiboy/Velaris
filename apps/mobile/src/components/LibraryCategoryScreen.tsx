@@ -1,3 +1,4 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { useCallback, useState } from 'react';
 import { FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, useFocusEffect } from 'expo-router';
@@ -11,9 +12,12 @@ import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 
 export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibraryKind;title:string;description:string}) {
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session}=useAuth();
  const accentKey = kind;
- const accent = design.categoryAccents[accentKey];
+ const accent = colors.accent;
  const {width:screenWidth}=useWindowDimensions();
  const columns=screenWidth<350?2:screenWidth>=700?5:3;
  const cardWidth=Math.floor((screenWidth-24-(columns-1)*9)/columns);
@@ -45,7 +49,7 @@ export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibrar
    renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth}/>}
    keyExtractor={item=>item.Id}/>}</View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:30},
  row:{justifyContent:'space-between',marginBottom:17},header:{marginBottom:22},
  eyebrow:{color:colors.muted,fontSize:9,fontWeight:'900',letterSpacing:2.5,marginBottom:4},

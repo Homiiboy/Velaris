@@ -13,12 +13,24 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **4.6.4** | Kotlin / Media3 |
-| [Android / iOS](apps/mobile/README.md) | **4.5.0** | React Native / Expo |
-| [Web / iPhone-PWA](apps/web/README.md) | **4.5.0** | HTML / CSS / JavaScript |
+| [Android TV / Google TV](apps/tv/README.md) | **5.0.0** | Kotlin / Media3 |
+| [Android / iOS](apps/mobile/README.md) | **5.0.0** | React Native / Expo |
+| [Web / iPhone-PWA](apps/web/README.md) | **5.0.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
 
 Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräteabnahme sind separate Schritte. Die zuletzt bestätigte Web/PWA-Stable-Basis ist [3.0.0](apps/web/RELEASE_3.0.0.md).
+
+## Velaris 5.0 – Cinema
+
+Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](design-lab/5.0/README.md) (lokal `python -m http.server 8080 -d design-lab/5.0`). Das Produktiv-UI nutzt dieselben fünf semantischen Farbpaletten aus [brand.json](packages/velaris-design/brand.json): **Velaris Polar (Standard)**, Netflix, Prime Video, Paramount+ und HBO Max. Die Streamingdienst-Namen bezeichnen ausschließlich angelehnte Farbpaletten; die Oberfläche und Medienintegration sind eigenständig.
+
+- Web/PWA: Cinema-Oberflächen, Desktop-Seitenleiste, bunter Velaris-Schriftzug und Designwahl (◉ in der Kopfzeile oder Startseite anpassen).
+- Smartphone: Profil → Darstellung; dynamische Farben für bestehende Screens und Speichern auf dem Gerät.
+- Android TV: Einstellungen → Darstellung; D-Pad-fähige Designwahl, bunter Schriftzug und gemeinsame Farbwerte.
+- Optionale Akzentfarben und OLED-Modus; die gewählte Palette ist gerätebezogen. Profile, Jellyfin-Zugriffe, Cast und Player bleiben bestehen.
+- Der vollständige Design-Lab-Prototyp bleibt separat; bestehende Produktionsscreens wurden mit den Farb-, Karten-, Typografie- und Navigationsprinzipien angepasst, nicht durch Demodaten ersetzt.
+
+`node scripts/check-palettes.cjs` prüft die Farbwerte gegen den abgenommenen Prototyp, Kontrast, Auswahl-Persistenz und Deployment-Dateien. Die nativen Builds und die Geräteabnahme erfolgen separat.
 
 ## Aktueller TV-Stand 4.6.4
 

@@ -10,9 +10,12 @@ import { VelarisHeader } from '@/components/VelarisHeader';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { CinematicShade } from '@/components/CinematicShade';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 
 export default function CollectionScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {id}=useLocalSearchParams<{id:string}>(); const {session}=useAuth();
  const {accentColor}=useVelarisTheme();
  const {width:screenWidth}=useWindowDimensions(); const cardWidth=Math.floor((screenWidth-48)/3);
@@ -53,4 +56,4 @@ export default function CollectionScreen(){
     renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth}/>} keyExtractor={i=>i.Id}/>}
  </View>;
 }
-const styles=StyleSheet.create({collectionHero:{minHeight:235,backgroundColor:colors.surface,justifyContent:'flex-end'},heroCopy:{paddingHorizontal:22,paddingTop:45,paddingBottom:22},heroEyebrow:{fontSize:11,fontWeight:'900',letterSpacing:2,marginBottom:8},heroName:{fontSize:29,fontWeight:'900',color:colors.text},heroOverview:{fontSize:12,lineHeight:19,color:'#E6E3ED',marginTop:7},heroCount:{fontSize:12,color:colors.muted,marginTop:9,fontWeight:'800'},page:{flex:1,backgroundColor:colors.background},header:{paddingTop:50,height:105,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},back:{color:'#fff',fontSize:36,lineHeight:38},heading:{alignItems:'flex-start',paddingHorizontal:20,marginTop:20,marginBottom:12},title:{color:colors.text,fontSize:24,fontWeight:'900',letterSpacing:-.4},count:{color:colors.muted,fontSize:11,marginTop:3},content:{padding:12,paddingBottom:40},row:{justifyContent:'space-between',marginBottom:18},empty:{color:colors.muted,textAlign:'center',marginTop:40,paddingHorizontal:22}});
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({collectionHero:{minHeight:235,backgroundColor:colors.surface,justifyContent:'flex-end'},heroCopy:{paddingHorizontal:22,paddingTop:45,paddingBottom:22},heroEyebrow:{fontSize:11,fontWeight:'900',letterSpacing:2,marginBottom:8},heroName:{fontSize:29,fontWeight:'900',color:colors.text},heroOverview:{fontSize:12,lineHeight:19,color:'#E6E3ED',marginTop:7},heroCount:{fontSize:12,color:colors.muted,marginTop:9,fontWeight:'800'},page:{flex:1,backgroundColor:colors.background},header:{paddingTop:50,height:105,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},back:{color:'#fff',fontSize:36,lineHeight:38},heading:{alignItems:'flex-start',paddingHorizontal:20,marginTop:20,marginBottom:12},title:{color:colors.text,fontSize:24,fontWeight:'900',letterSpacing:-.4},count:{color:colors.muted,fontSize:11,marginTop:3},content:{padding:12,paddingBottom:40},row:{justifyContent:'space-between',marginBottom:18},empty:{color:colors.muted,textAlign:'center',marginTop:40,paddingHorizontal:22}});

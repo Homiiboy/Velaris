@@ -1,0 +1,14 @@
+/* Velaris Cinema Designsystem v5.0 – semantische, plattformunabhängige Basis. */
+:root { --brand-spectrum:linear-gradient(100deg,#02F0FE 0%,#1163FB 19%,#5135FA 34%,#BB29FD 48%,#F22EBF 64%,#FE7358 82%,#FDD523 100%); --background:#0b1017; --surface:#141d28; --surface-raised:#212e3d; --text-primary:#f3f6fa; --text-secondary:#aebccd; --accent:#b9d5e4; --on-accent:#0b1017; --focus:var(--accent); --border:rgba(185,213,228,.16); --shadow:0 12px 40px rgba(0,0,0,.26); --glass:rgba(20,29,40,.76); --success:#7dd6af; --danger:#f298a4; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px; --radius-sm:10px; --radius-md:14px; --radius-lg:20px; --radius-xl:28px; --radius-pill:999px; --motion-fast:180ms; --motion-normal:220ms; --motion-overlay:340ms; --font-body:16px; --font-small:14px; --font-title:30px; --font-display:clamp(36px,4.7vw,72px); --font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+/* Farbe: alle Designpaletten ändern ausschließlich semantische Tokens. */
+[data-palette="polar"]{--background:#0B1017;--surface:#141D28;--surface-raised:#212E3D;--text-primary:#F3F6FA;--text-secondary:#AEBCCD;--accent:#B9D5E4;--on-accent:#0B1017;}
+[data-palette="netflix"]{--background:#141414;--surface:#1F1F1F;--surface-raised:#303030;--text-primary:#FAFAFA;--text-secondary:#BDBDBD;--accent:#FF676C;--on-accent:#0B1017;}
+[data-palette="prime"]{--background:#07111E;--surface:#111E2E;--surface-raised:#22364A;--text-primary:#F0F6FD;--text-secondary:#A7B9CC;--accent:#55BDF4;--on-accent:#0B1017;}
+[data-palette="paramount"]{--background:#080E1D;--surface:#141F36;--surface-raised:#233452;--text-primary:#F4F7FF;--text-secondary:#AABBD9;--accent:#779EFF;--on-accent:#0B1017;}
+[data-palette="hbo"]{--background:#110D19;--surface:#1D1729;--surface-raised:#322541;--text-primary:#F9F5FE;--text-secondary:#C3B6D2;--accent:#C2A0FF;--on-accent:#0B1017;}
+[data-theme="polar"]{--accent:#B9D5E4}[data-theme="jade"]{--accent:#7DD6AF}[data-theme="citrine"]{--accent:#E7C77E}[data-theme="ruby"]{--accent:#F298A4}[data-theme="amber"]{--accent:#F1AE80}[data-theme="cobalt"]{--accent:#8DB8FA}[data-theme="amethyst"]{--accent:#C7B5F8}
+[data-oled="true"]{--background:#000000}
+.app{--focus:var(--accent);--border:color-mix(in srgb,var(--text-secondary) 18%,transparent);--glass:color-mix(in srgb,var(--surface) 80%,transparent)}
+.app[data-palette="polar"]{--border:rgba(185,213,228,.16);--glass:rgba(20,29,40,.76)}
+.app[data-palette="polar"][data-oled="true"]{--surface:#101519;--surface-raised:#1A222A;--glass:rgba(16,21,25,.85)}
+@media(prefers-reduced-motion:reduce){:root{--motion-fast:0ms;--motion-normal:0ms;--motion-overlay:0ms}}

@@ -1,10 +1,11 @@
+import { BrandWordmark } from '@/components/BrandWordmark';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { colors, profileLimit } from '@/theme';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { getBackdropUrl, getLatest } from '@/services/jellyfin';
 import { updateProfileAvatar, updateProfileAccent, updateProfileName, type VelarisProfile } from '@/services/session';
 
@@ -14,11 +15,14 @@ const AVATARS=[
  require('../assets/AvatarRobbeWeiss.png'),
  require('../assets/AvatarRobbeGrau.png')
 ];
-const PROFILE_COLORS=['#7C5CFC','#46D369','#FF6FAE','#7DD3FC','#FFD43B','#FF8A00'];
+const PROFILE_COLORS=[colors.accent,'#46D369','#FF6FAE','#7DD3FC','#FFD43B','#FF8A00'];
 const LABELS=['Rot','Blau','Weiße Robbe','Graue Robbe'];
 type Hero={id:string;name:string;year?:number;description?:string;image:string};
 
 export default function ProfilesScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session,profiles,switchProfile,refreshProfiles}=useAuth();
  const insets=useSafeAreaInsets();
  const {accentColor,display}=useVelarisTheme();
@@ -84,7 +88,7 @@ export default function ProfilesScreen(){
    </Animated.View>}
   </View>
   <View style={[styles.rail,{paddingTop:insets.top+24,paddingBottom:insets.bottom+12}]}>
-   <Text style={[styles.brand,{color:accentColor}]}>VELARIS</Text>
+   <BrandWordmark style={{fontSize:30,marginBottom:28}}/>
    <Text style={styles.title}>Wer schaut gerade?</Text>
    <Text style={styles.hint}>{editing?'Avatar zum Bearbeiten auswählen':'Wähle dein Profil'}</Text>
    <ScrollView style={styles.profilesScroll} contentContainerStyle={styles.profileList} showsVerticalScrollIndicator={false}>
@@ -137,19 +141,19 @@ export default function ProfilesScreen(){
   </View></Modal>}
  </View>
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{flex:1,backgroundColor:colors.background},
  hero:{position:'absolute',top:0,bottom:0,left:0,right:0,overflow:'hidden'},
  heroImage:{width:'100%',height:'100%'},
- heroShade:{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'rgba(8,8,13,0.67)'},
- heroBottomShade:{position:'absolute',left:0,right:0,bottom:0,height:'35%',backgroundColor:'rgba(8,8,13,0.60)'},
+ heroShade:{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:colors.background+'AB'},
+ heroBottomShade:{position:'absolute',left:0,right:0,bottom:0,height:'35%',backgroundColor:colors.background+'99'},
  heroCaption:{position:'absolute',left:24,right:24,bottom:28,opacity:0.5},
  eyebrow:{fontSize:10,color:colors.accent,fontWeight:'900',letterSpacing:1.1,marginBottom:7},
  heroTitle:{color:colors.text,fontSize:22,fontWeight:'900',marginBottom:5},
  heroYear:{color:colors.muted,fontSize:12,marginBottom:4},
  heroDescription:{color:colors.text,fontSize:11,lineHeight:16},
  dots:{color:colors.text,fontSize:15,marginTop:14},
- rail:{width:'100%',maxWidth:600,flex:1,paddingTop:75,paddingBottom:25,paddingHorizontal:24,backgroundColor:'rgba(8,8,13,0.55)'},
+ rail:{width:'100%',maxWidth:600,flex:1,paddingTop:75,paddingBottom:25,paddingHorizontal:24,backgroundColor:colors.background+'8C'},
  brand:{fontSize:18,color:colors.accent,letterSpacing:3,fontWeight:'900',marginBottom:28},
  title:{fontSize:25,color:colors.text,fontWeight:'900',lineHeight:31,marginBottom:9},
  hint:{fontSize:12,color:colors.muted,marginBottom:17},
@@ -171,15 +175,15 @@ const styles=StyleSheet.create({
  editorSubtitle:{fontSize:14,color:colors.muted,marginTop:4,textAlign:'center'},
  avatarChoices:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',columnGap:12,rowGap:12,marginTop:12},
  choice:{width:100,alignItems:'center',paddingVertical:5,backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
- choicePressed:{backgroundColor:'rgba(124,92,252,.22)',transform:[{scale:0.97}]},
+ choicePressed:{backgroundColor:colors.accent+'38',transform:[{scale:0.97}]},
  choiceImage:{width:72,height:72,borderRadius:15},
  choiceName:{color:colors.muted,marginTop:7,fontSize:12,fontWeight:'700',textAlign:'center'},
- uploadButton:{marginTop:22,paddingVertical:13,alignItems:'center',backgroundColor:'rgba(124,92,252,0.28)',borderColor:colors.accent,borderWidth:1,borderRadius:28},
+ uploadButton:{marginTop:22,paddingVertical:13,alignItems:'center',backgroundColor:colors.accent+'47',borderColor:colors.accent,borderWidth:1,borderRadius:28},
  uploadText:{color:colors.text,fontWeight:'800'},
  cancel:{paddingVertical:14,alignItems:'center',backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
  cancelText:{color:colors.muted,fontWeight:'700'},
  nameInput:{height:47,borderRadius:13,backgroundColor:'#292735',color:'#fff',paddingHorizontal:14,borderWidth:1,borderColor:'#ffffff29',marginTop:17},
- saveName:{height:43,alignItems:'center',justifyContent:'center',marginTop:9,backgroundColor:'rgba(124,92,252,0.28)',borderColor:colors.accent,borderWidth:1,borderRadius:28},
+ saveName:{height:43,alignItems:'center',justifyContent:'center',marginTop:9,backgroundColor:colors.accent+'47',borderColor:colors.accent,borderWidth:1,borderRadius:28},
  saveNameText:{fontWeight:'900',color:'#fff'},editorSection:{color:'#fff',fontWeight:'900',fontSize:13,marginTop:16},
  colorChoices:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:10,marginTop:12},colorDot:{height:33,width:33,borderRadius:18,borderWidth:2,borderColor:'#ffffff45'},colorSelected:{borderColor:'#fff',borderWidth:4}
 });

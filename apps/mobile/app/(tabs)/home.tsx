@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, ImageBackground, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { getBackdropUrl, getLogoUrl, getFavorites, getLatest, getPlayedItems, getRecommendations, getResumeItems } from '@/services/jellyfin';
 import { MediaRow } from '@/components/MediaRow';
 import type { JellyfinItem } from '@/types/jellyfin';
@@ -23,6 +23,9 @@ const AVATARS = [
 ];
 
 export default function HomeScreen() {
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
   const { session } = useAuth();
   const {accentColor,display}=useVelarisTheme();
   const { height, width } = useWindowDimensions();
@@ -206,9 +209,9 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
-  header: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 6, paddingTop: 48, paddingHorizontal: 16, paddingBottom: 14, backgroundColor: 'rgba(8,8,13,0.76)' },
+  header: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 6, paddingTop: 48, paddingHorizontal: 16, paddingBottom: 14, backgroundColor: colors.background+'C2' },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brand: { color: colors.text, fontSize: 19, fontWeight: '900', letterSpacing: 3.7 },
   brandDot: { color: colors.accent },

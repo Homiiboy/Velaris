@@ -1,3 +1,4 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { StyleSheet, View } from 'react-native';
 
 /**
@@ -6,6 +7,9 @@ import { StyleSheet, View } from 'react-native';
  * without introducing a native gradient dependency.
  */
 export function CinematicShade({variant='home'}:{variant?:'home'|'details'}){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  return <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
   <View style={[styles.top,variant==='details'&&styles.detailsTop]}/>
   <View style={styles.middle}/>
@@ -13,10 +17,10 @@ export function CinematicShade({variant='home'}:{variant?:'home'|'details'}){
   <View style={styles.bottom}/>
  </View>;
 }
-const styles=StyleSheet.create({
- top:{position:'absolute',top:0,left:0,right:0,height:'36%',backgroundColor:'rgba(8,8,13,.40)'},
- detailsTop:{backgroundColor:'rgba(8,8,13,.34)'},
- middle:{position:'absolute',bottom:0,left:0,right:0,height:'74%',backgroundColor:'rgba(8,8,13,.18)'},
- lower:{position:'absolute',bottom:0,left:0,right:0,height:'49%',backgroundColor:'rgba(8,8,13,.38)'},
- bottom:{position:'absolute',bottom:0,left:0,right:0,height:'25%',backgroundColor:'rgba(8,8,13,.74)'}
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
+ top:{position:'absolute',top:0,left:0,right:0,height:'36%',backgroundColor:colors.background+'66'},
+ detailsTop:{backgroundColor:colors.background+'57'},
+ middle:{position:'absolute',bottom:0,left:0,right:0,height:'74%',backgroundColor:colors.background+'2E'},
+ lower:{position:'absolute',bottom:0,left:0,right:0,height:'49%',backgroundColor:colors.background+'61'},
+ bottom:{position:'absolute',bottom:0,left:0,right:0,height:'25%',backgroundColor:colors.background+'BD'}
 });

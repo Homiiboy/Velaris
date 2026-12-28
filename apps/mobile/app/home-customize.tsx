@@ -2,12 +2,15 @@ import {useCallback,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {Redirect,useFocusEffect} from 'expo-router';
 import {useAuth} from '@/context/AuthContext';
-import {useVelarisTheme} from '@/context/ThemeContext';
+import {useVelarisTheme, usePaletteStyles} from '@/context/ThemeContext';
 import {VelarisHeader} from '@/components/VelarisHeader';
 import {colors} from '@/theme';
 import {homeRowOptions,loadHomeRowPreferences,saveHomeRowPreferences,type HomeRowKey,type HomeRowPreferences,defaultRowOrder} from '@/services/homeRows';
 
 export default function HomeCustomizeScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session}=useAuth();
  const {accentColor}=useVelarisTheme();
  const [settings,setSettings]=useState<HomeRowPreferences>({order:[...defaultRowOrder],hidden:[]});
@@ -47,13 +50,13 @@ export default function HomeCustomizeScreen(){
  <Pressable style={styles.reset} onPress={()=>void persist({order:[...defaultRowOrder],hidden:[]})}><Text style={styles.resetText}>Standard wiederherstellen</Text></Pressable>
  </ScrollView></View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{flex:1,backgroundColor:colors.background},content:{padding:18,paddingBottom:60},
  title:{fontSize:28,color:colors.text,fontWeight:'900',marginTop:18},hint:{color:colors.muted,fontSize:13,lineHeight:20,marginTop:12,marginBottom:18},
  row:{backgroundColor:colors.surface,borderRadius:12,borderWidth:1,borderColor:colors.border,flexDirection:'row',alignItems:'center',marginBottom:9,minHeight:62,paddingHorizontal:12},
  toggle:{flex:1,flexDirection:'row',alignItems:'center',gap:11,minHeight:60},
  box:{width:22,height:22,borderWidth:2,borderRadius:5,borderColor:colors.muted,alignItems:'center',justifyContent:'center'},
- check:{color:'#08080D',fontWeight:'900'},label:{color:colors.text,fontWeight:'800',fontSize:13,flexShrink:1},disabled:{opacity:.5},
+ check:{color:colors.background,fontWeight:'900'},label:{color:colors.text,fontWeight:'800',fontSize:13,flexShrink:1},disabled:{opacity:.5},
  arrow:{width:36,height:46,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:23,fontWeight:'900'},
  reset:{marginTop:22,borderRadius:12,borderWidth:1,borderColor:colors.border,paddingVertical:16,alignItems:'center'},
  resetText:{color:colors.text,fontWeight:'800'}

@@ -8,9 +8,12 @@ import { VelarisHeader } from '@/components/VelarisHeader';
 import { MediaCard } from '@/components/MediaCard';
 import type { JellyfinItem } from '@/types/jellyfin';
 import { colors, design } from '@/theme';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 
 export default function SearchScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session}=useAuth(); const {accentColor}=useVelarisTheme();
  const {width:screenWidth}=useWindowDimensions(); const cardWidth=Math.floor((screenWidth-48)/3);
  const {scope:rawScope,collectionId,term:initialTerm,person}=useLocalSearchParams<{scope?:string;collectionId?:string;term?:string;person?:string}>();
@@ -86,4 +89,4 @@ export default function SearchScreen(){
  <Text style={styles.count}>{term.length>=2 ? `${shown.length} Ergebnisse` : 'Neu auf Velaris'}</Text></View>}
  renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth}/>} keyExtractor={i=>i.Id}/></View>;
 }
-const styles=StyleSheet.create({page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:130},title:{color:colors.text,fontSize:30,fontWeight:'900',marginBottom:20},input:{height:52,borderRadius:16,backgroundColor:'rgba(35,32,50,.9)',borderWidth:1,borderColor:colors.border,color:colors.text,paddingHorizontal:16,fontSize:16},count:{color:colors.muted,fontSize:12,marginVertical:18},recentGroup:{marginTop:13},recentTitle:{color:colors.muted,fontSize:11,fontWeight:'900',letterSpacing:1.2},filters:{gap:8,paddingVertical:10},filter:{backgroundColor:colors.surfaceAlt,borderColor:colors.border,borderWidth:1,borderRadius:20,paddingHorizontal:14,paddingVertical:9},filterText:{color:colors.text,fontSize:12,fontWeight:'800'},yearChip:{backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1,borderRadius:15,paddingHorizontal:12,paddingVertical:7},row:{justifyContent:'space-between',marginBottom:14}});
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:130},title:{color:colors.text,fontSize:30,fontWeight:'900',marginBottom:20},input:{height:52,borderRadius:16,backgroundColor:'rgba(35,32,50,.9)',borderWidth:1,borderColor:colors.border,color:colors.text,paddingHorizontal:16,fontSize:16},count:{color:colors.muted,fontSize:12,marginVertical:18},recentGroup:{marginTop:13},recentTitle:{color:colors.muted,fontSize:11,fontWeight:'900',letterSpacing:1.2},filters:{gap:8,paddingVertical:10},filter:{backgroundColor:colors.surfaceAlt,borderColor:colors.border,borderWidth:1,borderRadius:20,paddingHorizontal:14,paddingVertical:9},filterText:{color:colors.text,fontSize:12,fontWeight:'800'},yearChip:{backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1,borderRadius:15,paddingHorizontal:12,paddingVertical:7},row:{justifyContent:'space-between',marginBottom:14}});

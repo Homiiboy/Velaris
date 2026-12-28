@@ -1,10 +1,14 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
-import { ThemeProvider } from '@/context/ThemeContext';
+import { ThemeProvider, useVelarisTheme } from '@/context/ThemeContext';
 import { CastProgressReporter } from '@/components/CastProgressReporter';
 import { StartupIntro } from '@/components/StartupIntro';
-import { colors } from '@/theme';
+
+function AppStack(){
+ const {colors}=useVelarisTheme();
+ return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />;
+}
 
 export default function RootLayout() {
   return (
@@ -12,7 +16,7 @@ export default function RootLayout() {
     <AuthProvider>
       <StatusBar style="light" />
       <CastProgressReporter />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+      <AppStack />
       <StartupIntro />
     </AuthProvider>
     </ThemeProvider>

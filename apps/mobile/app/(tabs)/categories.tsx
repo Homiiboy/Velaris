@@ -1,3 +1,4 @@
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
@@ -17,6 +18,9 @@ const categories=[
 ] as const;
 
 export default function CategoriesScreen(){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {session}=useAuth();
  const insets=useSafeAreaInsets();
  if(!session)return <Redirect href="/connect"/>;
@@ -27,7 +31,7 @@ export default function CategoriesScreen(){
    </View>
    <ScrollView contentContainerStyle={styles.grid}>
      {categories.map(({key,href})=>{
-       const color=design.categoryAccents[key];
+       const color=colors.accent;
        return <Pressable key={key} accessibilityRole="button" accessibilityLabel={design.navigation[key]} onPress={()=>router.push(href as any)} style={styles.tile}>
          <View style={[styles.marker,{backgroundColor:color}]}/>
          <Text style={styles.tileText}>{design.navigation[key]}</Text>
@@ -36,7 +40,7 @@ export default function CategoriesScreen(){
    </ScrollView>
  </View>;
 }
-const styles=StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{flex:1,backgroundColor:colors.background,paddingTop:0},
  heading:{paddingHorizontal:18,paddingBottom:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  title:{fontSize:26,color:colors.text,fontWeight:'900'},

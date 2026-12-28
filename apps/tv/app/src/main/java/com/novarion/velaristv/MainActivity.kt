@@ -361,11 +361,11 @@ class MainActivity : Activity() {
             setPadding(dp(40),dp(10),dp(40),dp(10))
             clipChildren=false;clipToPadding=false
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xE608080D.toInt(),0x9908080D.toInt(),0x0008080D))
+                intArrayOf(VelarisDesign.alpha("background",0xE6),VelarisDesign.alpha("background",0x99),VelarisDesign.alpha("background",0x00)))
         }
         top.addView(TextView(this).apply {
-            text="VELARIS";textSize=23f;typeface=Typeface.DEFAULT_BOLD
-            letterSpacing=0.1f;setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
+            textSize=26f;typeface=Typeface.DEFAULT_BOLD
+            VelarisDesign.applyWordmark(this)
             gravity=Gravity.CENTER_VERTICAL;maxLines=1
         },LinearLayout.LayoutParams(dp(124),dp(50)).apply{marginEnd=dp(12)})
         val destinations=listOf<Pair<String,()->Unit>>(
@@ -478,7 +478,7 @@ class MainActivity : Activity() {
         fun bar(w:Int,h:Int):View=View(this).apply {
             isFocusable=false
             background=GradientDrawable().apply {
-                setColor(0xFF292633.toInt());cornerRadius=dp(10).toFloat()
+                setColor(VelarisDesign.color("surfaceAlt",0xFF292633.toInt()));cornerRadius=dp(10).toFloat()
             }
             layoutParams=LinearLayout.LayoutParams(if(w<0)w else dp(w),dp(h))
         }
@@ -671,7 +671,7 @@ class MainActivity : Activity() {
                 })
                 requestRoot.addView(TextView(this).apply{
                     text="Prüfe deine Jellyfin-Verbindung und versuche es erneut."
-                    textSize=17f;setTextColor(0xFFB9B9C3.toInt())
+                    textSize=17f;setTextColor(VelarisDesign.color("muted",0xFFB9B9C3.toInt()))
                     setPadding(dp(52),0,dp(52),dp(18))
                 })
                 requestRoot.addView(button("Erneut versuchen"){
@@ -837,7 +837,7 @@ class MainActivity : Activity() {
         top.tag=flag
         top.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             if(scrolled)intArrayOf(0xFA08080D.toInt(),0xE408080D.toInt(),0xB008080D.toInt())
-            else intArrayOf(0xE608080D.toInt(),0x9908080D.toInt(),0x0008080D))
+            else intArrayOf(VelarisDesign.alpha("background",0xE6),VelarisDesign.alpha("background",0x99),VelarisDesign.alpha("background",0x00)))
         top.setPadding(dp(48),dp(if(scrolled)10 else 16),dp(48),dp(if(scrolled)6 else 8))
     }
 
@@ -924,7 +924,7 @@ class MainActivity : Activity() {
         val genres=heroGenres(item)
         if(genres.isNotBlank())info.addView(TextView(this).apply{
             text=genres;textSize=14f;maxLines=1
-            setTextColor(0xFFC5BFDB.toInt());setPadding(0,dp(7),0,0)
+            setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
         },LinearLayout.LayoutParams(dp(650),-2))
         watchedLabel(item)?.let { label ->
             info.addView(TextView(this).apply {
@@ -933,7 +933,7 @@ class MainActivity : Activity() {
             })
         }
         if(overview.isNotBlank()) info.addView(TextView(this).apply {
-            text=overview;textSize=17f;setTextColor(0xFFE6E3ED.toInt())
+            text=overview;textSize=17f;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()))
             maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END;setLineSpacing(dp(2).toFloat(),1.06f)
             setPadding(0,dp(12),0,0)
         },LinearLayout.LayoutParams(dp(650),-2))
@@ -1043,7 +1043,7 @@ class MainActivity : Activity() {
         frame.addView(focusCaption,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         statusBadge(item)?.let{(label,watched)->
             frame.addView(TextView(this).apply{
-                text=label;setTextColor(if(watched)0xFF80ECA3.toInt() else 0xFFE6DEFF.toInt())
+                text=label;setTextColor(if(watched)0xFF80ECA3.toInt() else VelarisDesign.color("text",0xFFE6DEFF.toInt()))
                 textSize=11f;typeface=Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER
                 setPadding(dp(9),dp(5),dp(9),dp(5))
                 background=GradientDrawable().apply{
@@ -1051,7 +1051,7 @@ class MainActivity : Activity() {
                     cornerRadius=dp(6).toFloat()
                     setStroke(dp(1),if(watched)
                         VelarisDesign.color("success",0xFF46D369.toInt())
-                        else 0xFFB49DFF.toInt())
+                        else VelarisDesign.color("accent",0xFFB49DFF.toInt()))
                 }
             },FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.RIGHT).apply{
                 setMargins(dp(6),dp(7),dp(7),0)
@@ -1127,11 +1127,11 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams(dp(46),dp(46),Gravity.CENTER))
             if(hasResumeProgress(item))thumb.addView(TextView(this).apply{
                 text="FORTSETZEN";textSize=11f;typeface=Typeface.DEFAULT_BOLD
-                setTextColor(0xFFE6DEFF.toInt())
+                setTextColor(VelarisDesign.color("text",0xFFE6DEFF.toInt()))
                 setPadding(dp(9),dp(6),dp(9),dp(6))
                 background=GradientDrawable().apply{
-                    setColor(0xEE231846.toInt());cornerRadius=dp(6).toFloat()
-                    setStroke(dp(1),0xFFB49DFF.toInt())
+                    setColor(VelarisDesign.alpha("surface",0xEE));cornerRadius=dp(6).toFloat()
+                    setStroke(dp(1),VelarisDesign.color("accent",0xFFB49DFF.toInt()))
                 }
             },FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.LEFT).apply{
                 leftMargin=dp(10);topMargin=dp(10)
@@ -1178,7 +1178,7 @@ class MainActivity : Activity() {
             val episodeCode=if(episode>0)"S$season:E$episode" else null
             val description=listOfNotNull(series,episodeCode).joinToString("   ·   ")
             if(description.isNotBlank())card.addView(TextView(this).apply{
-                text=description;textSize=13f;maxLines=1;setTextColor(0xFFD5D0E3.toInt())
+                text=description;textSize=13f;maxLines=1;setTextColor(VelarisDesign.color("muted",0xFFD5D0E3.toInt()))
                 setPadding(dp(4),0,0,0)
             },LinearLayout.LayoutParams(dp(310),dp(26)))
             if(remaining!=null)card.addView(TextView(this).apply{
@@ -1315,7 +1315,7 @@ class MainActivity : Activity() {
                 text="${index+1}";textSize=137f
                 includeFontPadding=false
                 typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
-                setTextColor(0xFF08080D.toInt())
+                setTextColor(VelarisDesign.color("onAccent",0xFF0B1017.toInt()))
                 setShadowLayer(dp(3).toFloat(),0f,0f,VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
                 gravity=Gravity.BOTTOM or Gravity.LEFT
             },FrameLayout.LayoutParams(dp(148),dp(255),Gravity.BOTTOM or Gravity.LEFT))
@@ -1630,7 +1630,7 @@ class MainActivity : Activity() {
                     })
                     val overview=collection.optString("Overview")
                     if(overview.isNotBlank())copy.addView(TextView(this).apply{
-                        text=overview;setTextColor(0xFFE6E3ED.toInt());textSize=16f
+                        text=overview;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));textSize=16f
                         maxLines=3;setPadding(0,dp(10),0,0)
                     })
                     copy.addView(TextView(this).apply{
@@ -1886,7 +1886,7 @@ class MainActivity : Activity() {
         })
         val input=EditText(this).apply{
             hint="Titel suchen…";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);textSize=20f;setSingleLine()
-            background=GradientDrawable().apply{setColor(0xFF202026.toInt());cornerRadius=dp(10).toFloat()}
+            background=GradientDrawable().apply{setColor(VelarisDesign.color("surfaceAlt",0xFF202026.toInt()));cornerRadius=dp(10).toFloat()}
             setPadding(dp(18),0,dp(18),0)
             setOnEditorActionListener{_,_,_->val q=text.toString().trim();if(q.isNotBlank())search(q);true}
         }
@@ -2226,12 +2226,12 @@ class MainActivity : Activity() {
                     val seriesMeta=heroMediaMeta(series)
                     if(seriesMeta.isNotBlank())info.addView(TextView(this).apply{
                         text=seriesMeta;textSize=16f
-                        setTextColor(0xFFE6E3ED.toInt());setPadding(0,dp(9),0,0)
+                        setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setPadding(0,dp(9),0,0)
                     })
                     val seriesGenres=heroGenres(series)
                     if(seriesGenres.isNotBlank())info.addView(TextView(this).apply{
                         text=seriesGenres;textSize=14f;maxLines=1
-                        setTextColor(0xFFC5BFDB.toInt());setPadding(0,dp(7),0,0)
+                        setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
                     })
                     if(seriesComplete)info.addView(TextView(this).apply {
                         text="✓ SERIE VOLLSTÄNDIG GESEHEN"
@@ -2242,7 +2242,7 @@ class MainActivity : Activity() {
                     if(series.optString("Overview").isNotBlank())
                         info.addView(TextView(this).apply{
                             text=series.optString("Overview");textSize=16f;maxLines=2
-                            setTextColor(0xFFE6E3ED.toInt());setLineSpacing(dp(2).toFloat(),1.04f)
+                            setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.04f)
                             setPadding(0,dp(11),0,0)
                         },LinearLayout.LayoutParams(dp(740),-2))
                     val favorite=series.optJSONObject("UserData")?.optBoolean("IsFavorite",false)?:false
@@ -2314,7 +2314,7 @@ class MainActivity : Activity() {
                                 gravity=Gravity.CENTER_VERTICAL
                                 isFocusable=true;isClickable=true
                                 setPadding(dp(16),dp(14),dp(16),dp(14))
-                                background=GradientDrawable().apply{setColor(0xFF181720.toInt());cornerRadius=dp(16).toFloat()}
+                                background=GradientDrawable().apply{setColor(VelarisDesign.color("surface",0xFF181720.toInt()));cornerRadius=dp(16).toFloat()}
                                 setOnClickListener { startEpisode(eid,ticks,nextId) }
                                 applyCardFocus(this,cover)
                             }
@@ -2444,7 +2444,7 @@ class MainActivity : Activity() {
                     },LinearLayout.LayoutParams(dp(790),-2))
                     val meta=heroMediaMeta(x)
                     if(meta.isNotBlank())info.addView(TextView(this).apply{
-                        text=meta;textSize=16f;setTextColor(0xFFE6E3ED.toInt())
+                        text=meta;textSize=16f;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()))
                         setPadding(0,dp(10),0,0)
                     })
                     val streams=x.optJSONArray("MediaSources")?.optJSONObject(0)?.optJSONArray("MediaStreams")
@@ -2485,7 +2485,7 @@ class MainActivity : Activity() {
                     val detailGenres=heroGenres(x)
                     if(detailGenres.isNotBlank())info.addView(TextView(this).apply{
                         text=detailGenres;textSize=14f;maxLines=1
-                        setTextColor(0xFFC5BFDB.toInt());setPadding(0,dp(7),0,0)
+                        setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
                     })
                     watchedLabel(x)?.let { label ->
                         info.addView(TextView(this).apply {
@@ -2496,7 +2496,7 @@ class MainActivity : Activity() {
                     if(x.optString("Overview").isNotBlank())
                         info.addView(TextView(this).apply{
                             text=x.optString("Overview");textSize=16f;maxLines=3
-                            setTextColor(0xFFE6E3ED.toInt());setLineSpacing(dp(2).toFloat(),1.06f)
+                            setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.06f)
                             setPadding(0,dp(12),0,0)
                         },LinearLayout.LayoutParams(dp(750),-2))
                     val ud=x.optJSONObject("UserData"); val ticks=ud?.optLong("PlaybackPositionTicks",0L)?:0L; val fav=ud?.optBoolean("IsFavorite",false)?:false
@@ -2827,12 +2827,12 @@ class MainActivity : Activity() {
         columns.addView(rail,LinearLayout.LayoutParams(dp(410),-1))
         val hero=FrameLayout(this).apply {
             isFocusable=false
-            setBackgroundColor(0xFF12121C.toInt())
+            setBackgroundColor(VelarisDesign.color("surface",0xFF12121C.toInt()))
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         columns.addView(hero,LinearLayout.LayoutParams(0,-1,1f))
         rail.addView(TextView(this).apply {
-            text="VELARIS";textSize=22f;letterSpacing=0.12f
+            textSize=26f;VelarisDesign.applyWordmark(this)
             typeface=Typeface.DEFAULT_BOLD
             setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
         },params(-1,-2,20))
@@ -2844,7 +2844,7 @@ class MainActivity : Activity() {
         val hint=TextView(this).apply {
             text=if(editProfilesMode)"Profil wählen, um den Avatar zu ändern"
                 else "Wähle dein Profil"
-            textSize=15f;setTextColor(0xFFB9B9C3.toInt())
+            textSize=15f;setTextColor(VelarisDesign.color("muted",0xFFB9B9C3.toInt()))
             maxLines=2
         }
         rail.addView(hint,params(-1,-2,17))
@@ -2879,7 +2879,7 @@ class MainActivity : Activity() {
                 isFocusable=true;isClickable=true
                 setPadding(dp(8),dp(4),dp(9),dp(4))
                 background=GradientDrawable().apply {
-                    setColor(0xFF201D2C.toInt());cornerRadius=dp(18).toFloat()
+                    setColor(VelarisDesign.color("surfaceAlt",0xFF201D2C.toInt()));cornerRadius=dp(18).toFloat()
                 }
                 setOnClickListener {
                     if(editProfilesMode)showProfileAvatarEditor(profile)
@@ -2888,7 +2888,7 @@ class MainActivity : Activity() {
                 setOnFocusChangeListener{v,focused ->
                     highlightAvatar(picture,focused)
                     v.background=GradientDrawable().apply {
-                        setColor(if(focused)0xFF353047.toInt() else 0xFF201D2C.toInt())
+                        setColor(if(focused)0xFF353047.toInt() else VelarisDesign.color("surfaceAlt",0xFF201D2C.toInt()))
                         cornerRadius=dp(18).toFloat()
                         if(focused)setStroke(dp(2),Color.WHITE)
                     }
@@ -2927,7 +2927,7 @@ class MainActivity : Activity() {
             },LinearLayout.LayoutParams(dp(65),dp(60)))
             add.addView(TextView(this).apply {
                 text="Profil hinzufügen";textSize=16f
-                setTextColor(0xFFB9B9C3.toInt())
+                setTextColor(VelarisDesign.color("muted",0xFFB9B9C3.toInt()))
                 setPadding(dp(13),0,0,0)
             })
             list.addView(add,LinearLayout.LayoutParams(-1,dp(75)))
@@ -3260,52 +3260,68 @@ class MainActivity : Activity() {
     }
 
     private fun showAppearanceSettings() {
+        rememberBack { showSettingsDialog() }
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(52),dp(28),dp(52),dp(60))
-            setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt()))
+            setBackgroundColor(VelarisDesign.color("background",0xFF0B1017.toInt()))
             clipChildren=false;clipToPadding=false
         }
         root.addView(TextView(this).apply {
-            text="Darstellung"
-            textSize=34f
-            typeface=Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            text="Design wählen";textSize=34f;typeface=Typeface.DEFAULT_BOLD
+            setTextColor(VelarisDesign.color("text",Color.WHITE))
         },params(-1,-2,8))
         root.addView(TextView(this).apply {
-            text="Akzentfarbe wählen – dunkler Hintergrund und Farbverlauf bleiben erhalten."
-            textSize=17f
-            setTextColor(0xFFB9B9C3.toInt())
+            text="Nur die Farben ändern sich. Alle Ansichten bleiben gleich."
+            textSize=17f;setTextColor(VelarisDesign.color("muted",Color.LTGRAY))
         },params(-1,-2,16))
-        val selected=VelarisDesign.selectedAccent(this)
-        val choices=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            clipChildren=false
-            clipToPadding=false
-        }
-        VelarisDesign.accents.forEach { (key,option) ->
-            val (label,hex)=option
-            val active=key==selected
-            val chip=Button(this).apply {
-                text=if(active)"✓ $label" else label
-                contentDescription="$label ${if(active)"ausgewählt" else "auswählen"}"
-                isAllCaps=false
-                setTextColor(if(key=="green"||key=="yellow"||key=="orange")0xFF101016.toInt() else Color.WHITE)
-                textSize=16f
-                isFocusable=true
-                background=GradientDrawable().apply {
-                    setColor(Color.parseColor(hex))
-                    cornerRadius=dp(14).toFloat()
-                    if(active)setStroke(dp(3),Color.WHITE)
+        val choices=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;clipChildren=false;clipToPadding=false}
+        VelarisDesign.palettes.forEach { (key,option) ->
+            val selected=key==VelarisDesign.selectedPalette()
+            val card=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(12),dp(10),dp(12),dp(10))
+                isFocusable=true;isClickable=true
+                contentDescription=option.first+if(selected)" ausgewählt" else " auswählen"
+                fun style(focused:Boolean) {
+                    background=GradientDrawable().apply {
+                        setColor(VelarisDesign.paletteColor(key,"surface",0xFF141D28.toInt()))
+                        cornerRadius=dp(14).toFloat()
+                        setStroke(dp(if(focused)3 else if(selected)2 else 1),if(focused||selected)Color.parseColor(option.second) else VelarisDesign.paletteColor(key,"border",Color.GRAY))
+                    }
                 }
-                setOnClickListener {
-                    VelarisDesign.setAccent(this@MainActivity,key)
-                    showAppearanceSettings()
+                val preview=LinearLayout(this@MainActivity).apply {
+                    orientation=LinearLayout.HORIZONTAL;setPadding(dp(5),dp(5),dp(5),dp(5))
+                    background=GradientDrawable().apply { setColor(VelarisDesign.paletteColor(key,"background",Color.BLACK));cornerRadius=dp(5).toFloat() }
+                    listOf("surface","surfaceAlt","accent").forEach { token ->
+                        addView(View(this@MainActivity).apply {setBackgroundColor(VelarisDesign.paletteColor(key,token,Color.GRAY))},LinearLayout.LayoutParams(0,-1,1f).apply{marginEnd=dp(4)})
+                    }
                 }
+                addView(preview,LinearLayout.LayoutParams(-1,dp(32)))
+                addView(TextView(this@MainActivity).apply {
+                    text=(if(selected)"✓ " else "")+option.first
+                    setTextColor(VelarisDesign.paletteColor(key,"text",Color.WHITE));textSize=15f
+                    typeface=Typeface.DEFAULT_BOLD;maxLines=2
+                },params(-1,-2,7))
+                if(key=="polar")addView(TextView(this@MainActivity).apply{text="Standard";textSize=12f;setTextColor(VelarisDesign.paletteColor(key,"muted",Color.LTGRAY))})
+                style(false)
+                setOnFocusChangeListener { _,focused -> style(focused) }
+                setOnClickListener { VelarisDesign.setPalette(this@MainActivity,key);showAppearanceSettings() }
             }
-            choices.addView(chip,LinearLayout.LayoutParams(0,dp(62),1f).apply { marginEnd=dp(9) })
+            choices.addView(card,LinearLayout.LayoutParams(0,dp(118),1f).apply{marginEnd=dp(8)})
         }
-        root.addView(choices,LinearLayout.LayoutParams(-1,dp(62)).apply { bottomMargin=dp(14) })
+        root.addView(choices,LinearLayout.LayoutParams(-1,dp(118)).apply { bottomMargin=dp(16) })
+        root.addView(settingsCard("◉","Akzentfarbe individuell anpassen",VelarisDesign.accents[VelarisDesign.selectedAccent(this)]?.first ?: "Palette") {
+            val options=VelarisDesign.accents.toList()
+            val current=options.indexOfFirst { it.first==VelarisDesign.selectedAccent(this) }
+            AlertDialog.Builder(this).setTitle("Akzentfarbe").setSingleChoiceItems(options.map{it.second.first}.toTypedArray(),current){dialog,index->
+                VelarisDesign.setAccent(this,options[index].first);dialog.dismiss();showAppearanceSettings()
+            }.setNegativeButton("Abbrechen",null).show()
+        },LinearLayout.LayoutParams(-1,dp(73)).apply { bottomMargin=dp(9) })
+        root.addView(settingsCard(if(VelarisDesign.isOled())"●" else "○","OLED-Modus","Reines Schwarz als Hintergrund") {
+            VelarisDesign.setOled(this,!VelarisDesign.isOled());showAppearanceSettings()
+        },LinearLayout.LayoutParams(-1,dp(73)).apply { bottomMargin=dp(9) })
         val switches=listOf(
             Triple("Highlights automatisch wechseln","auto_hero",true),
             Triple("Sanfte Animationen","ui_animations",true),
@@ -3457,7 +3473,7 @@ class MainActivity : Activity() {
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
             background=glassBackground(primary,focused)
-            setTextColor(if(focused) Color.WHITE else if(primary) Color.WHITE else 0xFFE0E0E8.toInt())
+            setTextColor(if(focused) Color.WHITE else if(primary) Color.WHITE else VelarisDesign.color("muted",0xFFE0E0E8.toInt()))
             paint.isUnderlineText=false
         }
         style(false)
@@ -3478,7 +3494,7 @@ class MainActivity : Activity() {
         isFocusable=true;isClickable=true
         fun style(focused:Boolean) {
             background=glassBackground(false,focused)
-            setTextColor(if(focused) Color.WHITE else 0xFFE0E0E8.toInt())
+            setTextColor(if(focused) Color.WHITE else VelarisDesign.color("muted",0xFFE0E0E8.toInt()))
             paint.isUnderlineText=false
         }
         style(false)

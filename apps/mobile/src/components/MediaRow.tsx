@@ -5,12 +5,15 @@ import { MediaCard } from '@/components/MediaCard';
 import { getPrimaryImageUrl, getBackdropUrl } from '@/services/jellyfin';
 import type { JellyfinItem, Session } from '@/types/jellyfin';
 import { colors } from '@/theme';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { episodeTitle } from '@/services/episodeTitles';
 import { PlayGlyph } from '@/components/PlayGlyph';
 import { playbackPercent,minutesRemaining,episodeCode } from '@/services/playbackPresentation';
 
 function ContinueCard({item,session,onHide}:{item:JellyfinItem;session:Session;onHide?: (id:string)=>void}){
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
  const {accentColor}=useVelarisTheme();
  const [focused,setFocused]=useState(false);
  const scale=useRef(new Animated.Value(1)).current;
@@ -51,6 +54,9 @@ function ContinueCard({item,session,onHide}:{item:JellyfinItem;session:Session;o
 }
 
 export function MediaRow({ title, items, session, continueWatching=false, topTen=false, onHide }: { title: string; items: JellyfinItem[]; session: Session; continueWatching?: boolean; topTen?: boolean; onHide?: (id:string)=>void }) {
+ const colors=useVelarisTheme().colors;
+ const styles=usePaletteStyles(makeStyles);
+
   const {accentColor}=useVelarisTheme();
   if (!items.length) return null;
   return (
@@ -65,7 +71,7 @@ export function MediaRow({ title, items, session, continueWatching=false, topTen
     </View>
   );
 }
-const styles = StyleSheet.create({
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
   section:{marginBottom:30},
   title:{color:colors.text,fontSize:20,fontWeight:'900',paddingHorizontal:22,marginBottom:10,letterSpacing:-0.35},
   row:{paddingHorizontal:22,paddingTop:10,paddingBottom:18,gap:16},
@@ -79,7 +85,7 @@ const styles = StyleSheet.create({
   resumeBadge:{position:'absolute',top:9,left:9,backgroundColor:'rgba(35,24,70,.92)',
    borderWidth:1,borderColor:'rgba(180,157,255,.76)',paddingHorizontal:9,paddingVertical:5,borderRadius:6},
   resumeBadgeText:{color:'#E6DEFF',fontSize:9,fontWeight:'900',letterSpacing:0.7},
-  playBubble:{position:'absolute',left:'50%',top:'50%',marginLeft:-20,marginTop:-20,width:40,height:40,borderRadius:20,borderWidth:2,borderColor:'rgba(255,255,255,.92)',backgroundColor:'rgba(8,8,13,.62)',alignItems:'center',justifyContent:'center'},
+  playBubble:{position:'absolute',left:'50%',top:'50%',marginLeft:-20,marginTop:-20,width:40,height:40,borderRadius:20,borderWidth:2,borderColor:'rgba(255,255,255,.92)',backgroundColor:colors.background+'9E',alignItems:'center',justifyContent:'center'},
 
   progressTrack:{position:'absolute',left:0,right:0,bottom:0,height:4,backgroundColor:'rgba(255,255,255,.28)'},
   progressFill:{height:4,backgroundColor:colors.progress},

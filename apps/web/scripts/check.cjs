@@ -30,7 +30,7 @@ assert(playerScriptIndex>=0&&mainScriptIndex>playerScriptIndex,'Player and app s
 for(const token of [
  'mount.onclick=event=>','dots.onclick=event=>','data-hero-action="play"','data-hero-action="details"',
  'function profilePicker()','[data-profile]','add-profile','remove-profile',
- 'data-tab','data-item','function p8Customize()','data-move','data-color','data-toggle',
+ 'data-tab','data-item','function p8Customize()','data-move','p8-appearance','data-toggle',
  'function searchUI()','function detail(id)','season-select','data-episode','detail-play',
  'p8-collection-back','p8-play','p8-detail','p8-fav',
  'heroAction=async(action,item)','EnableUserData=true&IsMissing=false'
@@ -531,11 +531,11 @@ console.log('Velaris Web: optional Cast controls verified.');
 
 
 /* Web/iPhone-PWA Stable 3.0.0: versions match and no runtime media changes. */
-assert.equal(manifest.version,'4.5.0','Web/PWA manifest must identify 4.5.0');
-assert(html.includes('name="application-version" content="4.5.0"'),
- 'Web and iPhone PWA HTML must identify Stable 3.0.0');
-assert(/velaris-shell-v\d+-web-pwa-4\.5\.0/.test(sw),
- '4.5.0 needs a fresh PWA service-worker cache');
+assert.equal(manifest.version,'5.0.0','Web/PWA manifest must identify 5.0.0');
+assert(html.includes('name="application-version" content="5.0.0"'),
+ 'Web and iPhone PWA HTML must identify 5.0.0 Cinema');
+assert(/velaris-shell-v\d+-web-pwa-5\.0\.0/.test(sw),
+ '5.0.0 needs a fresh PWA service-worker cache');
 assert(fs.existsSync(path.join(root,'RELEASE_3.0.0.md')),
  'Stable release notes must be present');
-console.log('Velaris Web & iPhone PWA: Stable 3.0.0 version contract passed.');
+console.log('Velaris Web & iPhone PWA: 5.0.0 Cinema version contract passed.');

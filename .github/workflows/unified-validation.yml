@@ -8,6 +8,7 @@ on:
       - "apps/tv/**"
       - "assets/**"
       - "packages/**"
+      - "design-lab/**"
       - "scripts/**"
       - ".github/workflows/unified-validation.yml"
   pull_request:
@@ -16,6 +17,7 @@ on:
       - "apps/tv/**"
       - "assets/**"
       - "packages/**"
+      - "design-lab/**"
       - "scripts/**"
       - ".github/workflows/unified-validation.yml"
   workflow_dispatch:
@@ -35,7 +37,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
       - name: Validate shared contract and assets
-        run: node scripts/check-unified.cjs
+        run: |
+          node scripts/check-unified.cjs
+          node scripts/sync-palettes.cjs --check
+          node scripts/check-palettes.cjs
       - name: Install mobile dependencies
         working-directory: apps/mobile
         run: npm ci --include=dev
