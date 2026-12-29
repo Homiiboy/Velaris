@@ -12,7 +12,7 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **5.0.0** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **5.0.1** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **5.0.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **5.0.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
@@ -31,12 +31,12 @@ Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](de
 
 `node scripts/check-palettes.cjs` prüft die Farbwerte gegen den abgenommenen Prototyp, Kontrast, Auswahl-Persistenz und Deployment-Dateien. Die nativen Builds und die Geräteabnahme erfolgen separat.
 
-## TV – Navigation und Wiedergabe in 5.0.0
+## TV – Navigation und Wiedergabe in 5.0.1
 
 - Die Kategorienavigation zeigt vollständige Schaltflächen und unterstützt die Fernbedienung mit eigenen Seitenpfeilen.
 - Filme, Serien, Anime und Anime Filme bieten eine kompakte Glass-Genre-Auswahl.
 - Serien und Filme trennen die erkannten Anime-, Cartoon- und Animationsbibliotheken. Cartoons schließen Anime aus, Animation schließt zusätzlich Cartoons aus. Explizite Genre-Tags ergänzen die Zuordnung.
-- Der Player zeigt in den letzten zehn Sekunden ein kompaktes Folgen-Popup unten rechts. Bei aktivierter Automatik zählt es bis zum Wechsel herunter.
+- Der Player zeigt separate Aktionen für erkannte Rückblicke und Intros. Bei einer Vorschau oder einem Abspann in der zweiten Folgenhälfte erscheint „Nächste Folge“ direkt am Segmentanfang. Ohne passende Segmente erscheint die Karte in der letzten Minute (maximal 10 % der Laufzeit); der Autoplay-Countdown bleibt auf die letzten zehn Sekunden begrenzt. Segmenterkennung basiert auf Jellyfin-Metadaten.
 - Zurück aus dem Player öffnet die zugehörige Detailseite. Beim Zurückgehen von dort bleiben Kategorie, Poster-Fokus und Scrollposition erhalten, auch bei Anime Filmen, Cartoons und Animation.
 - Zurück auf der Startseite beendet die TV-App.
 - Bei einer Neuinstallation ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Gespeicherte Adressen bleiben bei Updates erhalten.

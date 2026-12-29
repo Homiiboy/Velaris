@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.0**, versionCode 20.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.1**, versionCode 21.
 
 ## Cinema 5.0
 
@@ -27,7 +27,8 @@ Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über
 - Automatische nächste Folge. Beim Schließen des Players bleibt die Detailseite geöffnet; von dort führt Zurück zum vorherigen Poster mit erhaltener Scrollposition.
 - D-Pad-Navigation mit vollständig sichtbaren Kategorien und eigenständigen Seitenpfeilen.
 - Glass-Genre-Auswahl für Filme, Serien, Anime und Anime Filme.
-- Kompaktes Folgen-Popup unten rechts in den letzten zehn Sekunden mit Vorschaubild, Titel, Abspielen und Schließen. Der Countdown erscheint bei aktivierter Automatik.
+- Einzelne Skip-Buttons für Rückblick und Intro; Vorschau und Abspann können ebenfalls übersprungen werden, wenn keine nächste Folgenkarte angezeigt wird.
+- Dynamische Folgenkarte unten rechts mit Vorschaubild, Titel, „Nächste Folge“ und Schließen. Erkannte Schlusssegmente lösen die Karte früher aus; der Countdown erscheint ausschließlich in den letzten zehn Sekunden bei aktivierter Automatik.
 - Fokusanimation und lokal gespeicherte Einstellungen.
 
 ## Build und Installation
@@ -55,14 +56,26 @@ Bei abweichender Signatur ist ein direktes Update nicht möglich. Eine Deinstall
 
 Beim ersten Start ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Bei Bedarf kann sie geändert werden. Nach dem Verbinden speichert die App die Adresse lokal. Ein Velaris-Web-Server ist nicht erforderlich.
 
-Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern die Segmente bereitstehen. Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die INFO-Taste, soweit auf der Fernbedienung verfügbar.
+Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern die Segmente bereitstehen.
+
+## Intros, Rückblicke und nächste Folge (5.0.1)
+
+- Jellyfin-Segmente `Recap` und `Intro` lösen eigene D-Pad-fähige Aktionen aus; beim Drücken springt der Player an das Ende des jeweiligen Segments.
+- `Preview`, `Outro` bzw. `Credits` in der zweiten Folgenhälfte zeigen die nächste Folge bereits beim Segmentbeginn. Frühe Teaser werden nicht als Folgenende gewertet.
+- Ohne aktives Schlusssegment kommt die Folgenkarte spätestens in der letzten Minute (maximal 10 % der Gesamtlaufzeit). Zwischen getrennten Schlusssegmenten kann die Karte wieder ausgeblendet werden, damit die eigentliche Handlung sichtbar bleibt.
+- Die nächste Folge startet bei manuellem Drücken sofort. Die bestehende Autoplay-Option wartet weiterhin bis zum wirklichen Wiedergabeende; der Countdown beginnt zehn Sekunden vorher. „Schließen“ unterdrückt die Karte und den automatischen Wechsel für die aktuelle Folge.
+- Die Optionen für automatisches Intro-/Rückblick-/Abspann-Skip bleiben erhalten. Ohne vom Server erkannte Segmente kann der Client keine Rückblicke oder Intros zuverlässig selbst erkennen.
+
+Die neue Segment- und Timing-Logik wird durch `PlaybackSegmentPolicyTest` geprüft. Die Abnahme mit Jellyfin und einer echten TV-Fernbedienung steht aus.
+
+Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die INFO-Taste, soweit auf der Fernbedienung verfügbar.
 
 ## Technik
 
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.0.0 / 20 |
+| Version / Code | 5.0.1 / 21 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
