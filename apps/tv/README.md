@@ -1,10 +1,16 @@
 # Velaris TV
 
 <p align="center">
-  <img src="../../assets/logos/VelarisIcon.png" alt="Velaris TV Logo" width="160" />
+  <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
 Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.0**, versionCode 20.
+
+## Cinema 5.0
+
+- Bunte Velaris-Wortmarke und gemeinsame Cinema-Farbwerte.
+- Einstellungen → Darstellung: fünf Farbpaletten, Akzente und OLED-Modus mit Fernbedienungsfokus.
+- [Designsystem](../../packages/velaris-design/README.md) und bestehende native Wiedergabe-/D-Pad-Logik.
 
 ## Unified Profiles
 
@@ -60,7 +66,7 @@ Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern di
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
-Der [TV-Build 4.6.4](https://github.com/Homiiboy/Velaris/actions/runs/50613940056) war erfolgreich. Die Abnahme auf einem echten Fernseher steht aus.
+Die [Android TV CI für 5.0.0](https://github.com/Homiiboy/Velaris/actions/runs/52327321334) war am 28. Dezember 2026 erfolgreich. Die Abnahme auf einem echten Fernseher steht aus.
 
 [Zur Projektübersicht](../../README.md)
 

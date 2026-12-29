@@ -1,15 +1,14 @@
 # Velaris
 
 <p align="center">
-  <img src="assets/logos/VelarisIcon.png" alt="Velaris Logo" width="160" />
-  &nbsp;&nbsp;&nbsp;
+  <img src="assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
 **Dein Streaming. Deine Welt.**
 
 Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients für Fernseher, Smartphone und Browser sowie einem eigenständigen HDMI-Stick für lokale Offline-Medien.
 
-## Versionen
+## Aktueller Stand · 29. Dezember 2026
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
@@ -24,15 +23,15 @@ Die Versionen bezeichnen den aktuellen Quellcode. Builds, Deployment und Geräte
 
 Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](design-lab/5.0/README.md) (lokal `python -m http.server 8080 -d design-lab/5.0`). Das Produktiv-UI nutzt dieselben fünf semantischen Farbpaletten aus [brand.json](packages/velaris-design/brand.json): **Velaris Polar (Standard)**, Netflix, Prime Video, Paramount+ und HBO Max. Die Streamingdienst-Namen bezeichnen ausschließlich angelehnte Farbpaletten; die Oberfläche und Medienintegration sind eigenständig.
 
-- Web/PWA: Cinema-Oberflächen, Desktop-Seitenleiste, bunter Velaris-Schriftzug und Designwahl (◉ in der Kopfzeile oder Startseite anpassen).
-- Smartphone: Profil → Darstellung; dynamische Farben für bestehende Screens und Speichern auf dem Gerät.
-- Android TV: Einstellungen → Darstellung; D-Pad-fähige Designwahl, bunter Schriftzug und gemeinsame Farbwerte.
+- **Web/PWA:** Cinema-Oberfläche mit Desktop-Seitenleiste, Navigationssymbolen, persönlicher Begrüßung und dem Bereich „Dein nächster Titel“ inklusive Fortschritt und Play-/Fortsetzen-Aktion. Touch-Ansicht mit Bottom-Navigation; Designwahl (◉ in der Kopfzeile oder Startseite anpassen).
+- **Smartphone:** Profil → Darstellung; dynamische Farben für bestehende Screens und Speichern auf dem Gerät.
+- **Android TV:** Einstellungen → Darstellung; D-Pad-fähige Designwahl, bunter Schriftzug und gemeinsame Farbwerte.
 - Optionale Akzentfarben und OLED-Modus; die gewählte Palette ist gerätebezogen. Profile, Jellyfin-Zugriffe, Cast und Player bleiben bestehen.
 - Der vollständige Design-Lab-Prototyp bleibt separat; bestehende Produktionsscreens wurden mit den Farb-, Karten-, Typografie- und Navigationsprinzipien angepasst, nicht durch Demodaten ersetzt.
 
 `node scripts/check-palettes.cjs` prüft die Farbwerte gegen den abgenommenen Prototyp, Kontrast, Auswahl-Persistenz und Deployment-Dateien. Die nativen Builds und die Geräteabnahme erfolgen separat.
 
-## Aktueller TV-Stand 4.6.4
+## TV – Navigation und Wiedergabe in 5.0.0
 
 - Die Kategorienavigation zeigt vollständige Schaltflächen und unterstützt die Fernbedienung mit eigenen Seitenpfeilen.
 - Filme, Serien, Anime und Anime Filme bieten eine kompakte Glass-Genre-Auswahl.
@@ -42,9 +41,9 @@ Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](de
 - Zurück auf der Startseite beendet die TV-App.
 - Bei einer Neuinstallation ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Gespeicherte Adressen bleiben bei Updates erhalten.
 
-Die Kategoriezuordnung hängt von Bibliotheksnamen und Genre-Tags in Jellyfin ab. Die praktische Prüfung der neuen Navigation am Fernseher steht aus. Die [TV-Anleitung](apps/tv/README.md) enthält Build- und ADB-Befehle.
+Die Kategoriezuordnung hängt von Bibliotheksnamen und Genre-Tags in Jellyfin ab. Die praktische Prüfung der Navigation und des Cinema-Designs am Fernseher steht aus. Die [TV-Anleitung](apps/tv/README.md) enthält Build- und ADB-Befehle.
 
-## Plattformübergreifend – Cinematic Intro & Cast (4.5.0)
+## Plattformübergreifend – Cinematic Intro & Cast
 
 ### Cinematic Startup Intro
 
@@ -68,7 +67,7 @@ Das Intro überlagert den App-Start, während die Oberfläche bereits vorbereite
 - Serverseitige Fortschrittsmeldungen der Cast Bridge an Jellyfin, unabhängig vom geöffneten Browser-Player.
 - Zentrale native Smartphone-Fortschrittsverwaltung und automatische Aktualisierung der Web-Weiterschauen-Reihe.
 
-Sperrbildschirmsteuerung und Hintergrundausführung hängen von Betriebssystem, Browser und Cast-Sitzung ab. Insbesondere iOS-PWA kann die Mediensteuerung ohne lokale Wiedergabe einschränken. Geräteabnahme und erneute CI für 4.5.0 stehen aus.
+Sperrbildschirmsteuerung und Hintergrundausführung hängen von Betriebssystem, Browser und Cast-Sitzung ab. Insbesondere iOS-PWA kann die Mediensteuerung ohne lokale Wiedergabe einschränken. Die aktuelle Web/PWA-Bridge enthält zudem die Synchronisationskorrekturen für Pause, Fortsetzen und Wiederverbinden sowie eine Wiederverbindungsfrist von bis zu 90 Sekunden bei Transportabbrüchen. Die Geräteabnahme bleibt offen.
 
 ### Einheitliche Profile und Design
 
@@ -171,17 +170,31 @@ Der eigene Google Cast Web Receiver zeigt Velaris-Branding im Standby und Wieder
 | `apps/cast-receiver` | Experimenteller Google Cast Web Receiver |
 | `apps/hdmi-stick` | Eigenständiger HDMI-Stick und Velaris-OS-Provisionierung |
 | `packages/velaris-design` | Gemeinsames Designsystem |
-| `assets` | Logo und Avatare |
+| `assets` | Cinema-Wortmarke, App-Icon und Avatare |
 | `scripts` | Asset-Synchronisation und Konsistenztests |
 | `docs` | Technische Dokumentation |
 | `services` | Ergänzende Dienste und experimentelle Integrationen |
 | `zimaos` | ZimaOS-App-Definition |
 
-Smartphone/PWA nutzen touchgerechte Navigation; TV/Desktop eine horizontale Kategorienavigation. Die Clients teilen [Designregeln](packages/velaris-design/brand.json), aber keine gemeinsame UI-Runtime. Für die vernetzten Clients bleibt Jellyfin die zentrale Quelle für Benutzer, Medien und Fortschritt. Der HDMI Stick speichert Profile und Fortschritt lokal.
+Smartphone/PWA nutzen touchgerechte Navigation mit Bottom-Tabs, der Desktop die Cinema-Seitenleiste und Android TV eine D-Pad-fähige horizontale Kategorienavigation. Die Clients teilen [Designregeln](packages/velaris-design/brand.json), aber keine gemeinsame UI-Runtime. Für die vernetzten Clients bleibt Jellyfin die zentrale Quelle für Benutzer, Medien und Fortschritt. Der HDMI Stick speichert Profile und Fortschritt lokal.
 
 ## Validierung
 
-[GitHub Actions](https://github.com/Homiiboy/Velaris/actions) prüft Web, Cast, plattformübergreifende Konsistenz und native Android-Builds. Der [TV-Build für 4.6.4](https://github.com/Homiiboy/Velaris/actions/runs/50613940056) war inklusive Unit-Tests, Lint und Debug-APK erfolgreich. Die Prüfung mit der Fernbedienung am echten Fernseher steht aus. Die Versionsnummern in der Tabelle bezeichnen den jeweiligen Quellcode-Stand.
+[GitHub Actions](https://github.com/Homiiboy/Velaris/actions) prüft Web, Cast, plattformübergreifende Konsistenz und native Android-Builds. Bestätigte CI-Ergebnisse des Cinema-Stands vom 28. Dezember 2026:
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| [Web CI](https://github.com/Homiiboy/Velaris/actions/runs/52328035601) | Erfolgreich, inklusive der aktualisierten Web-Startseite |
+| [Cast Software Checks](https://github.com/Homiiboy/Velaris/actions/runs/52328035767) | Erfolgreich |
+| [Unified Validation](https://github.com/Homiiboy/Velaris/actions/runs/52327321446) | Erfolgreich |
+| [Android TV CI](https://github.com/Homiiboy/Velaris/actions/runs/52327321334) | Erfolgreich |
+| [Android Native Validation](https://github.com/Homiiboy/Velaris/actions/runs/52327321284) und [Build Validation](https://github.com/Homiiboy/Velaris/actions/runs/52327321276) | Erfolgreich |
+
+Die aufgeführten Ergebnisse beziehen sich auf die Cinema-Integration und das darauf folgende Web-Home-Update. Sie ersetzen weder Deployment noch Geräteabnahme, insbesondere nicht auf Android TV, iPhone, Chromecast und HDMI-Stick.
+
+## Branding
+
+Die neue [Cinema-Wortmarke](assets/logos/VelarisWordmark.svg) verwendet den bunten Velaris-Schriftzug aus dem Designsystem 5.0. Die quadratische [App-Icon-Datei](assets/logos/VelarisIcon.png) bleibt für Launcher, PWA-Favicons, ZimaOS-App-Kacheln und bestehende Clients erhalten. Die zentralen Farbwerte stehen in [brand.json](packages/velaris-design/brand.json).
 
 ## Hinweise
 

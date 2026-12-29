@@ -1,6 +1,17 @@
 # Velaris Web & PWA
 
+<p align="center">
+  <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
+</p>
+
 Installierbarer Jellyfin-Client für Desktop und Smartphone-Browser. **Version 5.0.0**. Die zuletzt bestätigte Stable-Basis ist [3.0.0](RELEASE_3.0.0.md).
+
+## Cinema 5.0
+
+- Desktop-Seitenleiste mit Navigationssymbolen, bunte Velaris-Wortmarke und responsive Cinema-Startseite.
+- Persönliche Begrüßung, Hero und „Dein nächster Titel“ mit Jellyfin-Fortschritt und direktem Abspielen/Fortsetzen; auf kleinen Displays bleibt das Layout kompakt.
+- Fünf Farbpaletten (Velaris Polar als Standard sowie vier zusätzliche Paletten), optionale Akzentfarben und OLED-Modus. Auswahl wird lokal gespeichert; über die Kopfzeile oder „Startseite anpassen“ erreichbar.
+- Touchgerechte Bottom-Tabs in der Smartphone-PWA. Die Produktivoberfläche verwendet echte Jellyfin-Daten, nicht die fiktiven Medien aus dem [Design Lab](../../design-lab/5.0/README.md).
 
 ## Unified Profiles
 
@@ -8,7 +19,7 @@ Kopfzeile und Profilauswahl zeigen das zentrale Jellyfin-Profilbild. Im Profiled
 
 ## Funktionen
 
-- Responsive Oberfläche: Desktop-Kategorienavigation und mobile Bottom-Tabs.
+- Responsive Oberfläche: Cinema-Desktop-Seitenleiste und mobile Bottom-Tabs.
 - Jellyfin-Profile, Hero, Medienbibliotheken, Suche, Sammlungen und Favoriten.
 - Weiterschauen, Detailseiten, Staffeln und Episoden.
 - Vollständige paginierte Kataloge; Startseitenreihen bleiben bewusst begrenzt.
@@ -91,6 +102,6 @@ Lokaler UI-Test aus `apps/web`: `python3 -m http.server 8080`. Für vollständig
 
 Safari nutzt natives HLS, andere Browser hls.js 1.7.3. Jellyfin entscheidet über Direct Play und Transcoding. Sitzungs-Tokens liegen im lokalen Browserspeicher; Passwörter werden nicht gespeichert. Nur vertrauenswürdige Geräte und HTTPS nutzen. Offline-Streaming ist nicht implementiert.
 
-5.0.0 ist der aktuelle Quellcode; Deployment und erneute Browser-/iPhone-/Chromecast-Abnahme stehen separat aus.
+5.0.0 ist der aktuelle Quellcode. [Web CI](https://github.com/Homiiboy/Velaris/actions/runs/52328035601) und [Cast Software Checks](https://github.com/Homiiboy/Velaris/actions/runs/52328035767) waren am 28. Dezember 2026 erfolgreich; Deployment und Browser-/iPhone-/Chromecast-Abnahme sind separate Schritte.
 
 [Zur Projektübersicht](../../README.md)

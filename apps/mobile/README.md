@@ -1,8 +1,14 @@
 # Velaris Smartphone
 
-<p align="center"><img src="assets/VelarisIcon.png" alt="Velaris Logo" width="160" /></p>
+<p align="center">
+  <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
+</p>
 
 Native Jellyfin-App für Android und iOS. **Version 5.0.0** (Android versionCode 15, iOS buildNumber 15 im Quellcode).
+
+## Cinema 5.0
+
+Profil → Darstellung bietet die fünf gemeinsamen Cinema-Paletten, Akzentfarben und OLED-Modus. Die bunte Velaris-Wortmarke bleibt unabhängig von der gewählten Palette. Touch-Navigation und native Player-/Cast-Integration bleiben erhalten.
 
 ## Unified Profiles
 
@@ -32,7 +38,7 @@ Google Cast benötigt einen nativen Build; Expo Go genügt dafür nicht.
 
 ## Cast Phase 4
 
-Der gemeinsame Header enthält den nativen Cast-Button; beim Medienstart wird eine bestehende Cast-Sitzung übernommen. Der Standard-Receiver bleibt bis zur Registrierung aktiv. Eine Änderung der Receiver-ID in app.json erfordert einen neuen nativen Build. Laufzeit- und Gerätetests stehen aus.
+Der gemeinsame Header enthält den nativen Cast-Button; beim Medienstart wird eine bestehende Cast-Sitzung übernommen. In `app.json` ist der eigene, registrierte Test-Receiver `8D3B0BB9` konfiguriert; die Cast-Verfügbarkeit hängt von Empfängerfreigabe und nativer Integration ab. Eine Änderung der Receiver-ID in app.json erfordert einen neuen nativen Build. Laufzeit- und Gerätetests stehen aus.
 
 ## Geräte-Builds
 
@@ -49,6 +55,6 @@ Android liefert eine APK. Der iOS-Gerätebuild benötigt registrierte Geräte un
 
 Jellyfin muss vom Smartphone und beim Casting auch vom Empfänger erreichbar sein. HTTPS wird empfohlen. Fortschritt und Favoriten gehören zum aktiven Jellyfin-Konto; lokale Downloads und Geräteeinstellungen bleiben lokal.
 
-App-ID: `at.velaris.app`. Builds und die Abnahme von Playback/Casting auf echten Geräten stehen für diese Version separat aus.
+App-ID: `at.velaris.app`. [Unified Validation](https://github.com/Homiiboy/Velaris/actions/runs/52327321446) und [Android Build Validation](https://github.com/Homiiboy/Velaris/actions/runs/52327321276) für Cinema 5.0 waren erfolgreich. Signierte Geräte-Builds und die Abnahme von Playback/Casting bleiben separate Schritte.
 
 [Zur Projektübersicht](../../README.md)

@@ -27,22 +27,22 @@ x-casaos:
   index: /
   port_map: "8089"
   scheme: http
-  icon: https://raw.githubusercontent.com/Homiiboy/Velaris/main/assets/logos/NewAppIcon.png
+  icon: https://raw.githubusercontent.com/Homiiboy/Velaris/main/assets/logos/VelarisIcon.png
   title:
-    en_US: Velaris 3.0
-    de_DE: Velaris 3.0
+    en_US: Velaris 5.0 Cinema
+    de_DE: Velaris 5.0 Cinema
   tagline:
     en_US: Your Jellyfin streaming experience
     de_DE: Deine Jellyfin-Streaming-App
   description:
-    en_US: Velaris Web & PWA Stable 4.0.0.
-    de_DE: Velaris Web & PWA Stable 4.0.0.
+    en_US: Velaris Web & PWA 5.0.0 – Cinema design and Jellyfin streaming.
+    de_DE: Velaris Web & PWA 5.0.0 – Cinema-Design und Jellyfin-Streaming.
   author: Velaris
   developer: Velaris
   category: Entertainment
   architectures:
     - amd64
     - arm64
-  version: "4.0.0"
-  update_at: "2026-11-26"
+  version: "5.0.0"
+  update_at: "2026-12-29"
   repo: https://github.com/Homiiboy/Velaris

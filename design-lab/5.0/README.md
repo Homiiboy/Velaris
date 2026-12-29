@@ -1,10 +1,16 @@
 # Velaris Cinema Design Lab — 5.0
 
+<p align="center">
+  <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
+</p>
+
 Eigenständiger Designprototyp aus der Analyse der 46 Browser-UI-Scans. Keine Streamingplattform wird visuell kopiert. Abgenommene Designreferenz; dieser Ordner enthält nur die eigenständige Demo.
 
 ## Vorschau
 
 Statische App, kein Backend. `index.html` kann im Browser geöffnet werden. Über die obere Leiste werden Gerät und vollständige Farbpalette gewechselt; das Designsystem bietet JSON- und CSS-Token-Export.
+
+Die fünf Paletten sind Velaris Polar (Standard), Netflix, Prime Video, Paramount+ und HBO Max. Die Namen beschreiben ausschließlich Farbpaletten; die Oberfläche ist eigenständig. Die bunte Velaris-Wortmarke bleibt palettenunabhängig.
 
 ## Komponenten
 

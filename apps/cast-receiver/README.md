@@ -1,6 +1,10 @@
 # Velaris Cast Receiver – Phase 1–8
 
-Experimental custom Google Cast Web Receiver, separate from the existing 4.5.0 senders. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Senders now target the registered custom receiver ID `8D3B0BB9` for authorized-device testing.
+<p align="center">
+  <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
+</p>
+
+Experimental custom Google Cast Web Receiver, separate from the current Velaris 5.0.0 senders. The receiver retains its own existing idle artwork. Standard CAF playback UI with Velaris launch and idle artwork. When a registered receiver enters IDLE, CAF displays the branded standby artwork. Senders now target the registered custom receiver ID `8D3B0BB9` for authorized-device testing.
 
 ## Preview
 From the repository root:
@@ -30,4 +34,4 @@ Read-only TV overlay with title, subtitle, progress, elapsed/duration, pause/loa
 ## Phase 8 — software review
 Added request validation, stale state cleanup, pause preservation, receiver lifecycle mocks and bridge regression tests. GitHub Actions runs syntax checks, offline tests and mobile typecheck. CI results must be confirmed before release. See [test plan](TEST_PLAN.md) for registration and separate hardware acceptance.
 
-No credentials are embedded. The registered receiver is deployed and configured in senders; hardware tests are pending.
+No credentials are embedded. The registered receiver is deployed and configured in senders; hardware tests are pending. The [Cast software checks](https://github.com/Homiiboy/Velaris/actions/runs/52328035767) passed on December 28, 2026, following the Web/PWA pause/resume/reconnection fixes.
