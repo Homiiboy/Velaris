@@ -12,7 +12,7 @@ Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients f�
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **5.1.0-alpha.2** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **5.1.0-alpha.3** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **5.0.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **5.0.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
@@ -31,9 +31,9 @@ Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](de
 
 `node scripts/check-palettes.cjs` prüft die Farbwerte gegen den abgenommenen Prototyp, Kontrast, Auswahl-Persistenz und Deployment-Dateien. Die nativen Builds und die Geräteabnahme erfolgen separat.
 
-## Velaris 5.1 – Performance Engine (TV Alpha 2)
+## Velaris 5.1 – Performance Engine (TV Alpha 3)
 
-Die TV-Entwicklungsstufen ersetzen den vollständigen Neuaufbau der Startseite durch priorisierte, unabhängige Reihen, begrenzt das Laden von Bildern auf den sichtbaren und nahen Bereich und verwendet einen sitzungsgebundenen Kurzzeitcache. Alpha 2 ergänzt native horizontal recycelte Karten, vertikale Viewport-Slots für Reihen, Bibliotheks- und Episodenansichten sowie einen auf 2 MiB begrenzten Direct-Play-Startpuffer. Die bestehende Cinema-Oberfläche und die Kapitel-/Skip-Logik bleiben erhalten. [Technische Beschreibung und Geräte-Messplan](apps/tv/PERFORMANCE.md). Web/PWA, Smartphone und HDMI-Stick bleiben in dieser Stufe unverändert.
+Die TV-Entwicklungsstufen ersetzen den vollständigen Neuaufbau der Startseite durch priorisierte, unabhängige Reihen, begrenzt das Laden von Bildern auf den sichtbaren und nahen Bereich und verwendet einen sitzungsgebundenen Kurzzeitcache. Alpha 2 ergänzt native horizontal recycelte Karten, vertikale Viewport-Slots für Reihen, Bibliotheks- und Episodenansichten sowie einen auf 2 MiB begrenzten Direct-Play-Startpuffer. Alpha 3 ergänzt eine fokussierbare TV-Laufleiste mit 1-Sekunden-Schritten und einheitliche 15-Sekunden-Sprünge. Die bestehende Cinema-Oberfläche und die Kapitel-/Skip-Logik bleiben erhalten. [Technische Beschreibung und Geräte-Messplan](apps/tv/PERFORMANCE.md). Web/PWA, Smartphone und HDMI-Stick bleiben in dieser Stufe unverändert.
 
 ## TV – Navigation und Wiedergabe seit 5.0.2
 
@@ -84,7 +84,7 @@ Jellyfin ist die zentrale Quelle für Profilbilder pro Benutzerkonto. Web/PWA, S
 - Filme, Serien, Anime, Anime Filme, Animation, Cartoons und Sammlungen.
 - Detailansichten, Suche, Staffel- und Episodenauswahl.
 - Global Clean Minimal: transparente, randlose Aktionen in Web/PWA, Smartphone und TV; sichtbarer Tastatur-/D-Pad-Fokus.
-- Clean-Minimal-Player mit weißen, randlosen Bedienelementen, 10-Sekunden-Sprüngen, Audio- und Untertitelauswahl.
+- Clean-Minimal-Player mit weißen, randlosen Bedienelementen, sekundengenauer Laufleiste und 15-Sekunden-Sprüngen auf TV, Audio- und Untertitelauswahl.
 - Intro-/Abspann-Skip und automatische nächste Folge, soweit von Server und Client unterstützt.
 - Chromecast auf Web/PWA und Smartphone; AirPlay auf nativen iOS-Geräten.
 - Native Smartphone-Downloads für die Offline-Nutzung.
@@ -212,7 +212,7 @@ Die neue [Cinema-Wortmarke](assets/logos/VelarisWordmark.svg) verwendet den bunt
 
 ## Velaris Glass Design System
 
-Gemeinsame Designregeln für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. Die Player-Steuerung verwendet den eigenen Clean-Minimal-Stil, einschließlich Play/Pause, ±10 Sekunden, Cast, Audio, Untertitel, Vollbild, Intro-Skip und nächste Folge.
+Gemeinsame Designregeln für TV, Web, iPhone-PWA, Smartphone und HDMI-Stick. Die Player-Steuerung verwendet den eigenen Clean-Minimal-Stil, einschließlich Play/Pause, ±15 Sekunden (TV) bzw. plattformspezifischen Sprüngen, Cast, Audio, Untertitel, Vollbild, Intro-Skip und nächste Folge.
 
 | Element | Design |
 | --- | --- |

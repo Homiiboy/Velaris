@@ -41,6 +41,19 @@ const mobileCategories=text('apps/mobile/app/(tabs)/categories.tsx');
 const mobileTabs=text('apps/mobile/app/(tabs)/_layout.tsx');
 const mobileHome=text('apps/mobile/app/(tabs)/home.tsx');
 const tvMain=text('apps/tv/app/src/main/java/com/novarion/velaristv/MainActivity.kt');
+const tvPlayer=text('apps/tv/app/src/main/java/com/novarion/velaristv/PlayerActivity.kt');
+const tvTransport=text('apps/tv/app/src/main/java/com/novarion/velaristv/TvTransportPolicy.kt');
+check(/TIMELINE_STEP_MS\s*=\s*1_000L/.test(tvTransport) &&
+  tvPlayer.includes('bar.setKeyTimeIncrement(TvTransportPolicy.TIMELINE_STEP_MS)') &&
+  tvPlayer.includes('playPause.nextFocusDownId = bar.id') &&
+  tvPlayer.includes('bar.nextFocusUpId = playPause.id'),
+  'TV focused timeline must allow 1-second D-pad scrubbing');
+check(/JUMP_STEP_MS\s*=\s*15_000L/.test(tvTransport) &&
+  tvPlayer.includes('.setSeekBackIncrementMs(TvTransportPolicy.JUMP_STEP_MS)') &&
+  tvPlayer.includes('.setSeekForwardIncrementMs(TvTransportPolicy.JUMP_STEP_MS)') &&
+  tvPlayer.includes('setShowRewindButton(true)') && tvPlayer.includes('setShowFastForwardButton(true)'),
+  'TV must offer symmetrical 15-second native playback jumps');
+
 check(webMain.includes("const VELARIS_MOBILE_TABS=['home','categories','favorites','profile']"),'PWA four bottom tabs do not match Expo');
 check(webMain.includes('VELARIS_CATEGORIES') && webMain.includes('function openMobileCategories()'), 'PWA category modal missing');
 check(webStyles.includes('.shell>.mobile-navigation') && webStyles.includes('.shell>.top .desktop-navigation'), 'PWA/desktop responsive navigation CSS missing');

@@ -27,6 +27,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.TimeBar
 import org.json.JSONObject
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -91,6 +93,8 @@ class PlayerActivity : Activity() {
     private var lastMediaInfo = ""
     private var playerViewRef: PlayerView? = null
     private var cinematicPlayerActions: LinearLayout? = null
+    private var timeline: DefaultTimeBar? = null
+    private var scrubPositionMs: Long? = null
     private var releasedPositionMs = 0L
     private var shouldResumeAfterStop = false
     private val introUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -123,6 +127,8 @@ class PlayerActivity : Activity() {
             useController = true
             controllerShowTimeoutMs = 4000
             controllerHideOnTouch = true
+            setShowRewindButton(true)
+            setShowFastForwardButton(true)
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                 val show = visibility == View.VISIBLE
                 transportControlsVisible = show
@@ -139,6 +145,7 @@ class PlayerActivity : Activity() {
         }
         playerViewRef=playerView
         styleMediaControls(playerView)
+        configureTimeline(playerView)
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
         root.addView(TextView(this).apply {
             text = "VELARIS"; textSize = 15f; setTextColor(0x88FFFFFF.toInt()); typeface=Typeface.DEFAULT_BOLD
@@ -290,6 +297,15 @@ class PlayerActivity : Activity() {
         // Keep the proven Media3 controller for playback/seek, and add focus-safe
         // premium quick actions. These appear only while controls are shown.
         cinematicPlayerActions=createCinematicPlayerActions()
+        // The visibility callback can run before these sibling views exist.
+        cinematicPlayerActions?.visibility = if (transportControlsVisible) View.VISIBLE else View.GONE
+        titleText?.visibility = if (transportControlsVisible) View.VISIBLE else View.GONE
+        playbackTimeText?.visibility = if (transportControlsVisible) View.VISIBLE else View.GONE
+        timeline?.let { bar ->
+            (skipButtons.values.toList() + listOfNotNull(creditButton, nextOverlay)).forEach {
+                it.nextFocusLeftId = bar.id
+            }
+        }
         root.addView(cinematicPlayerActions,FrameLayout.LayoutParams(-2,playerPx(58),Gravity.TOP or Gravity.END).apply{
             topMargin=playerPx(73);marginEnd=playerPx(35)
         })
@@ -374,8 +390,82 @@ class PlayerActivity : Activity() {
         }
     }
 
-    /** Focus-safe buttons around Media3: no additional ExoPlayer instance, no
-     * custom seek engine and no changes to Jellyfin/intro/next-episode logic. */
+    /** Native Media3 time bar: D-pad steps are fixed milliseconds, never a
+     * percentage of the total duration. Media3 batches successive key scrubs
+     * and commits the selected position through its own seek listener. */
+    private fun configureTimeline(playerView: PlayerView) {
+        val bar = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+            as? DefaultTimeBar ?: run {
+                Log.w("VelarisPlayback", "Media3 time bar not found")
+                return
+            }
+        timeline = bar
+        bar.setKeyTimeIncrement(TvTransportPolicy.TIMELINE_STEP_MS)
+        bar.isFocusable = true
+        bar.isFocusableInTouchMode = true
+        // Explicit path down from the primary transport row; up returns to play/pause.
+        playerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.let { playPause ->
+            playPause.nextFocusDownId = bar.id
+            bar.nextFocusUpId = playPause.id
+        }
+        // Keep D-pad focus on the timeline even at the beginning/end of the movie.
+        // Delegate actual scrubbing, clamping, listener notifications and repeat
+        // handling to DefaultTimeBar. The other directions still navigate normally.
+        bar.setOnKeyListener { _, key, event ->
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.action == KeyEvent.ACTION_DOWN && canSeekCurrent())
+                    bar.onKeyDown(key, event)
+                true
+            } else false
+        }
+        // Media3 enlarges the focused scrubber; reinforce it with a bright track.
+        bar.setScrubberColor(0xCCFFFFFF.toInt())
+        bar.setOnFocusChangeListener { _, focused ->
+            bar.setScrubberColor(if (focused) Color.WHITE else 0xCCFFFFFF.toInt())
+            bar.setPlayedColor(if (focused) Color.WHITE else 0xCCFFFFFF.toInt())
+        }
+        bar.addListener(object : TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: TimeBar, position: Long) {
+                scrubPositionMs = position
+                updatePlaybackTime()
+            }
+            override fun onScrubMove(timeBar: TimeBar, position: Long) {
+                scrubPositionMs = position
+                updatePlaybackTime()
+            }
+            override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                scrubPositionMs = null
+                updatePlaybackTime()
+                // If playback ended while selecting a time, only complete an
+                // actual end/cancel after Media3's scrub listener has committed.
+                val exo = player
+                if (exo != null && (canceled || (exo.duration > 0L && position >= exo.duration))) {
+                    bar.post { finishEndedPlayback(exo) }
+                }
+            }
+        })
+    }
+
+    private fun canSeekCurrent(): Boolean {
+        val exo = player ?: return false
+        val stillSelectingAtEnd = scrubPositionMs != null && playbackReadyForActions &&
+            exo.currentMediaItem?.mediaId == itemId && exo.playbackState == Player.STATE_ENDED
+        return TvTransportPolicy.canSeek(
+            hasActionableMedia(exo) || stillSelectingAtEnd, exo.isCurrentMediaItemSeekable,
+            exo.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
+    }
+
+    private fun jumpPlayback(forward: Boolean) {
+        val exo = player ?: return
+        if (!canSeekCurrent()) return
+        val command = if (forward) Player.COMMAND_SEEK_FORWARD else Player.COMMAND_SEEK_BACK
+        if (!exo.isCommandAvailable(command)) return
+        if (forward) exo.seekForward() else exo.seekBack()
+        playerViewRef?.showController()
+    }
+
+    /** Focus-safe buttons around Media3: no additional ExoPlayer instance or
+     * custom seek engine. The on-screen jumps and hardware media keys agree. */
     private fun createCinematicPlayerActions():LinearLayout {
         fun button(label:String,action:()->Unit)=Button(this).apply {
             text=label;isAllCaps=false;contentDescription=label
@@ -391,8 +481,8 @@ class PlayerActivity : Activity() {
             clipChildren=false;clipToPadding=false
             visibility=View.GONE
             val actions=listOf(
-                "↶ 10s" to { player?.let { it.seekTo((it.currentPosition-10_000L).coerceAtLeast(0L)) }; Unit },
-                "10s ↷" to { player?.let { val end=it.duration;it.seekTo(if(end>0L) (it.currentPosition+10_000L).coerceAtMost(end) else it.currentPosition+10_000L) }; Unit },
+                "↶ 15s" to { jumpPlayback(false) },
+                "15s ↷" to { jumpPlayback(true) },
                 "Audio / Untertitel" to { showTrackMenu() },
                 "Episoden" to { showEpisodePicker() },
                 "⚙ Qualität" to { showQualityMenu() }
@@ -414,6 +504,8 @@ class PlayerActivity : Activity() {
         )
         return ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setSeekBackIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
+            .setSeekForwardIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
             .build()
     }
 
@@ -427,16 +519,7 @@ class PlayerActivity : Activity() {
                 } else if(!isPlaying && sessionStarted) report("Progress")
             }
             override fun onPlaybackStateChanged(state:Int) {
-                if(state==Player.STATE_ENDED && playbackReadyForActions &&
-                    exo.currentMediaItem?.mediaId == itemId) {
-                    hideEpisodeActions()
-                    if(nextItemId.isNotBlank() && autoNextEnabled && dismissedFor!=itemId) {
-                        playNextEpisodeNow()
-                    } else {
-                        reportStoppedOnce()
-                        finish()
-                    }
-                }
+                if (state == Player.STATE_ENDED) finishEndedPlayback(exo)
             }
             override fun onRenderedFirstFrame() {
                 if(!firstFrameLogged && playbackReadyForActions && exo.currentMediaItem?.mediaId==itemId) {
@@ -463,6 +546,19 @@ class PlayerActivity : Activity() {
                 }
             }
         })
+    }
+
+    private fun finishEndedPlayback(exo: ExoPlayer) {
+        if (player !== exo || !playbackReadyForActions || scrubPositionMs != null ||
+            exo.currentMediaItem?.mediaId != itemId || exo.playbackState != Player.STATE_ENDED ||
+            isFinishing || isDestroyed || stoppedReported) return
+        hideEpisodeActions()
+        if (nextItemId.isNotBlank() && autoNextEnabled && dismissedFor != itemId) {
+            playNextEpisodeNow()
+        } else {
+            reportStoppedOnce()
+            finish()
+        }
     }
 
     private fun showPlaybackError(message:String) {
@@ -493,6 +589,7 @@ class PlayerActivity : Activity() {
         prepareStartedAt=android.os.SystemClock.elapsedRealtime()
         firstFrameLogged=false
         preloadOfferedFor=""
+        scrubPositionMs = null
         playbackReadyForActions = false
         mediaSegments = emptyList()
         chapterItem = null
@@ -637,6 +734,9 @@ class PlayerActivity : Activity() {
             hideEpisodeActions()
             return
         }
+        // Do not jump past a chapter or steal focus while its target time is
+        // being selected. The native time bar commits the seek on scrub stop.
+        if (scrubPositionMs != null) return
         val position = exo.currentPosition
         val segments = effectiveSegments(exo)
         val active = PlaybackSegmentPolicy.active(position, segments)
@@ -879,7 +979,7 @@ class PlayerActivity : Activity() {
         val view = playbackTimeText ?: return
         if (view.visibility != View.VISIBLE) return
         val exo = player ?: return
-        val position = exo.currentPosition.coerceAtLeast(0L)
+        val position = (scrubPositionMs ?: exo.currentPosition).coerceAtLeast(0L)
         val duration = exo.duration
         view.text = if (duration > 0L && duration != C.TIME_UNSET) {
             "${formatPlaybackTime(position)} / ${formatPlaybackTime(duration)}"
@@ -935,12 +1035,31 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            val view = playerViewRef
+            val bar = timeline
+            if (event.repeatCount == 0 && view != null && bar != null && bar.isEnabled && canSeekCurrent()) {
+                val direction = when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> TvTransportPolicy.Direction.DOWN
+                    KeyEvent.KEYCODE_DPAD_LEFT -> TvTransportPolicy.Direction.LEFT
+                    else -> TvTransportPolicy.Direction.OTHER
+                }
+                if (TvTransportPolicy.opensTimeline(direction, transportControlsVisible,
+                        currentFocus === view, endActions?.hasFocus() == true,
+                        currentFocus === dismissNextButton)) {
+                    view.showController()
+                    if (!bar.requestFocus()) bar.post {
+                        if (!isFinishing && !isDestroyed && canSeekCurrent() && transportControlsVisible)
+                            bar.requestFocus()
+                    }
+                    return true
+                }
+            }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player?.isPlaying == true) player?.pause() else player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { player?.seekForward(); return true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { player?.seekBack(); return true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { jumpPlayback(true); return true }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> { jumpPlayback(false); return true }
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> { showTrackMenu(); return true }
                 KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
                 KeyEvent.KEYCODE_PROG_BLUE -> { showQualityMenu(); return true }
@@ -1065,6 +1184,7 @@ class PlayerActivity : Activity() {
     override fun onStop() {
         TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
+        scrubPositionMs = null
         val p=player
         if(p!=null) { releasedPositionMs=p.currentPosition; shouldResumeAfterStop=!isFinishing }
         playbackReadyForActions = false
@@ -1091,6 +1211,8 @@ class PlayerActivity : Activity() {
         TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
         playerViewRef?.player=null
+        timeline=null
+        scrubPositionMs=null
         player?.release()
         player=null
         io.shutdownNow()

@@ -4,7 +4,13 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.2**, versionCode 24.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.3**, versionCode 25.
+
+## Player – Alpha 3
+
+- Pfeil nach unten öffnet die native, fokussierbare Laufleiste, Pfeil nach oben führt zum Play/Pause-Button. Auf der Laufleiste: Pfeil links/rechts um jeweils exakt 1 Sekunde; gedrückt halten für wiederholte Schritte. Media3 übernimmt den tatsächlichen Seek.
+- Vor-/Zurück-Tasten und Media-Tasten der Fernbedienung verwenden einheitlich 15 Sekunden. Alle Funktionen gelten für seekbare Filme, Folgen und Animes; nicht seekbare Streams bleiben deaktiviert.
+- Manuelle Zeitwahl hat Vorrang vor automatischen Kapitelaktionen während des Scrubbings; die bestehende Mid-/Post-Credit-Logik bleibt erhalten.
 
 ## Performance Engine – Alpha 2
 
@@ -33,7 +39,7 @@ Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über
 - Vollständige Medienbibliotheken mit alphabetischer Sortierung und Seitennavigation.
 - Kategorienabhängige Live-Suchvorschläge ab drei Zeichen.
 - Detailseiten, Sammlungen, Staffeln und Episoden.
-- Media3/ExoPlayer mit Clean-Minimal-Steuerung, Audio, Untertiteln, Qualität, 10-Sekunden-Sprüngen und Media-Segment-Skips.
+- Media3/ExoPlayer mit Clean-Minimal-Steuerung, Audio, Untertiteln, Qualität, 15-Sekunden-Sprüngen, sekundengenauer Laufleiste und Media-Segment-Skips.
 - Automatische nächste Folge. Beim Schließen des Players bleibt die Detailseite geöffnet; von dort führt Zurück zum vorherigen Poster mit erhaltener Scrollposition.
 - D-Pad-Navigation mit vollständig sichtbaren Kategorien und eigenständigen Seitenpfeilen.
 - Glass-Genre-Auswahl für Filme, Serien, Anime und Anime Filme.
@@ -94,7 +100,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.1.0-alpha.2 / 24 |
+| Version / Code | 5.1.0-alpha.3 / 25 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
