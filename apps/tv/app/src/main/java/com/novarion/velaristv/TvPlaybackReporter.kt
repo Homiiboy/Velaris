@@ -24,7 +24,7 @@ internal object TvPlaybackDevice {
 
 internal data class TvNegotiatedPlayback(val itemId: String, val url: String,
     val sourceId: String, val playSessionId: String, val method: String,
-    val mediaInfo: String, val infinite: Boolean)
+    val mediaInfo: String, val infinite: Boolean, val runtimeMs:Long?=null)
 
 /** One process-wide ordered reporter. The Activity can close before the final
  * network write completes. Queued progress for the same session is coalesced;
@@ -115,6 +115,7 @@ internal object TvPlaybackReporter {
     private fun deliver(event: Event): Boolean = try {
         val c = URL(event.server + event.endpoint).openConnection() as HttpURLConnection
         try {
+            c.instanceFollowRedirects=false
             c.requestMethod = "POST"
             c.doOutput = true
             c.connectTimeout = 5_000

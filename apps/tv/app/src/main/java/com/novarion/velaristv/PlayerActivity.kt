@@ -102,6 +102,18 @@ class PlayerActivity : Activity() {
     private var timeline: DefaultTimeBar? = null
     private var scrubPositionMs: Long? = null
     private var releasedPositionMs = 0L
+    private var releasedPlayWhenReady=true
+    private var itemType=""
+    private var errorDialog:AlertDialog?=null
+    private var trackDialog:AlertDialog?=null
+    private var episodeDialog:AlertDialog?=null
+    private var episodePickerLoading=false
+    private val episodeIo=Executors.newSingleThreadExecutor()
+    private var cachedEpisodeSeries=""
+    private var cachedEpisodes:List<JSONObject> = emptyList() // episodeIo only
+    private var endActionCapacity=3
+    private var playerTopReservedPx=0
+    private var playerBottomReservedPx=0
     private var shouldResumeAfterStop = false
     private val introUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val introUiTick = object : Runnable {
@@ -121,8 +133,15 @@ class PlayerActivity : Activity() {
         userId = intent.getStringExtra("userId").orEmpty()
         startTicks = intent.getLongExtra("startTicks", 0L)
         nextItemId = intent.getStringExtra("nextItemId").orEmpty()
+        if(savedInstanceState!=null){
+            itemId=savedInstanceState.getString("active_item_id",itemId)
+            startTicks=TvPlaybackRecoveryPolicy.ticks(savedInstanceState.getLong("active_position_ms",TvPlaybackRecoveryPolicy.ms(startTicks)))
+            nextItemId=savedInstanceState.getString("active_next_id",nextItemId)
+            releasedPlayWhenReady=savedInstanceState.getBoolean("active_play",true)
+            triedCompatibleFallback=savedInstanceState.getBoolean("active_compatible",false)
+        }
         autoNextEnabled=getSharedPreferences("velaris_tv",MODE_PRIVATE).getBoolean("auto_next",true)
-        if (server.isBlank() || token.isBlank() || itemId.isBlank()) {
+        if (server.isBlank() || token.isBlank() || userId.isBlank() || itemId.isBlank()) {
             android.widget.Toast.makeText(this, "Ungültige Wiedergabeparameter", android.widget.Toast.LENGTH_LONG).show()
             finish()
             return
@@ -164,7 +183,7 @@ class PlayerActivity : Activity() {
         root.addView(playerView, FrameLayout.LayoutParams(-1, -1))
         root.addView(TextView(this).apply {
             text = "VELARIS"; textSize = 15f; setTextColor(0x88FFFFFF.toInt()); typeface=Typeface.DEFAULT_BOLD
-            setPadding(28, 18, 0, 0)
+            setPadding(playerPx(28), playerPx(12), 0, 0)
         })
         // One small, transparent, right-aligned action area; no artwork card.
         // Leave extra space for D-pad focus scaling inside the TV safe area.
@@ -216,14 +235,14 @@ class PlayerActivity : Activity() {
         }
         actionArea.addView(creditButton, LinearLayout.LayoutParams(-2, playerPx(44)))
         statsText=TextView(this).apply { textSize=14f; setTextColor(Color.WHITE); setBackgroundColor(0xAA000000.toInt()); setPadding(18,12,18,12); visibility=View.GONE }
-        root.addView(statsText,FrameLayout.LayoutParams(-2,-2,android.view.Gravity.START or android.view.Gravity.TOP).apply { marginStart=28; topMargin=54 })
+        root.addView(statsText,FrameLayout.LayoutParams(-2,-2,Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart=playerPx(24) })
         titleText=TextView(this).apply{
             textSize=19f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
             setPadding(playerPx(14),playerPx(9),playerPx(14),playerPx(9))
             setShadowLayer(playerPx(3).toFloat(),0f,0f,Color.BLACK)
             visibility=View.GONE
         }
-        root.addView(titleText,FrameLayout.LayoutParams(-2,-2,android.view.Gravity.START or android.view.Gravity.BOTTOM).apply{marginStart=34;bottomMargin=42})
+        titleText?.apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;textSize=18f}
         playbackTimeText = TextView(this).apply {
             textSize = 16f
             setTextColor(Color.WHITE)
@@ -232,8 +251,14 @@ class PlayerActivity : Activity() {
             setShadowLayer(playerPx(3).toFloat(),0f,0f,Color.BLACK)
             visibility = View.GONE
         }
-        root.addView(playbackTimeText, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
-            marginEnd = 34; bottomMargin = 42
+        playbackTimeText?.apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setSingleLine(true)}
+        val metadataRow=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            addView(titleText,LinearLayout.LayoutParams(0,-2,1f))
+            addView(playbackTimeText,LinearLayout.LayoutParams(-2,-2))
+        }
+        root.addView(metadataRow,FrameLayout.LayoutParams(-1,playerPx(54),Gravity.TOP).apply{
+            marginStart=playerPx(24);marginEnd=playerPx(24);topMargin=playerPx(28)
         })
         // Approved prototype: title above a compact, transparent next-action,
         // with no thumbnail, colored card, or large popup. The small × retains
@@ -302,12 +327,17 @@ class PlayerActivity : Activity() {
                 return@addOnLayoutChangeListener
             val insets = CreditChapterPolicy.actionInsets(w, h, resources.displayMetrics.density)
             safeParams.marginEnd = insets.rightPx
-            safeParams.bottomMargin = insets.bottomPx
+            safeParams.bottomMargin = maxOf(insets.bottomPx,playerPx(110)).coerceAtMost(h/3)
+            playerBottomReservedPx=safeParams.bottomMargin
+            val railColumns=TvLayoutPolicy.playerRailColumns((w/resources.displayMetrics.density).toInt(),resources.configuration.fontScale)
+            playerTopReservedPx=playerPx(88+if(railColumns==5)48 else 96)
+            endActionCapacity=TvLayoutPolicy.playerEndActionCapacity(h,playerTopReservedPx,playerBottomReservedPx,playerPx(58))
             skipButtons.values.forEach { it.maxWidth = insets.maxWidthPx }
             creditButton?.maxWidth = insets.maxWidthPx
             nextTitle?.maxWidth = insets.maxWidthPx
-            nextOverlay?.maxWidth = (insets.maxWidthPx - playerPx(32)).coerceAtLeast(1)
+            nextOverlay?.maxWidth = (insets.maxWidthPx - playerPx(40)).coerceAtLeast(1)
             actionArea.layoutParams = safeParams
+            updateEpisodeActions()
         }
         // Keep the proven Media3 controller for playback/seek, and add focus-safe
         // premium quick actions. These appear only while controls are shown.
@@ -321,8 +351,8 @@ class PlayerActivity : Activity() {
                 it.nextFocusLeftId = bar.id
             }
         }
-        root.addView(cinematicPlayerActions,FrameLayout.LayoutParams(-2,playerPx(58),Gravity.TOP or Gravity.END).apply{
-            topMargin=playerPx(73);marginEnd=playerPx(35)
+        root.addView(cinematicPlayerActions,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply{
+            topMargin=playerPx(82);marginStart=playerPx(24);marginEnd=playerPx(24)
         })
         VelarisDesign.load(this)
         loadPlayerTitle(itemId)
@@ -334,7 +364,9 @@ class PlayerActivity : Activity() {
         player = exo
         playerView.player = exo
         attachPlayerListener(exo)
-        preparePlayback(exo, itemId, startTicks, refreshResume = intent.getBooleanExtra("resumeFromLibrary",false) || startTicks > 0L)
+        preparePlayback(exo,itemId,startTicks,forceCompatible=triedCompatibleFallback,
+            refreshResume=savedInstanceState==null && (intent.getBooleanExtra("resumeFromLibrary",false) || startTicks>0L),
+            playWhenReady=releasedPlayWhenReady)
         introUiHandler.removeCallbacks(introUiTick)
         introUiHandler.post(introUiTick)
         playerView.requestFocus()
@@ -352,7 +384,7 @@ class PlayerActivity : Activity() {
             )
             duration=130L
         }
-        animator.addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_enabled),scale(1.10f))
+        animator.addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_enabled),scale(1.04f))
         animator.addState(intArrayOf(),scale(1f))
         return animator
     }
@@ -385,7 +417,7 @@ class PlayerActivity : Activity() {
         button.minimumWidth = 0
         button.maxLines = 1
         button.setSingleLine(true)
-        button.ellipsize = null
+        button.ellipsize = android.text.TextUtils.TruncateAt.END
         button.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         button.setPadding(playerPx(8), 0, playerPx(8), 0)
         button.setAutoSizeTextTypeUniformWithConfiguration(12, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
@@ -490,8 +522,8 @@ class PlayerActivity : Activity() {
             if (current in confirmed..(confirmed+1000L)) current else confirmed
         } ?: exo.currentPosition
         val target = TvPlaybackRecoveryPolicy.jumpTarget(base,exo.duration,forward)
-        if (!canSeekCurrent() && !exo.isCurrentMediaItemSeekable && exo.duration > 0L &&
-            activePlayback?.infinite == false && !triedCompatibleFallback) {
+        if (!canSeekCurrent() && exo.playbackState==Player.STATE_READY && !exo.isCurrentMediaItemSeekable && exo.duration > 0L &&
+            activePlayback?.infinite == false && !positionGuard.recoveryAttempted) {
             positionGuard.seek(target,elapsed())
             recoverPosition(exo)
         } else seekAbsolute(exo,target)
@@ -504,6 +536,8 @@ class PlayerActivity : Activity() {
         fun button(label:String,action:()->Unit)=Button(this).apply {
             text=label;isAllCaps=false;contentDescription=label
             minWidth=0;minimumWidth=0
+            maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP)
             includeFontPadding=false;textSize=14f
             typeface=Typeface.DEFAULT_BOLD
             setPadding(playerPx(13),0,playerPx(13),0)
@@ -511,7 +545,7 @@ class PlayerActivity : Activity() {
             setOnClickListener{action()}
         }
         return LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            orientation=LinearLayout.VERTICAL;gravity=Gravity.END
             clipChildren=false;clipToPadding=false
             visibility=View.GONE
             val actions=listOf(
@@ -521,8 +555,16 @@ class PlayerActivity : Activity() {
                 "Episoden" to { showEpisodePicker() },
                 "⚙ Qualität" to { showQualityMenu() }
             )
-            actions.forEach { (label,click) ->
-                addView(button(label,click),LinearLayout.LayoutParams(-2,playerPx(46)).apply{marginEnd=playerPx(9)})
+            val columns=TvLayoutPolicy.playerRailColumns(resources.configuration.screenWidthDp,resources.configuration.fontScale)
+            actions.chunked(columns).forEach { entries ->
+                val row=LinearLayout(this@PlayerActivity).apply{
+                    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END
+                    clipChildren=false;clipToPadding=false
+                    entries.forEach{(label,click)->
+                        addView(button(label,click),LinearLayout.LayoutParams(0,playerPx(46),1f).apply{marginStart=playerPx(4);marginEnd=playerPx(4)})
+                    }
+                }
+                addView(row,LinearLayout.LayoutParams(-1,playerPx(48)))
             }
         }
     }
@@ -578,7 +620,7 @@ class PlayerActivity : Activity() {
                 Log.w("VelarisPlayback","Player error ${error.errorCodeName}",error)
                 val retriable=error.errorCode in 3000..5999 ||
                     error.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
-                if(!triedCompatibleFallback && retriable) {
+                if(!positionGuard.recoveryAttempted && retriable) {
                     recoverPosition(exo)
                 } else {
                     positionFaulted = true
@@ -591,7 +633,7 @@ class PlayerActivity : Activity() {
 
     private fun recoverPosition(exo: ExoPlayer) {
         if (positionFaulted || player !== exo) return
-        if (!positionGuard.markRecovery() || triedCompatibleFallback) {
+        if (!positionGuard.markRecovery()) {
             positionFaulted = true
             exo.pause()
             showPlaybackError("Die Wiedergabeposition konnte nicht sicher wiederhergestellt werden. Der gespeicherte Fortschritt bleibt erhalten.")
@@ -635,8 +677,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun showPlaybackError(message:String) {
-        if(isFinishing||isDestroyed)return
-        AlertDialog.Builder(this).setTitle("Wiedergabe fehlgeschlagen")
+        if(isFinishing||isDestroyed||errorDialog?.isShowing==true)return
+        errorDialog=AlertDialog.Builder(this).setTitle("Wiedergabe fehlgeschlagen")
             .setMessage(message)
             .setPositiveButton("Erneut versuchen"){_,_->
                 triedCompatibleFallback=false
@@ -650,15 +692,18 @@ class PlayerActivity : Activity() {
             .show()
     }
 
-    private fun loadFollowingEpisodeAndPlay(exo: ExoPlayer, id:String) {
+    private fun loadFollowingEpisodeAndPlay(exo: ExoPlayer, id:String, refreshResume:Boolean=false) {
         // Do not delay playback while waiting for the NextUp endpoint.
         // The next episode is resolved asynchronously from the item's series later.
         if(isFinishing||isDestroyed||player!==exo||itemId!=id)return
         nextItemId=""
+        itemType=""
+        titleText?.text=""
+        availableTracks=null
         nextEpisodeLabel=""
         nextResolvedFor=""
         dismissedFor=""
-        preparePlayback(exo,id,0L)
+        preparePlayback(exo,id,0L,refreshResume=refreshResume)
         loadPlayerTitle(id)
     }
 
@@ -672,6 +717,7 @@ class PlayerActivity : Activity() {
         reportSession = java.util.UUID.randomUUID().toString()
         lastReportAt = 0L
         positionFaulted = false
+        availableTracks=null
         positionGuard.prepare(id,TvPlaybackRecoveryPolicy.ms(resumeTicks),elapsed())
         exo.stop()
         prepareStartedAt=android.os.SystemClock.elapsedRealtime()
@@ -691,7 +737,7 @@ class PlayerActivity : Activity() {
         val request=++playbackRequestSerial
         playbackIo.execute {
             val selectedTicks = if (refreshResume) TvPlaybackRecoveryPolicy.resumeTicks(
-                resumeTicks,parsePlayedAt(intent.getStringExtra("resumeAt")),readFreshResume(id),
+                resumeTicks,parsePlayedAt(intent.getStringExtra("resumeAt").takeIf{intent.getStringExtra("itemId")==id}),readFreshResume(id),
                 TvPlaybackReporter.pending(applicationContext,preloadAccount(),id),System.currentTimeMillis())
                 else resumeTicks
             val result=runCatching { resolvePlaybackUrl(id, forceCompatible) }
@@ -699,6 +745,12 @@ class PlayerActivity : Activity() {
                 if(isFinishing||isDestroyed||player!==exo||request!=playbackRequestSerial)return@runOnUiThread
                 positionGuard.prepare(id,TvPlaybackRecoveryPolicy.ms(selectedTicks),elapsed())
                 result.onSuccess { negotiated ->
+                    val requestedMs=TvPlaybackRecoveryPolicy.ms(selectedTicks)
+                    val runtimeMs=negotiated.runtimeMs
+                    val resolvedMs=if(runtimeMs!=null && (requestedMs>runtimeMs || refreshResume && requestedMs>=runtimeMs))
+                        (runtimeMs-15_000L).coerceAtLeast(0L) else requestedMs
+                    if(resolvedMs!=requestedMs)android.widget.Toast.makeText(this,"Gespeicherte Position lag außerhalb der Laufzeit.",android.widget.Toast.LENGTH_SHORT).show()
+                    positionGuard.prepare(id,resolvedMs,elapsed())
                     activePlayback = negotiated
                     lastPlaybackLabel = if (negotiated.method == "DirectPlay") "Direct Play" else "Transcoding (H.264/AAC)"
                     lastMediaInfo = negotiated.mediaInfo
@@ -709,7 +761,7 @@ class PlayerActivity : Activity() {
                     // possibly different edition sharing the library entry.
                     loadCreditChapters(id, sourceId, request)
                     CreditChapterPolicy.normalizeId(sourceId)?.let { loadMediaSegments(id, it, request) }
-                    val warm=TvPlaybackPreloader.take(this,preloadAccount(),id,selectedTicks,url,sourceId,direct && !forceCompatible)
+                    val warm=TvPlaybackPreloader.take(this,preloadAccount(),id,TvPlaybackRecoveryPolicy.ticks(resolvedMs),url,sourceId,direct && !forceCompatible)
                     val media=MediaItem.Builder().setMediaId(id).setUri(url).apply {
                         if(warm!=null)setCustomCacheKey(warm.key)
                         if(url.substringBefore('?').contains(".m3u8",ignoreCase=true))
@@ -719,8 +771,8 @@ class PlayerActivity : Activity() {
                     // ExoPlayer can initially buffer from the target position.
                     if(warm!=null) {
                         val source=androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(warm.factory).createMediaSource(media)
-                        exo.setMediaSource(source,TvPlaybackRecoveryPolicy.ms(selectedTicks))
-                    } else exo.setMediaItem(media,TvPlaybackRecoveryPolicy.ms(selectedTicks))
+                        exo.setMediaSource(source,resolvedMs)
+                    } else exo.setMediaItem(media,resolvedMs)
                     playbackReadyForActions = true
                     exo.playWhenReady=playWhenReady
                     exo.prepare()
@@ -742,7 +794,7 @@ class PlayerActivity : Activity() {
         switchEpisode(exo, target)
     }
 
-    private fun switchEpisode(exo: ExoPlayer, target: String) {
+    private fun switchEpisode(exo: ExoPlayer, target: String, refreshResume:Boolean=false) {
         if (target.isBlank() || target == itemId || player !== exo) return
         // Stop the old episode before changing its ID. Its late STATE_ENDED or
         // progress callback must never finish or report the new episode.
@@ -754,7 +806,7 @@ class PlayerActivity : Activity() {
         stoppedReported = false
         sessionStarted = false
         triedCompatibleFallback = false
-        loadFollowingEpisodeAndPlay(exo, target)
+        loadFollowingEpisodeAndPlay(exo,target,refreshResume)
     }
 
     private fun hasActionableMedia(exo: ExoPlayer): Boolean =
@@ -797,7 +849,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun isEpisode(): Boolean =
-        chapterItem?.itemType?.takeIf { it.isNotBlank() }?.let { it == "Episode" }
+        if(itemType.isNotBlank()) itemType=="Episode"
+        else chapterItem?.itemType?.takeIf { it.isNotBlank() }?.let { it == "Episode" }
             ?: nextItemId.isNotBlank()
 
     private fun canOfferNext(exo: ExoPlayer, decision: CreditChapterPolicy.Decision): Boolean =
@@ -813,7 +866,7 @@ class PlayerActivity : Activity() {
             (segment.kind == Kind.PREVIEW && exo.duration > 0 && segment.startMs >= exo.duration / 2)
         // A film may have an unmarked stinger. Never jump over its closing
         // credits or automatically skip them, even if an Outro spans the end.
-        if (closing && (!chapterLookupComplete || decision.protectsScene ||
+        if (closing && (!chapterLookupComplete || chapterItem==null || decision.protectsScene ||
                 !isEpisode())) return false
         return true
     }
@@ -872,11 +925,15 @@ class PlayerActivity : Activity() {
             TvPlaybackPreloader.offer(this,this,preloadAccount(),nextItemId,0L)
         } else if(!canPreload) TvPlaybackPreloader.release(this)
         var newFocus: View? = null
+        val jumpAvailable=seekable && decision.jump!=null && decision.jump.startMs!=pendingCreditTarget
+        // Reserve two rows for the next-label + footer, and one for any known bonus scene.
+        var remainingRows=(endActionCapacity-(if(jumpAvailable)1 else 0)-(if(offer.visible)2 else 0)).coerceAtLeast(0)
         for ((kind, button) in skipButtons) {
             val segment = active[kind]
             val closing = kind == Kind.PREVIEW || kind == Kind.OUTRO
-            val show = seekable && segment != null && segment != lastSkippedSegment &&
+            val show = remainingRows>0 && seekable && segment != null && segment != lastSkippedSegment &&
                 allowSegmentSkip(exo, segment, decision) && !(closing && offer.visible)
+            if(show)remainingRows--
             if (setActionVisible(button, show) && newFocus == null) newFocus = button
         }
         creditButton?.let { button ->
@@ -903,51 +960,51 @@ class PlayerActivity : Activity() {
     }
 
     // Resolve the actual next episode from this series, rather than guessing an ID.
+    private fun seriesEpisodes(seriesId:String):List<JSONObject> {
+        if(cachedEpisodeSeries==seriesId && cachedEpisodes.isNotEmpty())return cachedEpisodes
+        val pager=TvCatalogPaging()
+        val path="/Shows/${URLEncoder.encode(seriesId,"UTF-8")}/Episodes?UserId=${URLEncoder.encode(userId,"UTF-8")}&Fields=RunTimeTicks"
+        while(true) {
+            if(Thread.currentThread().isInterrupted)throw InterruptedException()
+            val connection=URL(server+TvCatalogPaging.path(path,pager.offset)).openConnection() as HttpURLConnection
+            val more=try {
+                connection.instanceFollowRedirects=false
+                connection.connectTimeout=6000;connection.readTimeout=10000
+                connection.setRequestProperty("Authorization",authorizationHeader().trim())
+                if(connection.responseCode !in 200..299)error("Jellyfin HTTP ${connection.responseCode}")
+                val result=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
+                val raw=result.optJSONArray("Items") ?: error("Keine gültige Episodenliste")
+                pager.append((0 until raw.length()).mapNotNull{raw.optJSONObject(it)},result.optInt("TotalRecordCount",-1))
+            } finally {connection.disconnect()}
+            if(!more)break
+        }
+        return TvCatalogPaging.orderedEpisodes(pager.result()).also{
+            cachedEpisodeSeries=seriesId;cachedEpisodes=it
+        }
+    }
+
     private fun resolveFollowingEpisode(current:JSONObject,id:String) {
         val seriesId=current.optString("SeriesId")
         if(seriesId.isBlank())return
         nextResolvedFor=id
-        io.execute {
-            var following=""
-            var label=""
-            var resolved=false
-            try {
-                val path="/Shows/$seriesId/Episodes?UserId=$userId&Limit=1000&Fields=Overview,PrimaryImageAspectRatio"
-                val connection=URL("$server$path").openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout=6000
-                    connection.readTimeout=10000
-                    connection.setRequestProperty("Authorization",authorizationHeader().trim())
-                    if(connection.responseCode in 200..299) {
-                        val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
-                        val raw=json.optJSONArray("Items") ?: JSONArray()
-                        val episodes=(0 until raw.length()).mapNotNull { raw.optJSONObject(it) }
-                            .filter { it.optString("Id").isNotBlank() && !it.optBoolean("IsMissing",false) }
-                            .sortedWith(compareBy({ it.optInt("ParentIndexNumber",0) },{ it.optInt("IndexNumber",0) }))
-                        val index=episodes.indexOfFirst { it.optString("Id")==id }
-                        if(index>=0) {
-                            val next=episodes.getOrNull(index+1)
-                            following=next?.optString("Id").orEmpty()
-                            label=next?.let {
-                                val season=it.optInt("ParentIndexNumber", -1)
-                                val number=it.optInt("IndexNumber", -1)
-                                val name=it.optString("Name")
-                                if(season>=0 && number>=0) "S$season:E$number · $name" else name
-                            }.orEmpty()
-                            resolved=true
-                        }
-                    }
-                } finally { connection.disconnect() }
-            } catch(_:Exception) {}
+        episodeIo.execute {
+            val result=runCatching{
+                val episodes=seriesEpisodes(seriesId)
+                val index=episodes.indexOfFirst{it.optString("Id")==id}
+                if(index<0)error("Aktuelle Folge fehlt in der Liste")
+                episodes.getOrNull(index+1)
+            }
             runOnUiThread {
-                if(itemId==id && nextResolvedFor==id && !isFinishing && !isDestroyed) {
-                    // A failed metadata lookup must not erase a valid next-ID hint
-                    // already provided by the series detail screen.
-                    if(resolved) {
-                        nextItemId=following
-                        nextEpisodeLabel=label
-                        updateEpisodeActions()
-                    }
+                if(itemId!=id || nextResolvedFor!=id || isFinishing || isDestroyed)return@runOnUiThread
+                result.onSuccess{ next ->
+                    nextItemId=next?.optString("Id").orEmpty()
+                    nextEpisodeLabel=next?.let{
+                        val season=it.optInt("ParentIndexNumber",-1)
+                        val number=it.optInt("IndexNumber",-1)
+                        val name=it.optString("Name")
+                        if(season>=0 && number>=0)"S$season:E$number · $name" else name
+                    }.orEmpty()
+                    updateEpisodeActions()
                 }
             }
         }
@@ -958,13 +1015,16 @@ class PlayerActivity : Activity() {
             try {
                 val c=URL("$server/Users/$userId/Items/$id").openConnection() as HttpURLConnection
                 try {
+                    c.instanceFollowRedirects=false
+                    c.connectTimeout=5000;c.readTimeout=8000
                     c.setRequestProperty("Authorization", authorizationHeader().trim())
                     if(c.responseCode in 200..299) {
                         val x=JSONObject(c.inputStream.bufferedReader().use{it.readText()})
                         val name=x.optString("Name");val series=x.optString("SeriesName");val season=x.optInt("ParentIndexNumber",0);val ep=x.optInt("IndexNumber",0)
                         val label=if(series.isNotBlank()) "$series  •  S$season:E$ep  •  $name" else name
                         runOnUiThread {
-                            if(itemId==id) {
+                            if(itemId==id && !isFinishing && !isDestroyed) {
+                                itemType=x.optString("Type")
                                 titleText?.text=label
                                 if(x.optString("Type")=="Episode")resolveFollowingEpisode(x,id)
                             }
@@ -1087,6 +1147,7 @@ class PlayerActivity : Activity() {
         val body=TvPreloadPolicy.body(userId,bitrate,forceCompatible,false).toString()
         val c=URL("$server/Items/$id/PlaybackInfo").openConnection() as HttpURLConnection
         try {
+            c.instanceFollowRedirects=false
             c.requestMethod="POST"
             c.doOutput=true;c.connectTimeout=8000;c.readTimeout=12000
             c.setRequestProperty("Content-Type","application/json")
@@ -1100,7 +1161,7 @@ class PlayerActivity : Activity() {
             if(sources.length()==0)throw IllegalStateException("Keine Medienquelle")
             val source=sources.getJSONObject(0)
             val mediaSourceId=source.optString("Id")
-            val playSessionId=json.optString("PlaySessionId")
+            val playSessionId=json.optString("PlaySessionId").takeUnless{it.equals("null",true)}.orEmpty()
             val streams=source.optJSONArray("MediaStreams")
             var video:JSONObject?=null
             if(streams!=null)for(i in 0 until streams.length()){
@@ -1116,15 +1177,22 @@ class PlayerActivity : Activity() {
             val container=source.optString("Container","mp4").split(",")
                 .firstOrNull().orEmpty().ifBlank{"mp4"}
             val directAllowed=source.optBoolean("SupportsDirectPlay",false)
+            val runtimeMs=source.optLong("RunTimeTicks",-1L).takeIf{it>0L}?.let{TvPlaybackRecoveryPolicy.ms(it)}?.takeIf{it>0L}
             fun direct()=TvNegotiatedPlayback(id,TvPreloadPolicy.directUrl(preloadAccount(),id,mediaSourceId,container),
-                mediaSourceId,playSessionId,"DirectPlay",mediaInfo,source.optBoolean("IsInfiniteStream",false))
+                mediaSourceId,playSessionId,"DirectPlay",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs)
             if (!forceCompatible && directAllowed && !source.optBoolean("RequiresOpening",false) &&
                 !source.optBoolean("IsInfiniteStream",false) && mediaSourceId.isNotBlank() &&
                 container.lowercase() in setOf("mp4","m4v","mov")) return direct()
             if(transcode.isNotBlank()){
-                val absolute=if(transcode.startsWith("http",ignoreCase=true))transcode else server+transcode
+                val absolute=if(transcode.startsWith("http",ignoreCase=true))transcode else server.trimEnd('/')+"/"+transcode.trimStart('/')
+                val streamUri=java.net.URI(absolute)
+                val serverUri=java.net.URI(server)
+                fun port(uri:java.net.URI)=if(uri.port>=0)uri.port else if(uri.scheme.equals("https",true))443 else 80
+                require(streamUri.host.equals(serverUri.host,true) && streamUri.scheme.equals(serverUri.scheme,true) && port(streamUri)==port(serverUri)) {
+                    "Jellyfin lieferte eine unerwartete Stream-Adresse."
+                }
                 return TvNegotiatedPlayback(id,TvPlaybackRecoveryPolicy.fullTimelineUrl(absolute),
-                    mediaSourceId,playSessionId,"Transcode",mediaInfo,source.optBoolean("IsInfiniteStream",false))
+                    mediaSourceId,playSessionId,"Transcode",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs)
             }
             if(forceCompatible)throw IllegalStateException("Der Server hat keinen kompatiblen Transcoding-Stream geliefert.")
             if(!directAllowed)throw IllegalStateException("Jellyfin erlaubt für diesen Titel weder Direct Play noch Transcoding.")
@@ -1173,6 +1241,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun showQualityMenu() {
+        val selectedId=itemId
+        val currentPlayer=player ?: return
         val values=intArrayOf(4_000_000,8_000_000,12_000_000,20_000_000)
         val labels=arrayOf("Datensparend · 4 Mbit/s","Standard · 8 Mbit/s",
             "Hoch · 12 Mbit/s","Maximum · 20 Mbit/s")
@@ -1180,6 +1250,7 @@ class PlayerActivity : Activity() {
         val selected=values.indexOf(current).coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle("Streamingqualität")
             .setSingleChoiceItems(labels,selected) { dialog,index ->
+                if(player!==currentPlayer || itemId!=selectedId){dialog.dismiss();return@setSingleChoiceItems}
                 getSharedPreferences("velaris_tv",MODE_PRIVATE).edit()
                     .putInt("max_video_bitrate",values[index]).apply()
                 dialog.dismiss()
@@ -1199,44 +1270,33 @@ class PlayerActivity : Activity() {
     private fun showEpisodePicker() {
         val selectedId=itemId
         val currentPlayer=player ?: return
-        if(userId.isBlank())return
-        io.execute {
-            var options=emptyList<JSONObject>()
-            try {
+        if(userId.isBlank() || episodePickerLoading || episodeDialog?.isShowing==true)return
+        if(itemType.isNotBlank() && itemType!="Episode"){
+            android.widget.Toast.makeText(this,"Für diesen Titel sind keine Episoden verfügbar.",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        episodePickerLoading=true
+        episodeIo.execute {
+            val options=runCatching{
                 val current=requestPlayerItem(selectedId)
                 val seriesId=current.optString("SeriesId")
-                if(seriesId.isNotBlank()){
-                    val url="$server/Shows/${URLEncoder.encode(seriesId,"UTF-8")}/Episodes?UserId=${URLEncoder.encode(userId,"UTF-8")}&Limit=1000&Fields=RunTimeTicks"
-                    val connection=URL(url).openConnection() as HttpURLConnection
-                    try {
-                        connection.connectTimeout=6000;connection.readTimeout=12000
-                        connection.setRequestProperty("Authorization",authorizationHeader().trim())
-                        if(connection.responseCode in 200..299){
-                            val response=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
-                            val array=response.optJSONArray("Items")?:JSONArray()
-                            options=(0 until array.length()).mapNotNull{array.optJSONObject(it)}
-                                .filter{it.optString("Id").isNotBlank() && !it.optBoolean("IsMissing",false)}
-                                .sortedWith(compareBy({it.optInt("ParentIndexNumber",0)},{it.optInt("IndexNumber",0)}))
-                        }
-                    }finally{connection.disconnect()}
-                }
-            }catch(error:Exception){Log.w("VelarisPlayback","Episoden konnten nicht geladen werden",error)}
+                if(seriesId.isBlank())emptyList() else seriesEpisodes(seriesId)
+            }.getOrDefault(emptyList())
             runOnUiThread {
+                episodePickerLoading=false
                 if(isFinishing||isDestroyed||player!==currentPlayer||itemId!=selectedId)return@runOnUiThread
                 if(options.isEmpty()){
                     android.widget.Toast.makeText(this,"Für diesen Titel sind keine Episoden verfügbar.",android.widget.Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                val choices=options
-                val names=choices.map{
-                    "S${it.optInt("ParentIndexNumber",0)} · E${it.optInt("IndexNumber",0)} · ${it.optString("Name","Episode")}"
-                }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("Episoden auswählen")
-                    .setItems(names){_,index ->
-                        val target=choices[index].optString("Id")
-                        if(target.isNotBlank()&&target!=itemId){
-                            switchEpisode(currentPlayer, target)
-                        }
+                val names=options.map{"S${it.optInt("ParentIndexNumber",0)} · E${it.optInt("IndexNumber",0)} · ${it.optString("Name","Episode")}"}.toTypedArray()
+                val selected=options.indexOfFirst{it.optString("Id")==selectedId}
+                episodeDialog=AlertDialog.Builder(this).setTitle("Episoden auswählen")
+                    .setSingleChoiceItems(names,selected){dialog,index->
+                        dialog.dismiss()
+                        val target=options[index].optString("Id")
+                        if(player===currentPlayer && itemId==selectedId && target.isNotBlank() && target!=itemId)
+                            switchEpisode(currentPlayer,target,refreshResume=true)
                     }.setNegativeButton("Schließen",null).show()
             }
         }
@@ -1276,6 +1336,8 @@ class PlayerActivity : Activity() {
     private fun showTrackMenu() {
         val exo=player ?: return
         val tracks=availableTracks ?: return
+        val selectedId=itemId
+        if(trackDialog?.isShowing==true)return
         val choices=mutableListOf<Pair<String,Pair<Tracks.Group,Int>>>()
         for(group in tracks.groups) {
             if(group.type!=C.TRACK_TYPE_AUDIO && group.type!=C.TRACK_TYPE_TEXT) continue
@@ -1289,7 +1351,8 @@ class PlayerActivity : Activity() {
         }
         val labels=mutableListOf("Untertitel aus")
         labels.addAll(choices.map{it.first})
-        AlertDialog.Builder(this).setTitle("Audio & Untertitel").setItems(labels.toTypedArray()) { _,which ->
+        trackDialog=AlertDialog.Builder(this).setTitle("Audio & Untertitel").setItems(labels.toTypedArray()) { _,which ->
+            if(player!==exo || itemId!=selectedId || availableTracks!==tracks)return@setItems
             if(which==0) {
                 exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
             } else {
@@ -1302,13 +1365,23 @@ class PlayerActivity : Activity() {
         }.setNegativeButton("Schließen",null).show()
     }
 
+    override fun onSaveInstanceState(outState:Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("active_item_id",itemId)
+        outState.putLong("active_position_ms",if(player!=null)positionGuard.retryMs else releasedPositionMs)
+        outState.putString("active_next_id",nextItemId)
+        outState.putBoolean("active_play",player?.playWhenReady ?: releasedPlayWhenReady)
+        outState.putBoolean("active_compatible",triedCompatibleFallback)
+    }
+
     override fun onStop() {
+        trackDialog?.dismiss();episodeDialog?.dismiss();errorDialog?.dismiss()
         TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
         scrubPositionMs = null
         val p=player
         reportStoppedOnce()
-        if(p!=null) { releasedPositionMs=positionGuard.retryMs; shouldResumeAfterStop=!isFinishing }
+        if(p!=null) { releasedPositionMs=positionGuard.retryMs; releasedPlayWhenReady=p.playWhenReady; shouldResumeAfterStop=!isFinishing }
         playbackReadyForActions = false
         hideEpisodeActions()
         playerViewRef?.player=null
@@ -1324,7 +1397,7 @@ class PlayerActivity : Activity() {
             player=exo;playerViewRef?.player=exo
             attachPlayerListener(exo)
             stoppedReported=false; sessionStarted=false; shouldResumeAfterStop=false
-            preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(releasedPositionMs),forceCompatible=triedCompatibleFallback)
+            preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(releasedPositionMs),forceCompatible=triedCompatibleFallback,playWhenReady=releasedPlayWhenReady)
             introUiHandler.removeCallbacks(introUiTick)
             introUiHandler.post(introUiTick)
         }
@@ -1343,6 +1416,7 @@ class PlayerActivity : Activity() {
         playbackIo.shutdownNow()
         segmentIo.shutdownNow()
         chapterIo.shutdownNow()
+        episodeIo.shutdownNow()
         super.onDestroy()
     }
 

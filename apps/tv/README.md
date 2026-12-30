@@ -4,9 +4,17 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.4**, versionCode 26.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.0.0-alpha.1**, versionCode 27.
 
-## Player – Alpha 4 (Hotfix)
+## 6.0 Release-Qualität – Alpha 1
+
+- Vollständige Katalog- und Episodenpaginierung, auch bei mehr als 1000 Folgen; keine verschachtelten, auf denselben Threadpool wartenden Serienabfragen.
+- Sitzungs- und bildschirmgebundene asynchrone Ergebnisse, Fehlerzustände mit Wiederholen und aktualisierte Detailansicht nach der Wiedergabe.
+- Responsive Header-/Poster-/Such-/Detail- und Player-Geometrie, scrollbare Anmeldeformulare, getrennte Player-Titel-/Zeitzeile und begrenzte Kapitelaktionsfläche.
+- Player-Resume bei Activity-Neuerstellung, bewachte Seek-Wiederherstellung mit Timeout, vollständige Episodenauswahl; vorhandene Kapitel-/Credit-Schutzregeln bleiben aktiv.
+- Neuer [Release-QA-Plan](RELEASE_QA.md), JVM-Regressionstests und Android-Emulator-Smoke-Tests mit eigenem Testserver und synthetischem, stummem Video. Die stabile 6.0.0 wird erst nach grüner CI und Geräteabnahme freigegeben.
+
+## Player – 5.1 Alpha 4 (Hotfix)
 
 - „Weiterschauen“ prüft den Fortschritt der ausgewählten Folge erneut bei Jellyfin. Ein jüngerer, noch ausstehender Fortschritt desselben Profils kann bei fehlgeschlagener Synchronisation lokal übernommen werden.
 - Wiedergabefortschritt wird nach bestätigter Wiedergabe, bei Pause, nach bestätigtem Spulen, alle zehn Sekunden und beim Verlassen gemeldet. Meldungen bleiben über das Schließen des Players hinaus geordnet und enthalten Medienquellen-/Wiedergabesitzungsdaten.
@@ -107,7 +115,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.1.0-alpha.4 / 26 |
+| Version / Code | 6.0.0-alpha.1 / 27 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

@@ -104,8 +104,8 @@ check(brand.defaultPalette==='polar' && Object.keys(brand.palettes).join('|')===
   'Velaris 5.0 palette presets missing or reordered');
 check(text('apps/web/cinema.css').includes('width:224px') && webIndex.includes('cinema.css'), 'Desktop Cinema sidebar missing');
 check(tvMain.includes('val screenWidthDp=resources.configuration.screenWidthDp') &&
-  tvMain.includes('val cardWidth=((screenWidthDp-horizontalInset-cardGap*4)/4)'),
-  'TV normal home rows are not sized to four full posters');
+  tvMain.includes('TvLayoutPolicy.normalRailCardWidth(screenWidthDp)') && text('apps/tv/app/src/main/java/com/novarion/velaristv/TvReleasePolicy.kt').includes('width-80-108'),
+  'TV normal home rows must account for arrow and padding widths');
 check(!tvMain.includes('if(focused)v.bringToFront()'),
   'TV focus must not reorder cards and disrupt D-pad navigation');
 check(webStyles.includes('.shell .rows .media-section>.rail>.poster') &&

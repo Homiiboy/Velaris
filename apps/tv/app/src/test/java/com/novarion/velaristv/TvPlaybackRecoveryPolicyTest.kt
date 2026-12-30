@@ -97,4 +97,18 @@ class TvPlaybackRecoveryPolicyTest {
         assertEquals("/master.m3u8?StartTimeTicks=0",policy.fullTimelineUrl("/master.m3u8?StartTimeTicks=0"))
         assertEquals("/stream.mp4?StartTimeTicks=10",policy.fullTimelineUrl("/stream.mp4?StartTimeTicks=10"))
     }
+    @Test fun stalledSeekTimesOutAndRepeatedResetDoesNotLoop() {
+        val g=TvPlaybackPositionGuard()
+        g.prepare("episode1",90_000,0)
+        assertEquals(WAIT,g.observe(0,false,29_999))
+        assertEquals(RECOVER,g.observe(0,false,30_000))
+        assertTrue(g.markRecovery())
+        g.prepare("episode1",90_000,30_100)
+        assertEquals(ACCEPT,g.observe(90_200,true,30_400))
+        assertEquals(WAIT,g.observe(10_000,true,30_600))
+        assertEquals(RECOVER,g.observe(10_000,true,32_200))
+        assertFalse(g.markRecovery())
+        g.seek(120_000,33_000)
+        assertTrue(g.markRecovery())
+    }
 }

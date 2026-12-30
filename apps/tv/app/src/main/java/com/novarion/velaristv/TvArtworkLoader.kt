@@ -29,7 +29,7 @@ internal class TvArtworkLoader(private val activity: Activity,
                                private val session: () -> TvCatalogSession,
                                private val animations: () -> Boolean) {
     private data class Demand(val session: TvCatalogSession, val id: String, val type: String,
-                              val width: Int, val fallback: (() -> Unit)?) { var completed = false }
+                              val width: Int, val fallback: (() -> Unit)?) { var completed = false; var attempts=0 }
     private data class Subscriber(val view: WeakReference<ImageView>, val demand: Demand)
     private val workers = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
@@ -203,7 +203,16 @@ internal class TvArtworkLoader(private val activity: Activity,
                     absent[key] = SystemClock.elapsedRealtime()
                 }
                 subscribers.forEach { subscriber ->
-                    subscriber.view.get()?.let { apply(it,subscriber.demand,bitmap,true) }
+                    subscriber.view.get()?.let { view ->
+                        val demand=subscriber.demand
+                        if(bitmap==null && !missing && demand.fallback==null && demand.attempts++<1){
+                            handler.postDelayed({
+                                if(!closed && view.isAttachedToWindow && registered[view]?.get()===demand && demand.session==session()){
+                                    demands[view]=demand;schedule()
+                                }
+                            },750L)
+                        } else apply(view,demand,bitmap,true)
+                    }
                 }
                 schedule()
             }
@@ -214,7 +223,7 @@ internal class TvArtworkLoader(private val activity: Activity,
     private fun apply(view: ImageView, demand: Demand, bitmap: Bitmap?, animate: Boolean) {
         if(closed || !view.isAttachedToWindow || registered[view]?.get() !== demand || demand.session != session()) return
         if(bitmap == null) {
-            if(demand.fallback != null && !demand.completed) { demand.completed=true; demand.fallback.invoke() }
+            if(!demand.completed){demand.completed=true;demand.fallback?.invoke()}
             return
         }
         demand.completed=true

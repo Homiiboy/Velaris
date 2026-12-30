@@ -26,6 +26,7 @@ internal object TvPlaybackRecoveryPolicy {
         val remote = fresh?.ticks?.coerceAtLeast(0L)
         if (remote != null) {
             val remoteAt = fresh?.playedAtMs
+            if(cardAtMs!=null && remoteAt!=null && remoteAt<cardAtMs)return cardTicks.coerceAtLeast(0L)
             if (remote > 0L || fresh?.played == true ||
                 (remoteAt != null && cardAtMs != null && remoteAt > cardAtMs))
                 return remote
@@ -105,8 +106,12 @@ internal class TvPlaybackPositionGuard {
      * Allow small seek/keyframe drift, but never accept a reset near zero for
      * a target well beyond the beginning. No recovery loop while buffering. */
     fun observe(actualMs: Long, readyAndRendered: Boolean, now: Long): Observation {
-        if (!readyAndRendered || actualMs < 0L) return Observation.WAIT
         val expected = targetMs
+        if (!readyAndRendered || actualMs < 0L) {
+            // A stalled seek must not leave the UI in an eternal buffering
+            // state. Normal initial buffering gets a generous window.
+            return if(expected!=null && now-targetSince>=30_000L) Observation.RECOVER else Observation.WAIT
+        }
         if (expected != null) {
             val nearTarget = abs(actualMs - expected) <= 500L
             val advancedNormally = actualMs >= expected &&
@@ -122,11 +127,12 @@ internal class TvPlaybackPositionGuard {
             return if (now - mismatchAt >= 1_500L) Observation.RECOVER else Observation.WAIT
         }
         val prior = confirmedMs
-        if (prior != null && prior >= 5_000L && actualMs <= 1_000L) {
+        if (prior != null && prior-actualMs>2_000L) {
             targetMs = prior
             targetSince = now
             firstMismatchAt = now
-            recoveryAttempted = false
+            // One recovery per user-initiated position; repeated unexplained
+            // discontinuities must stop rather than loop endlessly.
             return Observation.WAIT
         }
         confirmedMs = actualMs

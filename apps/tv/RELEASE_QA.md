@@ -1,0 +1,44 @@
+# Velaris TV – Release-Gate 6.0.0
+
+**Prüfstand: 6.0.0-alpha.1 (versionCode 27).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+
+## Behobene Code-Risiken
+
+| Bereich | Befund | Korrektur / Regression |
+|---|---|---|
+| Player | Neustart oder Verlust des Fortschritts bei Seek/Resume, App-Unterbrechung | Bestätigte Position separat vom Seek-Ziel, periodische Meldungen, Wiederherstellung und oberes Laufzeitlimit; Zeitlimit bei hängendem Seek. Positions- und Geräte-Smoke-Tests. |
+| Player | Mehrere Streamfehler, alte Audio-/Episoden-Dialoge | Ein Recovery-Versuch je Positionsanforderung, UI-/Player-Identität prüfen, Dialoge beim Stop schließen. |
+| Player / Serien | Auf 1000 Folgen begrenzte Episodenlisten | Vollständige paginierte Liste; Cache pro Serie, richtige Nachfolge auch über Staffelgrenzen. |
+| Kapitel | Automatischer Abspann-Skip ohne verifizierte Kapitel | Kein Schluss-Skip bei ausgefallener Kapitelabfrage; bekannte Mid-/Post-Credit-Szenen schützen. |
+| Bibliothek | Verschachtelte Futures im selben Threadpool | Eine paginierte Serienabfrage, Staffelzuordnung über SeasonId/Index; kein Warten auf denselben Pool. |
+| Bibliothek | Mehrere passende Bibliotheken nur teilweise erfasst | Alle exakt zugeordneten Bibliotheks-IDs berücksichtigen, eindeutige Titel, vollständige Seiten. |
+| Navigation | Späte Abfragen ersetzen inzwischen geöffnete Seiten | Route + Account-Snapshot, veraltete GETs abbrechen, Ergebnisse verwerfen. |
+| Player / Startseite | Hero sendet Series-ID an Player | Play ausschließlich bei abspielbaren Typen; Serie führt zur Serienansicht. |
+| Synchronisation | Alte Detailseite nach Verlassen des Players | Neu abfragen, Staffel/Scroll/Fokus soweit möglich wiederherstellen, Weiterschauen aktualisieren. |
+| UI | Feste Maße, abgeschnittene Buttons und Poster | Responsive Karten-/Suchbreiten, Zeilenlimits, scrollbare Formulare, skalierbare Texte, gesonderte Player-Zonen, begrenzte Aktionen. |
+| Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
+| Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
+
+## Automatisierte Freigabekriterien
+
+- `node scripts/check-unified.cjs` und `node scripts/check-palettes.cjs`: gemeinsamer Brand-/Designvertrag (keine Messung eines TV-Screenshots).
+- `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (Android TV CI).
+- `gradle :app:connectedDebugAndroidTest` auf dem Android-Emulator. Zwei Viewports und Schriftgrößen im Workflow **Android TV Release QA**. Testserver und Testvideo sind vollständig synthetisch; der Test verändert weder die echte Jellyfin-Bibliothek noch Benutzerprofile. Geprüft werden Login-Buttons, Home-Hero, Serienaktionen, Direct-Play-Resume, +15s-Sprung, sichtbare Grenzen und Überschneidungen der geprüften Buttonreihen. PNG-Screenshots und native Testberichte werden als CI-Artefakte bereitgestellt.
+- `TvReleasePolicyTest`: 1300 Folgen, wiederholte Seiten, Staffelzuordnung, geschützte Session/Route, responsive Geometrie, Resume-Precedence.
+- Weiterhin alle bisherigen Kapitel-, Transport-, Performance-, Bibliotheks- und Recovery-Tests.
+
+## TV-Geräteabnahme vor Stable (Blocker)
+
+| Bereich | Testfälle |
+|---|---|
+| Anmeldung/Profile | Ersteinrichtung ohne Internet, falsches Passwort, abgelaufene Sitzung, Wechsel zwischen 2 Profilen/Servern, Zurück und erneute Anmeldung. |
+| Startseite | Startlogo, Hero mit langen Titeln und fehlendem Logo/Poster, jede Palette, lange Medienreihen, Top 10, Weiterschauen vor/nach Playback. |
+| Bibliothek | Filme/Serien/Anime/Anime Filme/Cartoons/Animation/Sammlungen, alle Seiten, Genres, fehlende Bibliothek, leere Liste, Fehler/Wiederholung, 1000+ Folgen, Staffel 0/1 und Staffelwechsel. |
+| Suche | 3 Zeichen, schnelles Tippen/Back, Personen, Genre/Kategorie, lange Suchhistorie, Tastatur öffnen/schließen. |
+| Details | Sehr lange Titel/Beschreibungen, ähnliche Titel, Cast, Favoriten, Fokus und Scrollposition vor/nach Player. |
+| Player | Film/Serie/Anime, Direct Play und Transcoding, Start und Resume, 1s-Laufleiste, ±15s-Tasten, schnelles wiederholtes Spulen, Pausieren, echte Streamunterbrechung, Qualitätswechsel, Standby, unterschiedliche Audio-/Untertitelspuren, manuelle Folgenwahl, Folgenende über Staffelgrenze. |
+| Kapitel | Intro, Rückblick, Vorschau, Finale, Mid-/Post-Credit-Szenen, mehrere überlappende Segmente, fehlende Kapitel, mehrere Fassungen. Kein falscher Skip. |
+| UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
+| Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
+
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, Version auf 6.0.0 Stable setzen. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

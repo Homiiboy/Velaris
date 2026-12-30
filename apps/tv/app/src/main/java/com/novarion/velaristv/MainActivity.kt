@@ -40,6 +40,54 @@ class MainActivity : Activity() {
     private var server = ""
     private var token = ""
     private var userId = ""
+    @Volatile private var screenRevision=0L
+    private val workerRevision=ThreadLocal<Long>()
+    private val workerSession=ThreadLocal<TvCatalogSession>()
+    private fun requestAccount()=workerSession.get() ?: catalogSession()
+    private val catalogUser get()=requestAccount().user
+    private fun routeTicket()=TvRouteTicket(screenRevision,catalogSession())
+    private fun isCurrent(ticket:TvRouteTicket)=ticket.matches(screenRevision,catalogSession(),!destroyed && !isFinishing)
+    private fun installScreen(view:View) {
+        screenRevision++
+        super.setContentView(view)
+    }
+    private fun scopedWork(block:()->Unit) {
+        val account=requestAccount()
+        val revision=screenRevision
+        if(destroyed)return
+        io.execute {
+            workerSession.set(account);workerRevision.set(revision)
+            try { block() } finally { workerSession.remove();workerRevision.remove() }
+        }
+    }
+    private fun pendingRoute(title:String):TvRouteTicket {
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(48),dp(28),dp(48),dp(28))
+            addView(brandedHeading(title))
+            addView(premiumLoadingScene())
+        }
+        showAppPage(ScrollView(this).apply{addView(root)})
+        return routeTicket()
+    }
+    private fun failedRoute(ticket:TvRouteTicket, title:String, retry:()->Unit) {
+        if(!isCurrent(ticket))return
+        val root=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(48),dp(32),dp(48),dp(32))
+            addView(brandedHeading(title))
+            addView(TextView(this@MainActivity).apply{text="Inhalte konnten nicht geladen werden.";textSize=18f;setTextColor(Color.LTGRAY)})
+            addView(button("Erneut versuchen"){retry()},params(250,56,20))
+            addView(button("Zurück"){onBackPressed()},params(180,56,10))
+        }
+        showAppPage(ScrollView(this).apply{addView(root)})
+    }
+    private fun libraryFailure(root:LinearLayout,loading:View,title:String,retry:()->Unit) {
+        if(!root.isAttachedToWindow || destroyed || isFinishing)return
+        root.removeView(loading)
+        root.addView(TextView(this).apply{text="$title konnte nicht geladen werden.";textSize=18f;setTextColor(Color.LTGRAY)},params(-1,-2,18))
+        root.addView(button("Erneut versuchen"){retry()},params(250,56,12))
+    }
     private var cachedCatalogSession: TvCatalogSession? = null
     private fun catalogSession(): TvCatalogSession {
         val old = cachedCatalogSession
@@ -71,6 +119,35 @@ class MainActivity : Activity() {
     private data class DetailRoute(val id:String,val series:Boolean)
     private var visibleDetail:DetailRoute? = null
     private var playbackReturnDetail:DetailRoute? = null
+    private var homeNeedsRefresh=false
+    private var currentSeasonId=""
+    private data class DetailRestore(val route:DetailRoute,val scrollY:Int,val focusTag:String?,val seasonId:String)
+    private var detailRestore:DetailRestore?=null
+    private fun rememberDetailState(route:DetailRoute) {
+        val current=findViewById<android.view.ViewGroup>(android.R.id.content)?.getChildAt(0) as? android.view.ViewGroup
+        val scroll=current?.getChildAt(0) as? ScrollView
+        detailRestore=DetailRestore(route,scroll?.scrollY ?: 0,currentFocus?.tag as? String,currentSeasonId)
+    }
+    private fun restoreDetailState(route:DetailRoute,scroll:ScrollView) {
+        val saved=detailRestore?.takeIf{it.route==route} ?: return
+        detailRestore=null
+        scroll.post{
+            if(!scroll.isAttachedToWindow)return@post
+            scroll.scrollTo(0,saved.scrollY)
+            val tag=saved.focusTag ?: return@post
+            val direct=scroll.findViewWithTag<View>(tag)
+            if(direct!=null)direct.requestFocus()
+            else if(tag.startsWith("velaris_media_")){
+                val id=tag.removePrefix("velaris_media_")
+                fun findSlot(v:View):TvVirtualSlot? {
+                    if(v is TvVirtualSlot && v.tag=="slot_$tag")return v
+                    if(v is android.view.ViewGroup)for(i in 0 until v.childCount)findSlot(v.getChildAt(i))?.let{return it}
+                    return null
+                }
+                findSlot(scroll)?.focusMedia(id)
+            }
+        }
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -105,6 +182,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if(requestCode != playbackRequestCode) return
         homeCache.clear()
+        homeNeedsRefresh=true
         val section=playbackReturnSection ?: return
         val collection=playbackReturnCollection
         val item=playbackReturnItem
@@ -116,17 +194,19 @@ class MainActivity : Activity() {
         if(server.isBlank() || token.isBlank() || userId.isBlank())return
         // The player is a separate Activity. Keep the existing detail view,
         // including its focus and scroll position, when it is still attached.
-        if(detail!=null && visibleDetail==detail)return
         if(detail!=null) {
-            if(detail.series)showSeries(detail.id) else showDetails(detail.id)
+            if(visibleDetail==detail)rememberDetailState(detail)
+            suppressHistory=true
+            try {if(detail.series)showSeries(detail.id) else showDetails(detail.id)} finally{suppressHistory=false}
             return
         }
         // Playback can also be started directly from a poster or the home hero.
         // Resolve episodes to their series so Back returns to the series page.
-        io.execute {
-            val itemInfo=runCatching { request("/Users/$userId/Items/$item") }.getOrNull()
+        val ticket=routeTicket()
+        scopedWork {
+            val itemInfo=runCatching { request("/Users/$catalogUser/Items/$item") }.getOrNull()
             runOnUiThread {
-                if(destroyed || isFinishing)return@runOnUiThread
+                if(!isCurrent(ticket))return@runOnUiThread
                 when(itemInfo?.optString("Type")) {
                     "Series" -> showSeries(item)
                     "Episode" -> {
@@ -235,6 +315,10 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if(token.isBlank() || userId.isBlank()) {
+            if(server.isNotBlank()){clearConnection();showServer()} else finishAndRemoveTask()
+            return
+        }
         if(homeVisible) {
             finishAndRemoveTask()
             return
@@ -309,7 +393,7 @@ class MainActivity : Activity() {
         configureTvInput(input,connectButton,done=true)
         homeVisible=false
         visibleDetail=null
-        setContentView(root)
+        installScreen(scrollForm(root))
     }
 
     private fun showLogin() {
@@ -319,7 +403,7 @@ class MainActivity : Activity() {
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val root = setupPage("Willkommen bei Velaris", "Mit deinem Jellyfin-Konto anmelden", user)
-        root.addView(pass, params(600, 62, 12))
+        root.addView(pass, params(formWidth(600), 62, 12))
         // Two equally sized actions in one row: consistent with the TV login card.
         // Reserve enough space for a visible D-pad focus ring on both buttons.
         val actions=LinearLayout(this).apply {
@@ -340,29 +424,32 @@ class MainActivity : Activity() {
         actions.addView(backButton,LinearLayout.LayoutParams(0,dp(64),1f).apply {
             marginStart=dp(10)
         })
-        root.addView(actions,params(600,64,18))
+        root.addView(actions,params(formWidth(600),64,18))
         signInButton.nextFocusRightId=backButton.id
         backButton.nextFocusLeftId=signInButton.id
         configureTvInput(user,pass)
         configureTvInput(pass,signInButton,done=true)
         homeVisible=false
         visibleDetail=null
-        setContentView(root)
+        installScreen(scrollForm(root))
         root.post{user.requestFocus()}
     }
 
     private fun login(username: String, password: String) {
         if (username.isBlank()) return toast("Benutzername eingeben")
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
                 val body = JSONObject().put("Username", username.trim()).put("Pw", password).toString()
                 val json = request("/Users/AuthenticateByName", "POST", body, false)
-                token = json.getString("AccessToken")
-                userId = json.getJSONObject("User").getString("Id")
+                val newToken = json.getString("AccessToken")
+                val newUser = json.getJSONObject("User").getString("Id")
                 val accountName = json.getJSONObject("User").optString("Name", username)
-                prefs.edit().putString("access_token", token).putString("user_id", userId)
-                    .putString("active_profile_name", accountName).apply()
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
+                    token=newToken;userId=newUser
+                    prefs.edit().putString("access_token", token).putString("user_id", userId)
+                        .putString("active_profile_name", accountName).apply()
                     if (saveJellyfinProfile(server, userId, token, accountName, 0)) {
                         showProfiles(true)
                     } else {
@@ -370,7 +457,7 @@ class MainActivity : Activity() {
                         showProfiles(true)
                     }
                 }
-            } catch (e: Exception) { runOnUiThread { toast("Anmeldung fehlgeschlagen: ${e.message ?: "Server nicht erreichbar"}") } }
+            } catch (e: Exception) { runOnUiThread { if(isCurrent(ticket))toast("Anmeldung fehlgeschlagen: ${e.message ?: "Server nicht erreichbar"}") } }
         }
     }
 
@@ -387,6 +474,7 @@ class MainActivity : Activity() {
             textSize=26f;typeface=Typeface.DEFAULT_BOLD
             VelarisDesign.applyWordmark(this)
             gravity=Gravity.CENTER_VERTICAL;maxLines=1
+            setAutoSizeTextTypeUniformWithConfiguration(16,26,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         },LinearLayout.LayoutParams(dp(124),dp(50)).apply{marginEnd=dp(12)})
         val destinations=listOf<Pair<String,()->Unit>>(
             VelarisDesign.navigation("home","Start") to {showHome()},
@@ -409,6 +497,7 @@ class MainActivity : Activity() {
         }
         var page=0
         var pages:List<List<Int>> = emptyList()
+        var tabCapacityPx=dp(140)
         val left=glassArrow("left","Vorherige Kategorien") {}
         val right=glassArrow("right","Weitere Kategorien") {}
         fun renderPage(focus:Boolean=false) {
@@ -421,7 +510,7 @@ class MainActivity : Activity() {
                     isSelected=label==activeSection;styleNavButton(this,false)
                 }
                 val width=(button.paint.measureText(label)/resources.displayMetrics.density).toInt()+32
-                tabs.addView(button,LinearLayout.LayoutParams(dp(width.coerceAtLeast(72)),dp(42)).apply{marginEnd=dp(8)})
+                tabs.addView(button,LinearLayout.LayoutParams(dp(width.coerceAtLeast(72)).coerceAtMost((tabCapacityPx-dp(8)).coerceAtLeast(1)),dp(42)).apply{marginEnd=dp(8)})
             }
             left.alpha=if(page>0)1f else .3f;left.isFocusable=page>0;left.isClickable=page>0
             right.alpha=if(page<pages.lastIndex)1f else .3f;right.isFocusable=page<pages.lastIndex;right.isClickable=page<pages.lastIndex
@@ -442,7 +531,8 @@ class MainActivity : Activity() {
             if(width>0 && width!=lastWidth) {
                 lastWidth=width
                 box.post {
-                    val available=(width-dp(104)).coerceAtLeast(dp(72))
+                    val available=(width-dp(104)).coerceAtLeast(dp(24))
+                    tabCapacityPx=available
                     val result=mutableListOf<MutableList<Int>>()
                     var used=dp(12)
                     destinations.forEachIndexed { index,entry ->
@@ -477,7 +567,7 @@ class MainActivity : Activity() {
             updateTvHeaderAtmosphere(header,scrollY>dp(55))
         }
         homeVisible=false
-        setContentView(frame)
+        installScreen(frame)
         // Small, non-blocking reveal for navigating between media sections.
         // The header remains fixed and responds immediately to the remote.
         if(prefs.getBoolean("ui_animations",true) &&
@@ -508,8 +598,8 @@ class MainActivity : Activity() {
         })
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         repeat(5){
-            row.addView(bar(140,203),LinearLayout.LayoutParams(dp(140),dp(203)).apply{
-                marginEnd=dp(18)
+            row.addView(bar(140,203),LinearLayout.LayoutParams(0,dp(203),1f).apply{
+                marginEnd=dp(12)
             })
         }
         shell.addView(row,LinearLayout.LayoutParams(-1,dp(203)).apply{topMargin=dp(25)})
@@ -559,22 +649,24 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _,_,scrollY,_,_ ->
             updateTvHeaderAtmosphere(header,scrollY>dp(55))
         }
-        setContentView(screen)
+        installScreen(screen)
         homeVisible=true
+        homeNeedsRefresh=false
         content.post { if(!destroyed && homeRoot===content && content.isAttachedToWindow)loadHome() }
     }
 
     private fun playRandomMovie() {
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val movies=items("/Users/$userId/Items?Recursive=true&IncludeItemTypes=Movie&Filters=IsNotFolder&Limit=200&SortBy=Random&EnableUserData=true")
+                val movies=items("/Users/$catalogUser/Items?Recursive=true&IncludeItemTypes=Movie&Filters=IsNotFolder&Limit=200&SortBy=Random&EnableUserData=true")
                 val selected=movies.randomOrNull()
-                runOnUiThread {
+                runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread;
                     if(selected!=null) playNative(selected.optString("Id"),0L)
                     else toast("Keine Filme für die Zufallswiedergabe gefunden.")
                 }
             } catch (_: Exception) {
-                runOnUiThread { toast("Zufälliger Film konnte nicht geladen werden.") }
+                runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread; toast("Zufälliger Film konnte nicht geladen werden.") }
             }
         }
     }
@@ -595,7 +687,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(sectionTitle(homeRowKeys().firstOrNull { it.first == key }?.second.orEmpty()))
-        val normalWidth = ((resources.configuration.screenWidthDp-52-56-16*4)/4).coerceAtLeast(120)
+        val normalWidth = TvLayoutPolicy.normalRailCardWidth(viewportWidth()).coerceAtLeast(80)
         val height = when(key) { "resume" -> 343; "topTen" -> 332; else -> ((normalWidth-8)*3)/2 + 132 }
         val tileW = when(key) { "resume" -> 310; "topTen" -> 160; else -> normalWidth-8 }
         val tileH = when(key) { "resume" -> 174; "topTen" -> 234; else -> (tileW*3)/2 }
@@ -645,7 +737,7 @@ class MainActivity : Activity() {
         root.tag="velaris_home_loading"
         root.removeAllViews()
         root.addView(heroSlot,LinearLayout.LayoutParams(-1,-2))
-        heroSlot.addView(loading,LinearLayout.LayoutParams(-1,dp(560)))
+        heroSlot.addView(loading,LinearLayout.LayoutParams(-1,dp(heroHeight())))
         val randomButton=actionButton("🎲  Zufälliger Film",false){playRandomMovie()}
         root.addView(randomButton,LinearLayout.LayoutParams(dp(255),dp(54)).apply {
             leftMargin=dp(52);topMargin=dp(7);bottomMargin=dp(12)
@@ -816,32 +908,17 @@ class MainActivity : Activity() {
 
     // Fetch every catalog page, not just the first Jellyfin result limit.
     // Only metadata is fetched here; poster views are created one screen page at a time.
-    private fun catalogItems(path:String):List<JSONObject> {
-        val pageSize=100
-        val base=path.replace(Regex("([?&])(?:Limit|StartIndex|EnableTotalRecordCount)=[^&]*", RegexOption.IGNORE_CASE)) { match ->
-            if(match.groupValues[1]=="?") "?" else ""
-        }.replace("?&","?").trimEnd('?','&')
-        val separator=if(base.contains("?")) "&" else "?"
-        val out=mutableListOf<JSONObject>()
-        val seen=mutableSetOf<String>()
-        var start=0
-        while(!destroyed) {
-            val result=request("$base${separator}StartIndex=$start&Limit=$pageSize&EnableTotalRecordCount=true")
-            val array=result.optJSONArray("Items") ?: result.optJSONArray("array") ?: break
-            if(array.length()==0)break
-            var added=0
-            for(i in 0 until array.length()) {
-                val item=array.optJSONObject(i) ?: continue
-                val id=item.optString("Id")
-                if(id.isNotBlank() && seen.add(id)) { out.add(item); added++ }
-            }
-            if(added==0) throw IllegalStateException("Jellyfin liefert wiederholte Katalogseiten")
-            start+=array.length()
-            val total=result.optInt("TotalRecordCount",-1)
-            if(total>=0 && start>=total)break
-            if(total<0 && array.length()<pageSize)break
-        }
-        return out
+    private fun catalogItems(path:String, account:TvCatalogSession=requestAccount()):List<JSONObject> {
+        val pager=TvCatalogPaging()
+        do {
+            if(destroyed || Thread.currentThread().isInterrupted)throw InterruptedException()
+            val result=request(TvCatalogPaging.path(path,pager.offset),account=account)
+            val array=result.optJSONArray("Items") ?: result.optJSONArray("array") ?: error("Keine gültige Katalogantwort")
+            val page=(0 until array.length()).mapNotNull{array.optJSONObject(it)}
+            val more=pager.append(page,result.optInt("TotalRecordCount",-1))
+            if(!more)break
+        } while(true)
+        return pager.result()
     }
 
     private fun addHeroCarousel(items:List<JSONObject>) {
@@ -853,7 +930,7 @@ class MainActivity : Activity() {
         }
         val wrapper=FrameLayout(this).apply { clipChildren=false;clipToPadding=false }
         wrapper.addView(holder,FrameLayout.LayoutParams(-1,-1))
-        homeRoot?.addView(wrapper,LinearLayout.LayoutParams(-1,dp(560)).apply{bottomMargin=dp(-8)})
+        homeRoot?.addView(wrapper,LinearLayout.LayoutParams(-1,dp(heroHeight())).apply{bottomMargin=dp(8)})
         val indicators=mutableListOf<View>()
         var currentIndex=-1
         fun render(index:Int) {
@@ -1017,11 +1094,11 @@ class MainActivity : Activity() {
         val ticks=item.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L) ?: 0L
 
         val hero=FrameLayout(this).apply {
-            minimumHeight=dp(560)
+            minimumHeight=dp(heroHeight())
             setBackgroundColor(Color.rgb(12,12,18))
         }
         val image=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
-        hero.addView(image, FrameLayout.LayoutParams(-1,dp(560)))
+        hero.addView(image, FrameLayout.LayoutParams(-1,-1))
         loadImage(image,id,"Backdrop",1920)
         addTvArtAmbient(hero,id)
         addCinematicHeroShades(hero)
@@ -1030,14 +1107,14 @@ class MainActivity : Activity() {
             orientation=LinearLayout.VERTICAL
             gravity=Gravity.BOTTOM
             clipChildren=false;clipToPadding=false
-            setPadding(dp(52),0,dp(52),dp(65))
+            setPadding(dp(52),dp(82),dp(52),dp(40))
         }
         info.addView(heroEyebrow(VelarisDesign.themeText("heroLabel","IM RAMPENLICHT")))
         val logo=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_START;visibility=View.INVISIBLE}
-        info.addView(logo,LinearLayout.LayoutParams(dp(470),dp(128)))
+        info.addView(logo,LinearLayout.LayoutParams(heroCopyWidth(470),dp(if(heroHeight()<520)90 else 112)))
         loadImageWithFallback(logo,id,"Logo",850) {
             logo.visibility=View.GONE
-            info.addView(TextView(this).apply { text=title; textSize=52f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD;maxLines=2 },1)
+            info.addView(TextView(this).apply { text=title; textSize=if(heroHeight()<520)36f else 46f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END },1)
         }
         val meta=heroMediaMeta(item)
         if(meta.isNotBlank())info.addView(TextView(this).apply {
@@ -1048,7 +1125,7 @@ class MainActivity : Activity() {
         if(genres.isNotBlank())info.addView(TextView(this).apply{
             text=genres;textSize=14f;maxLines=1
             setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
-        },LinearLayout.LayoutParams(dp(650),-2))
+        },LinearLayout.LayoutParams(heroCopyWidth(650),-2))
         watchedLabel(item)?.let { label ->
             info.addView(TextView(this).apply {
                 text=label;setTextColor(VelarisDesign.color("success",0xFF46D369.toInt()))
@@ -1057,26 +1134,31 @@ class MainActivity : Activity() {
         }
         if(overview.isNotBlank()) info.addView(TextView(this).apply {
             text=overview;textSize=17f;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()))
-            maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END;setLineSpacing(dp(2).toFloat(),1.06f)
+            maxLines=if(heroHeight()<520)2 else 3;ellipsize=android.text.TextUtils.TruncateAt.END;setLineSpacing(dp(2).toFloat(),1.06f)
             setPadding(0,dp(12),0,0)
-        },LinearLayout.LayoutParams(dp(650),-2))
+        },LinearLayout.LayoutParams(heroCopyWidth(650),-2))
 
         val actions=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             clipChildren=false;clipToPadding=false
             setPadding(dp(8),dp(24),dp(8),dp(8))
         }
-        val playAction=actionButton(if(ticks>0) "▶  Fortsetzen" else "▶  Abspielen",true) {playNative(id,ticks)}
-        if(item.optString("Type") in setOf("Movie","Episode"))preloadOnFocus(playAction,id,ticks)
+        val playable=TvCatalogPaging.playable(item.optString("Type"))
+        val playAction=actionButton(if(!playable) "Folgen ansehen" else if(ticks>0) "▶  Fortsetzen" else "▶  Abspielen",true) {
+            if(playable)playNative(id,ticks,resumeFromLibrary=true,resumeAt=item.optJSONObject("UserData")?.optString("LastPlayedDate").orEmpty())
+            else openMediaItem(item)
+        }
+        if(playable)preloadOnFocus(playAction,id,ticks)
         actions.addView(playAction,LinearLayout.LayoutParams(dp(220),dp(58)).apply {marginEnd=dp(12)})
         val isFav=item.optJSONObject("UserData")?.optBoolean("IsFavorite",false)?:false
         actions.addView(actionButton(if(isFav)"✓  Meine Liste" else "+  Meine Liste",false) { setFavorite(id,!isFav){showHome()} },
             LinearLayout.LayoutParams(dp(210),dp(58)).apply{marginEnd=dp(12)})
         actions.addView(actionButton("ⓘ  Mehr Infos",false){openMediaItem(item)},
             LinearLayout.LayoutParams(dp(195),dp(58)))
-        info.addView(actions)
+        fitHeroActions(actions)
+        info.addView(actions,LinearLayout.LayoutParams(heroCopyWidth(700),-2))
         hero.addView(info,FrameLayout.LayoutParams(-1,-1))
-        homeRoot?.addView(hero,LinearLayout.LayoutParams(-1,dp(560)).apply { bottomMargin=dp(8) })
+        homeRoot?.addView(hero,LinearLayout.LayoutParams(-1,dp(heroHeight())).apply { bottomMargin=dp(8) })
     }
 
     private fun watchedLabel(item:JSONObject):String? {
@@ -1517,9 +1599,8 @@ class MainActivity : Activity() {
         // UI-Pass 1: four FULL posters per normal home row on TV.
         // Use the window's dp width rather than an arbitrary fixed poster size.
         val screenWidthDp=resources.configuration.screenWidthDp
-        val horizontalInset=52+56
         val cardGap=16
-        val cardWidth=((screenWidthDp-horizontalInset-cardGap*4)/4).coerceAtLeast(120)
+        val cardWidth=TvLayoutPolicy.normalRailCardWidth(screenWidthDp).coerceAtLeast(80)
         val posterWidth=cardWidth-8
         val posterHeight=(posterWidth*3)/2
         val rowHeight=posterHeight+84
@@ -1565,8 +1646,11 @@ class MainActivity : Activity() {
             orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false
         }
         host.addView(container,LinearLayout.LayoutParams(-1,-2))
-        val available=(resources.displayMetrics.widthPixels-dp(128)).coerceAtLeast(dp(228))
-        val columns=(available/dp(228)).coerceIn(1,5)
+        val columns=TvLayoutPolicy.gridColumns(viewportWidth())
+        val gridCardWidth=TvLayoutPolicy.gridCardWidth(viewportWidth())
+        val gridPosterWidth=(gridCardWidth-16).coerceAtLeast(1)
+        val gridPosterHeight=(gridPosterWidth*276/196).coerceAtLeast(1)
+        val gridCardHeight=gridPosterHeight+50
         val pageSize=columns*20
         val pages=(data.size-1)/pageSize+1
         val requestedFocus=restoreMediaFocusId
@@ -1600,7 +1684,7 @@ class MainActivity : Activity() {
                 entries.forEach { item ->
                     val id=item.optString("Id")
                     if(id.isNotBlank()) {
-                        val cover=watchedPoster(item,196,276,"Primary",460)
+                        val cover=watchedPoster(item,gridPosterWidth,gridPosterHeight,"Primary",460)
                         val card=LinearLayout(this).apply {
                             tag="velaris_media_$id"
                             orientation=LinearLayout.VERTICAL;isFocusable=true;isClickable=true
@@ -1608,16 +1692,16 @@ class MainActivity : Activity() {
                             setOnClickListener { openMediaItem(item) }
                             applyCardFocus(this,cover)
                         }
-                        card.addView(cover,LinearLayout.LayoutParams(dp(196),dp(276)))
-                        card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(196),dp(30)))
-                        row.addView(card,LinearLayout.LayoutParams(dp(212),dp(326)).apply { marginEnd=dp(16);bottomMargin=dp(18) })
+                        card.addView(cover,LinearLayout.LayoutParams(dp(gridPosterWidth),dp(gridPosterHeight)))
+                        card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(gridPosterWidth),dp(30)))
+                        row.addView(card,LinearLayout.LayoutParams(dp(gridCardWidth),dp(gridCardHeight)).apply { marginEnd=dp(16);bottomMargin=dp(18) })
                     }
                 }
                 row
                 }
                 if(firstSlot==null){firstSlot=slot;firstId=entryIds.firstOrNull().orEmpty()}
                 if(targetId in entryIds && targetId.isNotBlank())targetSlot=slot
-                grid.addView(slot,LinearLayout.LayoutParams(-1,dp(344)))
+                grid.addView(slot,LinearLayout.LayoutParams(-1,dp(gridCardHeight+18)))
             }
             container.addView(grid,LinearLayout.LayoutParams(-1,-2))
             if(pages>1)container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
@@ -1642,25 +1726,28 @@ class MainActivity : Activity() {
         val loading=premiumLoadingScene()
         root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val views=items("/Users/$userId/Views")
-                val folder=views.firstOrNull { TvLibraryPolicy.matchesLibrary(title,it.optString("Name")) }
-                val folderId=folder?.optString("Id").orEmpty()
-                val genres=if(filterable && folderId.isNotBlank())loadGenres(type,folderId) else emptyList()
-                val raw=if(folderId.isBlank()) emptyList() else catalogItems("/Users/$userId/Items?ParentId=$folderId&Recursive=true&Limit=250&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio&EnableUserData=true"+genreSuffix(selected))
+                val views=items("/Users/$catalogUser/Views")
+                val folderIds=libraryIds(views,title)
+                val genres=if(filterable)folderIds.flatMap{loadGenres(type,it)}.distinct().sorted() else emptyList()
+                val raw=sortCatalog(folderIds.flatMap{folderId->
+                    catalogItems("/Users/$catalogUser/Items?ParentId=$folderId&Recursive=true&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio,Genres&EnableUserData=true"+genreSuffix(selected))
+                })
                 val data=if(title=="Animation" || title=="Cartoons")categorizedOnly(raw,views,title) else raw
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading); homeRoot=root
-                    if(filterable && folderId.isNotBlank())bindGenreRail(filter,title,selected,genres,refresh){showMediaFolderLibrary(title,type,true)}
-                    if(folderId.isBlank()) {
+                    if(filterable && folderIds.isNotEmpty())bindGenreRail(filter,title,selected,genres,refresh){showMediaFolderLibrary(title,type,true)}
+                    if(folderIds.isEmpty()) {
                         val names=views.mapNotNull{it.optString("Name").takeIf(String::isNotBlank)}.joinToString(", ")
                         root.addView(TextView(this).apply { text="Die Jellyfin-Bibliothek „$title“ wurde nicht gefunden.${if(names.isNotBlank()) "\nGefunden: $names" else ""}"; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
                     } else if(data.isEmpty()) root.addView(TextView(this).apply { text="In „$title“ wurden keine passenden Inhalte gefunden."; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
                     else addLibraryGrid(data)
                 }
-            } catch(e:Exception){ runOnUiThread{toast("$title konnten nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{if(isCurrent(ticket))libraryFailure(root,loading,title){showMediaFolderLibrary(title,type,true)}} }
         }
     }
 
@@ -1669,17 +1756,20 @@ class MainActivity : Activity() {
         rememberBack { showHome() }
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading(title))
-        root.addView(premiumLoadingScene(),LinearLayout.LayoutParams(-1,-2))
+        val loading=premiumLoadingScene()
+        root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Genres=Anime&Fields=PrimaryImageAspectRatio")
+                val data=catalogItems("/Users/$catalogUser/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Genres=Anime&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
-                    root.removeViewAt(1); homeRoot=root
+                    if(!isCurrent(ticket))return@runOnUiThread
+                    root.removeView(loading); homeRoot=root
                     if(data.isEmpty()) root.addView(TextView(this).apply { text="Keine $title gefunden. Prüfe, ob deine Jellyfin-Titel das Genre „Anime“ verwenden."; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
                     else addLibraryGrid(data)
                 }
-            } catch(e:Exception){ runOnUiThread{toast("$title konnten nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{if(isCurrent(ticket))libraryFailure(root,loading,title){suppressHistory=true;try{showGenreLibrary(title,type)}finally{suppressHistory=false}}} }
         }
     }
 
@@ -1711,15 +1801,18 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled=false;clipChildren=false;clipToPadding=false
             addView(root)
         })
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val collection=request("/Users/$userId/Items/$collectionId")
+                val collection=request("/Users/$catalogUser/Items/$collectionId")
                 // Jellyfin BoxSets expose their actual member movies as children.
                 // Do not treat the BoxSet as a playable Movie.
-                val children=catalogItems("/Users/$userId/Items?ParentId=$collectionId&Recursive=true&IncludeItemTypes=Movie,Series&SortBy=PremiereDate,SortName&SortOrder=Ascending&Limit=500&EnableUserData=true&Fields=Overview,PremiereDate,ProductionYear,PrimaryImageAspectRatio")
+                val children=catalogItems("/Users/$catalogUser/Items?ParentId=$collectionId&Recursive=true&IncludeItemTypes=Movie,Series&SortBy=PremiereDate,SortName&SortOrder=Ascending&Limit=500&EnableUserData=true&Fields=Overview,PremiereDate,ProductionYear,PrimaryImageAspectRatio")
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     root.removeAllViews()
                     val collectionHero=FrameLayout(this).apply{
+                        minimumHeight=dp(380)
                         setBackgroundColor(VelarisDesign.color("surface",0xFF15151B.toInt()))
                     }
                     val backdrop=ImageView(this).apply{
@@ -1750,8 +1843,8 @@ class MainActivity : Activity() {
                         textSize=15f;setTextColor(Color.LTGRAY)
                         setPadding(0,dp(10),0,0)
                     })
-                    collectionHero.addView(copy,FrameLayout.LayoutParams(-1,-1))
-                    root.addView(collectionHero,LinearLayout.LayoutParams(-1,dp(455)).apply{bottomMargin=dp(28)})
+                    collectionHero.addView(copy,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+                    root.addView(collectionHero,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(28)})
                     homeRoot=root
                     if(children.isEmpty())root.addView(TextView(this).apply {
                         text="Diese Sammlung enthält keine verfügbaren Filme oder Serien."
@@ -1761,6 +1854,7 @@ class MainActivity : Activity() {
                 }
             } catch(e:Exception) {
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     root.removeView(spinner)
                     root.addView(TextView(this).apply{
                         text="Sammlung konnte nicht geladen werden: ${e.message ?: "Verbindungsfehler"}"
@@ -1772,11 +1866,11 @@ class MainActivity : Activity() {
     }
 
     private val libraryGenres=java.util.concurrent.ConcurrentHashMap<String,String>()
-    private fun genreKey(title:String)="$server|$userId|$title"
+    private fun genreKey(title:String)="${requestAccount().scope}|$title"
     private fun genreSuffix(selected:String)=if(selected.isBlank()) "" else "&Genres="+java.net.URLEncoder.encode(selected,"UTF-8")
     private fun loadGenres(type:String,parent:String=""):List<String> = runCatching {
         val scope=if(parent.isBlank()) "" else "&ParentId=$parent"
-        catalogItems("/Genres?UserId=$userId&Recursive=true&IncludeItemTypes=$type&SortBy=SortName"+scope)
+        catalogItems("/Genres?UserId=$catalogUser&Recursive=true&IncludeItemTypes=$type&SortBy=SortName"+scope)
             .map { it.optString("Name") }.filter { it.isNotBlank() }.distinct().sorted()
     }.getOrDefault(emptyList())
     private fun glassBackground(active:Boolean,focused:Boolean,round:Boolean=false)=GradientDrawable(
@@ -1822,8 +1916,12 @@ class MainActivity : Activity() {
                 addView(rail,LinearLayout.LayoutParams(0,-1,1f))
                 addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
                 fun update(){
-                    left.alpha=if(rail.canScrollHorizontally(-1))1f else .3f
-                    right.alpha=if(rail.canScrollHorizontally(1))1f else .3f
+                    val canLeft=rail.canScrollHorizontally(-1)
+                    val canRight=rail.canScrollHorizontally(1)
+                    left.alpha=if(canLeft)1f else .3f
+                    right.alpha=if(canRight)1f else .3f
+                    left.isClickable=canLeft;right.isClickable=canRight
+                    left.isFocusable=canLeft || left.hasFocus();right.isFocusable=canRight || right.hasFocus()
                     rail.post { if(rail.isAttachedToWindow)virtualViewport.schedule() }
                 }
                 rail.addOnScrollListener(object:androidx.recyclerview.widget.RecyclerView.OnScrollListener(){
@@ -1851,6 +1949,7 @@ class MainActivity : Activity() {
         val anchor=Button(this).apply {
             text="Genre · ${selected.ifBlank{"Alle"}}  ▾"
             isAllCaps=false;textSize=15f;setSingleLine(true);includeFontPadding=false
+        setAutoSizeTextTypeUniformWithConfiguration(11,15,1,android.util.TypedValue.COMPLEX_UNIT_SP)
             minWidth=0;minimumWidth=0;setPadding(dp(18),0,dp(18),0)
             background=glassBackground(selected.isNotBlank(),false)
             setTextColor(Color.WHITE);stateListAnimator=null
@@ -1899,9 +1998,13 @@ class MainActivity : Activity() {
         }
         if(restoreFocus)anchor.post { if(anchor.isAttachedToWindow)anchor.requestFocus() }
     }
-    private fun libraryId(views:List<JSONObject>,section:String):String =
-        views.firstOrNull { TvLibraryPolicy.matchesLibrary(section,it.optString("Name")) }
-            ?.optString("Id").orEmpty()
+    private fun libraryIds(views:List<JSONObject>,section:String):List<String> =
+        views.filter{TvLibraryPolicy.matchesLibrary(section,it.optString("Name"))}
+            .map{it.optString("Id")}.filter{it.isNotBlank()}.distinct()
+
+    private fun sortCatalog(items:List<JSONObject>):List<JSONObject> =
+        items.distinctBy{it.optString("Id")}.filter{it.optString("Id").isNotBlank()}
+            .sortedBy{it.optString("SortName",it.optString("Name")).lowercase(java.util.Locale.ROOT)}
 
     // Cache dedicated library membership briefly. Titles without genre tags are
     // still classified by their Jellyfin library.
@@ -1912,12 +2015,12 @@ class MainActivity : Activity() {
             views.filter { TvLibraryPolicy.matchesLibrary(section,it.optString("Name")) }
                 .map { it.optString("Id") }.filter { it.isNotBlank() }.distinct().sorted()
         }
-        val key="$server|$userId|$folders"
+        val key="${requestAccount().scope}|$folders"
         val now=android.os.SystemClock.elapsedRealtime()
         categoryMembership[key]?.let { (time,ids) -> if(now-time<60_000L)return ids }
         val ids=folders.mapValues { (_,sectionFolders) ->
             sectionFolders.flatMap { folder ->
-                catalogItems("/Users/$userId/Items?ParentId=$folder&Recursive=true&IncludeItemTypes=Movie,Series")
+                catalogItems("/Users/$catalogUser/Items?ParentId=$folder&Recursive=true&IncludeItemTypes=Movie,Series")
                     .map { it.optString("Id") }.filter { it.isNotBlank() }
             }.toSet()
         }
@@ -1951,16 +2054,20 @@ class MainActivity : Activity() {
         val loading=premiumLoadingScene()
         root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val views=if(title in separatedSections)items("/Users/$userId/Views") else emptyList()
-                val parent=if(title in separatedSections)libraryId(views,title) else ""
-                val genres=if(filterable) loadGenres(type,parent) else emptyList()
+                val views=if(title in separatedSections)items("/Users/$catalogUser/Views") else emptyList()
+                val parents=if(title in separatedSections)libraryIds(views,title).ifEmpty{listOf("")} else listOf("")
+                val genres=if(filterable)parents.flatMap{loadGenres(type,it)}.distinct().sorted() else emptyList()
                 val suffix=genreSuffix(selected)
-                val scope=if(parent.isBlank()) "" else "ParentId=$parent&"
-                val raw=catalogItems("/Users/$userId/Items?${scope}Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio"+suffix)
+                val raw=sortCatalog(parents.flatMap{parent->
+                    val scope=if(parent.isBlank()) "" else "ParentId=$parent&"
+                    catalogItems("/Users/$catalogUser/Items?${scope}Recursive=true&SortBy=SortName&SortOrder=Ascending&IncludeItemTypes=$type&Fields=PrimaryImageAspectRatio,Genres&EnableUserData=true"+suffix)
+                })
                 val data=if(title in separatedSections)categorizedOnly(raw,views,title) else raw
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     if(!root.isAttachedToWindow)return@runOnUiThread
                     root.removeView(loading)
                     homeRoot=root
@@ -1971,7 +2078,7 @@ class MainActivity : Activity() {
                     }) else addLibraryGrid(data)
                 }
             } catch(e:Exception){ runOnUiThread{
-                if(root.isAttachedToWindow){root.removeView(loading);toast("$title konnten nicht geladen werden")}
+                if(isCurrent(ticket))libraryFailure(root,loading,title){showLibrary(title,type,true)}
             } }
         }
     }
@@ -1981,18 +2088,21 @@ class MainActivity : Activity() {
         rememberBack { showHome() }
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
         root.addView(brandedHeading("Meine Liste"))
-        root.addView(premiumLoadingScene(),LinearLayout.LayoutParams(-1,-2))
+        val loading=premiumLoadingScene()
+        root.addView(loading,LinearLayout.LayoutParams(-1,-2))
         showAppPage(ScrollView(this).apply { addView(root) })
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val data=catalogItems("/Users/$userId/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
+                val data=catalogItems("/Users/$catalogUser/Items?Recursive=true&Limit=100&SortBy=SortName&SortOrder=Ascending&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
-                    root.removeViewAt(1); homeRoot=root
+                    if(!isCurrent(ticket))return@runOnUiThread
+                    root.removeView(loading); homeRoot=root
                     if(data.isEmpty()) root.addView(TextView(this).apply { text="Deine Liste ist noch leer."; textSize=18f; setTextColor(Color.LTGRAY); setPadding(0,dp(24),0,dp(24)) })
                     else addLibraryGrid(data)
                     root.addView(button("Zurück") { showHome() },params(220,56,16))
                 }
-            } catch(e:Exception){ runOnUiThread{toast("Meine Liste konnte nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{if(isCurrent(ticket))libraryFailure(root,loading,"Meine Liste"){suppressHistory=true;try{showFavorites()}finally{suppressHistory=false}}} }
         }
     }
 
@@ -2015,8 +2125,9 @@ class MainActivity : Activity() {
                 else -> showHome()
             }
         }
-        val root=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(54),dp(48),dp(54),dp(40));setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt()))}
-        val left=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,0,dp(36),0)}
+        val root=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(32),dp(22),dp(32),dp(22));setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt()))}
+        val leftWidth=TvLayoutPolicy.searchLeftWidth(viewportWidth()-64)
+        val left=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(6),0,dp(18),dp(16))}
         left.addView(TextView(this).apply{
             text=if(activeSection=="Start")"Suche" else "Suche in $activeSection"
             textSize=36f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
@@ -2027,23 +2138,23 @@ class MainActivity : Activity() {
             setPadding(dp(18),0,dp(18),0)
             setOnEditorActionListener{_,_,_->val q=text.toString().trim();if(q.isNotBlank())search(q);true}
         }
-        left.addView(input,LinearLayout.LayoutParams(dp(440),dp(64)).apply{topMargin=dp(24)})
+        left.addView(input,LinearLayout.LayoutParams(-1,dp(64)).apply{topMargin=dp(24)})
         left.addView(actionButton("Suchen",true){val q=input.text.toString().trim();if(q.isNotBlank())search(q)},LinearLayout.LayoutParams(dp(180),dp(58)).apply{topMargin=dp(16)})
-        val filters=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            clipChildren=false
-            clipToPadding=false
-        }
-        listOf("Alle","Filme","Serien","Ungesehen").forEach { label ->
-            val chip=navButton(label) {
-                searchMode=label
-                val q=input.text.toString().trim()
-                if(q.isNotBlank())search(q)
-                else toast("Zuerst einen Suchbegriff eingeben")
+        val filters=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false}
+        val filterColumns=TvLayoutPolicy.searchFilterColumns(leftWidth)
+        listOf("Alle","Filme","Serien","Ungesehen").chunked(filterColumns).forEach{labels->
+            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;clipChildren=false}
+            labels.forEach{label->
+                val chip=navButton(label){
+                    searchMode=label
+                    val q=input.text.toString().trim()
+                    if(q.isNotBlank())search(q) else toast("Zuerst einen Suchbegriff eingeben")
+                }
+                row.addView(chip,LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(8)})
             }
-            filters.addView(chip,LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(8)})
+            filters.addView(row,LinearLayout.LayoutParams(-1,dp(54)))
         }
-        left.addView(filters,LinearLayout.LayoutParams(-1,dp(50)).apply{topMargin=dp(14)})
+        left.addView(filters,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(14)})
         val history=prefs.getString("search_history_$userId","").orEmpty().split("|").filter(String::isNotBlank).take(5)
         if(history.isNotEmpty()){
             left.addView(TextView(this).apply {
@@ -2056,10 +2167,11 @@ class MainActivity : Activity() {
                 left.addView(actionButton("⌕  $previous",false) {
                     input.setText(previous)
                     search(previous)
-                },LinearLayout.LayoutParams(dp(435),dp(51)).apply{bottomMargin=dp(7)})
+                },LinearLayout.LayoutParams(-1,dp(51)).apply{bottomMargin=dp(7)})
             }
         }
-        root.addView(left,LinearLayout.LayoutParams(dp(500),-1))
+        root.addView(ScrollView(this).apply{isVerticalScrollBarEnabled=false;isFillViewport=true;clipChildren=false;addView(left)},
+            LinearLayout.LayoutParams(dp(leftWidth),-1))
         val suggestions=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false
             setPadding(dp(8),dp(6),dp(14),dp(16))
@@ -2072,11 +2184,12 @@ class MainActivity : Activity() {
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
         var pending:Runnable?=null
         var generation=0
-        val searchUser=userId
-        val searchServer=server
+        val searchAccount=catalogSession()
+        val searchUser=searchAccount.user
+        val searchServer=searchAccount.server
         fun valid(g:Int,q:String)=!destroyed && root.isAttachedToWindow &&
             generation==g && input.text.toString().trim()==q &&
-            userId==searchUser && server==searchServer &&
+            catalogSession()==searchAccount &&
             activeSection==fromSection && activeCollectionId==fromCollection
         fun message(textValue:String) {
             suggestions.removeAllViews()
@@ -2096,9 +2209,9 @@ class MainActivity : Activity() {
             message("Vorschläge werden geladen …")
             val mode=searchMode
             val task=Runnable {
-                if(valid(g,q))io.execute {
+                if(valid(g,q))scopedWork {
                     try {
-                        val raw=items(searchPath(q,false,fromSection,fromCollection,mode,50))
+                        val raw=searchPaths(q,false,fromSection,fromCollection,mode,50).flatMap{items(it)}.distinctBy{it.optString("Id")}
                         val results=if(fromSection in separatedSections && fromCollection.isBlank())
                             categorizedOnly(raw,items("/Users/$searchUser/Views"),fromSection).take(12) else raw.take(12)
                         runOnUiThread {
@@ -2126,8 +2239,7 @@ class MainActivity : Activity() {
                                             generation++
                                             val ime=getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
                                             ime.hideSoftInputFromWindow(input.windowToken,0)
-                                            rememberBack { showSearch() }
-                                            openMediaItem(item)
+                                                    openMediaItem(item)
                                         }
                                         applyCardFocus(this,poster)
                                     }
@@ -2180,11 +2292,12 @@ class MainActivity : Activity() {
     }
 
     // Suggestions and full search share exactly the same category and profile scope.
-    private fun searchPath(query:String, person:Boolean, scope:String, collectionId:String, mode:String, limit:Int):String {
+    private fun searchPaths(query:String, person:Boolean, scope:String, collectionId:String, mode:String, limit:Int):List<String> {
         val encoded=java.net.URLEncoder.encode(query,"UTF-8")
         val queryParts=mutableListOf("Recursive=true","Limit=$limit",
             if(person)"Person=$encoded" else "SearchTerm=$encoded",
-            "Fields=PrimaryImageAspectRatio,ProductionYear","EnableUserData=true")
+            "Fields=PrimaryImageAspectRatio,ProductionYear,Genres","EnableUserData=true")
+        var parents=listOf("")
         if(collectionId.isNotBlank()) {
             queryParts.add("ParentId=$collectionId")
             queryParts.add("IncludeItemTypes=Movie,Series")
@@ -2201,11 +2314,10 @@ class MainActivity : Activity() {
             })
             if(mode=="Ungesehen")queryParts.add("Filters=IsUnplayed")
         } else {
-            val folder=items("/Users/$userId/Views")
-                .firstOrNull { TvLibraryPolicy.matchesLibrary(scope,it.optString("Name")) }
-            val id=folder?.optString("Id").orEmpty()
-            if(id.isNotBlank())queryParts.add("ParentId=$id")
-            else if(scope!="Filme" && scope!="Serien")queryParts.add("ParentId=00000000000000000000000000000000")
+            parents=libraryIds(items("/Users/$catalogUser/Views"),scope)
+            if(parents.isEmpty()) {
+                if(scope=="Filme" || scope=="Serien")parents=listOf("") else return emptyList()
+            }
             queryParts.add("IncludeItemTypes="+when(scope) {
                 "Anime Filme","Filme" -> "Movie"
                 "Anime","Serien" -> "Series"
@@ -2216,7 +2328,17 @@ class MainActivity : Activity() {
             val genre=libraryGenres[genreKey(scope)].orEmpty()
             if(genre.isNotBlank())queryParts.add("Genres="+java.net.URLEncoder.encode(genre,"UTF-8"))
         }
-        return "/Users/$userId/Items?"+queryParts.joinToString("&")
+        if(mode=="Ungesehen" && scope!="Start")queryParts.add("IsPlayed=false")
+        val mediaFilter=if(mode=="Filme")"Movie" else if(mode=="Serien")"Series" else ""
+        if(mediaFilter.isNotBlank() && scope!="Start") {
+            val current=queryParts.indexOfFirst{it.startsWith("IncludeItemTypes=")}
+            if(current>=0){
+                val types=queryParts[current].substringAfter('=').split(',')
+                if(mediaFilter !in types)return emptyList()
+                queryParts[current]="IncludeItemTypes=$mediaFilter"
+            }
+        }
+        return parents.map{parent->"/Users/$catalogUser/Items?"+(queryParts+if(parent.isNotBlank())listOf("ParentId=$parent")else emptyList()).joinToString("&")}
     }
 
     private fun search(query:String, person:Boolean=false) {
@@ -2231,12 +2353,14 @@ class MainActivity : Activity() {
         val scope=activeSection
         val collectionId=activeCollectionId
         val mode=searchMode
-        io.execute {
+        val ticket=pendingRoute("Suche")
+        scopedWork {
             try {
-                val raw=catalogItems(searchPath(query,person,scope,collectionId,mode,150))
+                val raw=searchPaths(query,person,scope,collectionId,mode,150).flatMap{catalogItems(it)}.distinctBy{it.optString("Id")}
                 val data=if(scope in separatedSections && collectionId.isBlank())
-                    categorizedOnly(raw,items("/Users/$userId/Views"),scope) else raw
+                    categorizedOnly(raw,items("/Users/$catalogUser/Views"),scope) else raw
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     val root=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL
                         setPadding(dp(48),dp(28),dp(48),dp(28))
@@ -2257,7 +2381,7 @@ class MainActivity : Activity() {
                         isVerticalScrollBarEnabled=false;addView(root)
                     })
                 }
-            } catch(e:Exception){ runOnUiThread { toast("Suche fehlgeschlagen") } }
+            } catch(e:Exception){runOnUiThread{failedRoute(ticket,"Suche"){suppressHistory=true;try{search(query,person)}finally{suppressHistory=false}}}}
         }
     }
 
@@ -2317,11 +2441,12 @@ class MainActivity : Activity() {
             activeCollectionId=previousCollection
             homeVisible=previousHome
             visibleDetail=previousDetail
-            setContentView(screen)
+            installScreen(screen)
             screen.post {
                 if(!screen.isAttachedToWindow)return@post
                 scrollPositions.forEach { (view,x,y) -> view.scrollTo(x,y) }
-                if(previousHome && previousRoot?.tag=="velaris_home_loading") {
+                if(previousHome && (homeNeedsRefresh || previousRoot?.tag=="velaris_home_loading")) {
+                    homeNeedsRefresh=false
                     restoreMediaFocusId=id
                     loadHome()
                 } else if(virtualOrigin!=null) virtualOrigin?.focusMedia(id)
@@ -2333,22 +2458,16 @@ class MainActivity : Activity() {
 
     private fun showSeries(seriesId:String) {
         rememberDetailOrigin(seriesId,true)
-        io.execute {
+        val ticket=pendingRoute("Serie wird geladen …")
+        scopedWork {
             try {
-                val series=request("/Users/$userId/Items/$seriesId")
-                val seasons=items("/Shows/$seriesId/Seasons?UserId=$userId&Fields=PrimaryImageAspectRatio&EnableUserData=true&Limit=500")
-                // Query per-season episodes once, in parallel, and only award a
-                // complete season/series checkmark when all returned episodes are played.
-                val seasonQueries=seasons.map { season ->
-                    java.util.concurrent.CompletableFuture.supplyAsync({
-                        runCatching {
-                            items("/Shows/$seriesId/Episodes?UserId=$userId&SeasonId=${season.optString("Id")}&Limit=1000&EnableUserData=true&Fields=Overview,OriginalTitle,RunTimeTicks")
-                        }.getOrNull()
-                    },io)
+                val series=request("/Users/$catalogUser/Items/$seriesId")
+                val seasons=items("/Shows/$seriesId/Seasons?UserId=$catalogUser&Fields=PrimaryImageAspectRatio&EnableUserData=true")
+                    .sortedBy{it.optInt("IndexNumber",Int.MAX_VALUE)}
+                val allEpisodes=TvCatalogPaging.orderedEpisodes(catalogItems("/Shows/$seriesId/Episodes?UserId=$catalogUser&EnableUserData=true&Fields=Overview,OriginalTitle,RunTimeTicks"))
+                val episodesBySeason=seasons.associate{season->
+                    season.optString("Id") to TvCatalogPaging.episodesForSeason(allEpisodes,season)
                 }
-                val episodesBySeason=seasons.mapIndexed { index,season ->
-                    season.optString("Id") to runCatching { seasonQueries[index].get() }.getOrNull()
-                }.toMap()
                 val finishedSeasons=seasons.associate { season ->
                     val episodes=episodesBySeason[season.optString("Id")]
                     season.optString("Id") to (episodes!=null && episodes.isNotEmpty() &&
@@ -2356,17 +2475,18 @@ class MainActivity : Activity() {
                 }
                 val seriesComplete=seasons.isNotEmpty() && finishedSeasons.values.all { it }
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
-                    val hero=FrameLayout(this)
-                    val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,dp(545))); loadImage(bg,seriesId,"Backdrop",1920)
+                    val hero=FrameLayout(this).apply{minimumHeight=dp(440)}
+                    val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,-1)); loadImage(bg,seriesId,"Backdrop",1920)
                     addTvArtAmbient(hero,seriesId)
                     addCinematicHeroShades(hero)
-                    val info=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.BOTTOM;setPadding(dp(54),dp(40),dp(54),dp(60))}
+                    val info=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.BOTTOM;setPadding(dp(54),dp(28),dp(54),dp(36))}
                     info.addView(heroEyebrow("SERIE AUF VELARIS"))
                     info.addView(TextView(this).apply{
-                        text=series.optString("Name");textSize=52f;maxLines=2
+                        text=series.optString("Name");textSize=42f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                         setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
-                    },LinearLayout.LayoutParams(dp(770),-2))
+                    },LinearLayout.LayoutParams(heroCopyWidth(770,54),-2))
                     val seriesMeta=heroMediaMeta(series)
                     if(seriesMeta.isNotBlank())info.addView(TextView(this).apply{
                         text=seriesMeta;textSize=16f
@@ -2388,26 +2508,30 @@ class MainActivity : Activity() {
                             text=series.optString("Overview");textSize=16f;maxLines=2
                             setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.04f)
                             setPadding(0,dp(11),0,0)
-                        },LinearLayout.LayoutParams(dp(740),-2))
+                        },LinearLayout.LayoutParams(heroCopyWidth(740,54),-2))
                     val favorite=series.optJSONObject("UserData")?.optBoolean("IsFavorite",false)?:false
                     val acts=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(16),0,0)}
-                    acts.addView(actionButton(if(favorite)"✓  Meine Liste" else "+  Meine Liste",false){setFavorite(seriesId,!favorite){showSeries(seriesId)}},LinearLayout.LayoutParams(dp(220),dp(56)).apply{marginEnd=dp(10)})
-                    val orderedEpisodes=seasons.flatMap{episodesBySeason[it.optString("Id")].orEmpty()}
-                    val nextUnwatched=orderedEpisodes.firstOrNull{
+                    acts.addView(actionButton(if(favorite)"✓  Meine Liste" else "+  Meine Liste",false){setFavorite(seriesId,!favorite){rememberDetailState(DetailRoute(seriesId,true));showSeries(seriesId)}},LinearLayout.LayoutParams(dp(220),dp(56)).apply{marginEnd=dp(10)})
+                    val orderedEpisodes=allEpisodes
+                    val regularEpisodes=orderedEpisodes.filter{it.optInt("ParentIndexNumber",0)>0}.ifEmpty{orderedEpisodes}
+                    val followingIds=orderedEpisodes.zipWithNext().associate{(from,to)->from.optString("Id") to to.optString("Id")}
+                    val nextUnwatched=regularEpisodes.firstOrNull{
                         (it.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L)>0L &&
                             it.optJSONObject("UserData")?.optBoolean("Played",false)!=true
-                    } ?: orderedEpisodes.firstOrNull{
+                    } ?: regularEpisodes.firstOrNull{
                         it.optJSONObject("UserData")?.optBoolean("Played",false)!=true
                     }
                     if(nextUnwatched!=null) {
                         val target=nextUnwatched.optString("Id")
                         val position=nextUnwatched.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
                         acts.addView(preloadOnFocus(actionButton(if(position>0)"▶  Fortsetzen" else "▶  Nächste Folge",true) {
-                            playNative(target,position)
-                        },target,position),LinearLayout.LayoutParams(dp(225),dp(56)).apply{marginEnd=dp(10)})
+                            playNative(target,position,resumeFromLibrary=true,resumeAt=nextUnwatched.optJSONObject("UserData")?.optString("LastPlayedDate").orEmpty())
+                        },target,position).apply{tag="detail_play"},LinearLayout.LayoutParams(dp(225),dp(56)).apply{marginEnd=dp(10)})
                     }
                     acts.addView(actionButton("Zufällige Folge",false){playRandomEpisode(seriesId)},LinearLayout.LayoutParams(dp(200),dp(56)))
-                    info.addView(acts); hero.addView(info,FrameLayout.LayoutParams(-1,-1)); root.addView(hero,LinearLayout.LayoutParams(-1,dp(545)))
+                    fitHeroActions(acts)
+                    info.addView(acts,LinearLayout.LayoutParams(heroCopyWidth(700,54),-2))
+                    hero.addView(info,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM)); root.addView(hero,LinearLayout.LayoutParams(-1,-2))
                     // Netflix-style season selector: show season 1 episodes immediately
                     // under the same series page, without routing to a separate screen.
                     val selector=LinearLayout(this).apply {
@@ -2433,6 +2557,7 @@ class MainActivity : Activity() {
                     fun renderSeason(index:Int) {
                         val selected=seasons.getOrNull(index) ?: return
                         val seasonId=selected.optString("Id")
+                        currentSeasonId=seasonId
                         val episodes=episodesBySeason[seasonId]
                         seasonButton.text=(if(finishedSeasons[seasonId]==true)"✓  " else "")+
                             selected.optString("Name","Staffel ${index+1}")
@@ -2454,9 +2579,11 @@ class MainActivity : Activity() {
                         else episodes.forEachIndexed { i,ep ->
                             val eid=ep.optString("Id")
                             val ticks=ep.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
-                            val nextId=episodes.getOrNull(i+1)?.optString("Id").orEmpty()
+                            val nextId=followingIds[eid].orEmpty()
                             val virtual=TvVirtualSlot(this,virtualViewport) {
-                            val cover=watchedPoster(ep,290,163,"Primary",640,landscape=true)
+                            val thumbWidth=minOf(290,(viewportWidth()*.30f).toInt())
+                            val thumbHeight=thumbWidth*9/16
+                            val cover=watchedPoster(ep,thumbWidth,thumbHeight,"Primary",640,landscape=true)
                             val card=LinearLayout(this).apply {
                                 tag="velaris_media_$eid"
                                 orientation=LinearLayout.HORIZONTAL
@@ -2464,17 +2591,17 @@ class MainActivity : Activity() {
                                 isFocusable=true;isClickable=true
                                 setPadding(dp(16),dp(14),dp(16),dp(14))
                                 background=GradientDrawable().apply{setColor(VelarisDesign.color("surface",0xFF181720.toInt()));cornerRadius=dp(16).toFloat()}
-                                setOnClickListener { startEpisode(eid,ticks,nextId) }
+                                setOnClickListener { startEpisode(eid,ticks,nextId,ep.optJSONObject("UserData")?.optString("LastPlayedDate").orEmpty()) }
                                 applyCardFocus(this,cover)
                             }
-                            card.addView(cover,LinearLayout.LayoutParams(dp(290),dp(163)))
+                            card.addView(cover,LinearLayout.LayoutParams(dp(thumbWidth),dp(thumbHeight)))
                             val detail=LinearLayout(this).apply{
                                 orientation=LinearLayout.VERTICAL
                                 setPadding(dp(22),0,dp(12),0)
                             }
                             detail.addView(TextView(this).apply {
                                 text=episodeHeading(ep)
-                                textSize=22f;typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
+                                textSize=20f;typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE);maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                             })
                             if(watchedLabel(ep)!=null)detail.addView(TextView(this).apply {
                                 text="✓ FOLGE GESEHEN";textSize=13f
@@ -2485,13 +2612,14 @@ class MainActivity : Activity() {
                                 text="$duration Min.";textSize=13f;setTextColor(Color.LTGRAY)
                             },params(-1,-2,5))
                             detail.addView(TextView(this).apply {
-                                text=ep.optString("Overview");textSize=15f;maxLines=2
+                                text=ep.optString("Overview");textSize=15f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                                 setTextColor(Color.LTGRAY)
                             },params(-1,-2,8))
                             card.addView(detail,LinearLayout.LayoutParams(0,-2,1f))
                             preloadOnFocus(card,eid,ticks)
                             }
-                            episodeList.addView(virtual,params(-1,205,16))
+                            virtual.tag="slot_velaris_media_$eid"
+                            episodeList.addView(virtual,params(-1,(205*resources.configuration.fontScale.coerceAtLeast(1f)).toInt(),16))
                         }
                     }
                     seasonButton=actionButton("Staffel wählen",false) {
@@ -2514,24 +2642,30 @@ class MainActivity : Activity() {
                     if(seasons.isNotEmpty()) {
                         // Season 0 ("Specials") must not replace season 1 on first open.
                         val firstRegular=seasons.indexOfFirst{it.optInt("IndexNumber",-1)==1}
-                        renderSeason(if(firstRegular>=0)firstRegular else 0)
+                        val restoreSeason=detailRestore?.takeIf{it.route==DetailRoute(seriesId,true)}?.seasonId
+                        val restored=seasons.indexOfFirst{it.optString("Id")==restoreSeason}
+                        renderSeason(if(restored>=0)restored else if(firstRegular>=0)firstRegular else 0)
                     } else episodeList.addView(TextView(this).apply{
                         text="Keine Staffeln gefunden.";textSize=16f;setTextColor(Color.LTGRAY)
                     },params(-1,-2,12))
-                    showAppPage(ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(root)})
+                    val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(root)}
+                    showAppPage(scroll)
                     visibleDetail=DetailRoute(seriesId,true)
+                    restoreDetailState(DetailRoute(seriesId,true),scroll)
                 }
-            } catch(e:Exception){ runOnUiThread{toast("Serie konnte nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{failedRoute(ticket,"Serie"){suppressHistory=true;try{showSeries(seriesId)}finally{suppressHistory=false}}} }
         }
     }
 
     private fun showSeason(seriesId:String, seasonId:String) {
         rememberBack { showSeries(seriesId) }
-        io.execute {
+        val ticket=pendingRoute("Episoden wird geladen …")
+        scopedWork {
             try {
-                val episodes=items("/Shows/$seriesId/Episodes?UserId=$userId&SeasonId=$seasonId&Fields=Overview,OriginalTitle,PrimaryImageAspectRatio,RunTimeTicks&EnableUserData=true&Limit=1000")
+                val episodes=TvCatalogPaging.orderedEpisodes(catalogItems("/Shows/$seriesId/Episodes?UserId=$catalogUser&SeasonId=$seasonId&Fields=Overview,OriginalTitle,PrimaryImageAspectRatio,RunTimeTicks&EnableUserData=true"))
                 val seasonComplete=episodes.isNotEmpty() && episodes.all{it.optJSONObject("UserData")?.optBoolean("Played",false)==true}
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
                     root.addView(TextView(this).apply { text="Episoden"; textSize=32f; setTextColor(Color.WHITE) })
                     if(seasonComplete)root.addView(TextView(this).apply {
@@ -2546,13 +2680,13 @@ class MainActivity : Activity() {
                         val name=episodeHeading(ep)
                         val nextId=episodes.getOrNull(index+1)?.optString("Id").orEmpty()
                         val virtual=TvVirtualSlot(this,virtualViewport) {
-                        val card=LinearLayout(this).apply { tag="velaris_media_$eid"; orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; isFocusable=true; isClickable=true; setPadding(dp(8),dp(8),dp(8),dp(8)); setOnClickListener { startEpisode(eid,ticks,nextId) }; applyCardFocus(this) }
+                        val card=LinearLayout(this).apply { tag="velaris_media_$eid"; orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; isFocusable=true; isClickable=true; setPadding(dp(8),dp(8),dp(8),dp(8)); setOnClickListener { startEpisode(eid,ticks,nextId,ep.optJSONObject("UserData")?.optString("LastPlayedDate").orEmpty()) }; applyCardFocus(this) }
                         card.addView(watchedPoster(ep,250,140,"Primary",500,landscape=true),
                             LinearLayout.LayoutParams(dp(250),dp(140)))
                         val info=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,0,0) }
                         info.addView(TextView(this).apply {
                             text=name
-                            textSize=20f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
+                            textSize=20f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                         })
                         if(watchedLabel(ep)!=null)info.addView(TextView(this).apply{
                             text="✓ FOLGE GESEHEN";textSize=12f;typeface=Typeface.DEFAULT_BOLD
@@ -2561,41 +2695,43 @@ class MainActivity : Activity() {
                         val runtime=ep.optLong("RunTimeTicks",0L)/600_000_000L
                         if(runtime>0) info.addView(TextView(this).apply { text="$runtime Min."; textSize=13f; setTextColor(Color.GRAY) },params(-1,-2,3))
                         info.addView(TextView(this).apply { text=ep.optString("Overview"); textSize=14f; setTextColor(Color.LTGRAY); maxLines=2 },params(-1,-2,5))
-                        card.addView(info,LinearLayout.LayoutParams(0,dp(140),1f))
+                        card.addView(info,LinearLayout.LayoutParams(0,-2,1f))
                         preloadOnFocus(card,eid,ticks)
                         }
-                        root.addView(virtual,params(-1,156,8))
+                        root.addView(virtual,params(-1,(174*resources.configuration.fontScale.coerceAtLeast(1f)).toInt(),8))
                     }
                     root.addView(button("Zurück zur Serie") { showSeries(seriesId) },params(260,56,18))
                     showAppPage(ScrollView(this).apply { addView(root) })
                 }
-            } catch(e:Exception){ runOnUiThread{toast("Episoden konnten nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{failedRoute(ticket,"Episoden"){suppressHistory=true;try{showSeason(seriesId,seasonId)}finally{suppressHistory=false}}} }
         }
     }
 
-    private fun startEpisode(id:String,ticks:Long,nextId:String="")=playNative(id,ticks,nextId)
+    private fun startEpisode(id:String,ticks:Long,nextId:String="",resumeAt:String="")=playNative(id,ticks,nextId,resumeFromLibrary=true,resumeAt=resumeAt)
 
     private fun showDetails(id:String) {
         rememberDetailOrigin(id,false)
-        io.execute {
+        val ticket=pendingRoute("Details wird geladen …")
+        scopedWork {
             try {
-                val x=request("/Users/$userId/Items/$id")
-                val similar=runCatching { items("/Items/$id/Similar?UserId=$userId&Limit=16&Fields=PrimaryImageAspectRatio") }.getOrDefault(emptyList())
+                val x=request("/Users/$catalogUser/Items/$id")
+                val similar=runCatching { items("/Items/$id/Similar?UserId=$catalogUser&Limit=16&Fields=PrimaryImageAspectRatio") }.getOrDefault(emptyList())
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     val outer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
-                    val hero=FrameLayout(this)
-                    val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,dp(500))); loadImage(bg,id,"Backdrop",1600)
+                    val hero=FrameLayout(this).apply{minimumHeight=dp(415)}
+                    val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,-1)); loadImage(bg,id,"Backdrop",1600)
                     addCinematicHeroShades(hero)
-                    val info=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.BOTTOM;setPadding(dp(54),dp(75),dp(54),dp(48))}
+                    val info=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.BOTTOM;setPadding(dp(54),dp(26),dp(54),dp(36))}
                     info.addView(heroEyebrow(when(x.optString("Type")){
                         "Series"->"SERIE AUF VELARIS";"Episode"->"EPISODE AUF VELARIS"
                         else->"FILM AUF VELARIS"
                     }))
                     info.addView(TextView(this).apply{
                         text=if(x.optString("Type")=="Episode")episodeTitle(x) else x.optString("Name")
-                        textSize=44f;maxLines=2
+                        textSize=40f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                         setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
-                    },LinearLayout.LayoutParams(dp(790),-2))
+                    },LinearLayout.LayoutParams(heroCopyWidth(790,54),-2))
                     val meta=heroMediaMeta(x)
                     if(meta.isNotBlank())info.addView(TextView(this).apply{
                         text=meta;textSize=16f;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()))
@@ -2652,15 +2788,23 @@ class MainActivity : Activity() {
                             text=x.optString("Overview");textSize=16f;maxLines=3
                             setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.06f)
                             setPadding(0,dp(12),0,0)
-                        },LinearLayout.LayoutParams(dp(750),-2))
+                        },LinearLayout.LayoutParams(heroCopyWidth(750,54),-2))
                     val ud=x.optJSONObject("UserData"); val ticks=ud?.optLong("PlaybackPositionTicks",0L)?:0L; val fav=ud?.optBoolean("IsFavorite",false)?:false
                     val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(20),0,0)}
-                    val playAction=actionButton(if(ticks>0)"▶  Fortsetzen" else "▶  Abspielen",true){playNative(id,ticks)}
-                    if(x.optString("Type") in setOf("Movie","Episode"))preloadOnFocus(playAction,id,ticks)
+                    val playable=TvCatalogPaging.playable(x.optString("Type"))
+                    val playAction=actionButton(if(!playable)"Details öffnen" else if(ticks>0)"▶  Fortsetzen" else "▶  Abspielen",true){
+                        if(playable)playNative(id,ticks,resumeFromLibrary=true,resumeAt=ud?.optString("LastPlayedDate").orEmpty())
+                        else if(x.optString("Type")=="Series")showSeries(id)
+                        else if(x.optString("Type")=="BoxSet")showCollection(id)
+                    }
+                    playAction.tag="detail_play"
+                    if(playable)preloadOnFocus(playAction,id,ticks)
                     actions.addView(playAction,LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
-                    actions.addView(actionButton(if(fav)"✓  Meine Liste" else "+  Meine Liste",false){setFavorite(id,!fav){showDetails(id)}},LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
+                    actions.addView(actionButton(if(fav)"✓  Meine Liste" else "+  Meine Liste",false){setFavorite(id,!fav){rememberDetailState(DetailRoute(id,false));showDetails(id)}},LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
                     if(x.optString("Type")=="Series") actions.addView(actionButton("Zufällige Folge",false){playRandomEpisode(id)},LinearLayout.LayoutParams(dp(210),dp(58)))
-                    info.addView(actions); hero.addView(info,FrameLayout.LayoutParams(-1,-1)); outer.addView(hero,LinearLayout.LayoutParams(-1,dp(500)))
+                    fitHeroActions(actions)
+                    info.addView(actions,LinearLayout.LayoutParams(heroCopyWidth(700,54),-2))
+                    hero.addView(info,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM)); outer.addView(hero,LinearLayout.LayoutParams(-1,-2))
                     val people=x.optJSONArray("People")
                     if(people!=null && people.length()>0) {
                         outer.addView(sectionTitle("Cast & Crew"))
@@ -2685,36 +2829,41 @@ class MainActivity : Activity() {
                     }
                     homeRoot=outer
                     addRow("Ähnliche Titel",similar)
-                    showAppPage(ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(outer)})
+                    val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(outer)}
+                    showAppPage(scroll)
                     visibleDetail=DetailRoute(id,false)
+                    restoreDetailState(DetailRoute(id,false),scroll)
                 }
-            } catch(e:Exception){ runOnUiThread{toast("Details konnten nicht geladen werden")} }
+            } catch(e:Exception){ runOnUiThread{failedRoute(ticket,"Details"){suppressHistory=true;try{showDetails(id)}finally{suppressHistory=false}}} }
         }
     }
 
     private fun showSimilar(id:String) {
         rememberBack { showDetails(id) }
-        io.execute {
+        val ticket=pendingRoute("Ähnliche Titel wird geladen …")
+        scopedWork {
             try {
-                val data=items("/Items/$id/Similar?UserId=$userId&Limit=20&Fields=PrimaryImageAspectRatio")
+                val data=items("/Items/$id/Similar?UserId=$catalogUser&Limit=20&Fields=PrimaryImageAspectRatio")
                 runOnUiThread {
+                    if(!isCurrent(ticket))return@runOnUiThread
                     val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(48),dp(28),dp(48),dp(28)); setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
                     root.addView(TextView(this).apply { text="Ähnliche Titel"; textSize=32f; setTextColor(Color.WHITE) })
                     homeRoot=root; addRow("Das könnte dir gefallen",data)
                     root.addView(button("Zurück") { showDetails(id) },params(220,56,18))
                     showAppPage(ScrollView(this).apply { addView(root) })
                 }
-            } catch(e:Exception) { runOnUiThread { toast("Ähnliche Titel konnten nicht geladen werden") } }
+            } catch(e:Exception){runOnUiThread{failedRoute(ticket,"Ähnliche Titel"){suppressHistory=true;try{showSimilar(id)}finally{suppressHistory=false}}}}
         }
     }
 
     private fun playRandomEpisode(seriesId:String) {
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                val data=items("/Users/$userId/Items?Recursive=true&ParentId=$seriesId&IncludeItemTypes=Episode&Limit=200")
+                val data=items("/Users/$catalogUser/Items?Recursive=true&ParentId=$seriesId&IncludeItemTypes=Episode&SortBy=Random&Limit=20").filter{!it.optBoolean("IsMissing",false) && it.optString("Id").isNotBlank()}
                 val ep=if(data.isEmpty()) null else data[java.util.concurrent.ThreadLocalRandom.current().nextInt(data.size)]
-                runOnUiThread { if(ep==null) toast("Keine Episode gefunden") else playNative(ep.optString("Id"),0L) }
-            } catch(e:Exception) { runOnUiThread { toast("Zufällige Folge konnte nicht gestartet werden") } }
+                runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread; if(ep==null) toast("Keine Episode gefunden") else playNative(ep.optString("Id"),0L) }
+            } catch(e:Exception) { runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread; toast("Zufällige Folge konnte nicht gestartet werden") } }
         }
     }
 
@@ -2765,6 +2914,11 @@ class MainActivity : Activity() {
             return
         }
         homeCache.clear()
+        backStack.clear()
+        restoreMediaFocusId=""
+        detailRestore=null
+        currentSeasonId=""
+        categoryMembership.clear()
         preloadFocus?.let{TvPlaybackPreloader.invalidate(it)}
         preloadFocus=null
         server=nextServer;userId=nextUser;token=nextToken
@@ -2801,7 +2955,7 @@ class MainActivity : Activity() {
         val requestedServer=server
         val requestedUser=userId
         if(requestedServer.isBlank()||requestedUser.isBlank()||token.isBlank())return
-        io.execute {
+        scopedWork {
             val candidates=runCatching {
                 items("/Users/$requestedUser/Items?Recursive=true&IncludeItemTypes=Movie,Series" +
                     "&SortBy=DateCreated&SortOrder=Descending&Limit=75" +
@@ -2812,7 +2966,7 @@ class MainActivity : Activity() {
                     }
                     .distinctBy{it.optString("Id")}.shuffled().take(7)
             }.getOrDefault(emptyList())
-            if(candidates.isEmpty())return@execute
+            if(candidates.isEmpty())return@scopedWork
             runOnUiThread {
                 if(!screen.isAttachedToWindow||destroyed ||
                     requestedServer!=server||requestedUser!=userId)return@runOnUiThread
@@ -2942,10 +3096,11 @@ class MainActivity : Activity() {
             .setTitle("Avatar für ${profile.optString("name","Profil")} auswählen")
             .setSingleChoiceItems(labels,avatar) { dialog,selected ->
                 dialog.dismiss()
-                io.execute {
+                val ticket=routeTicket()
+                scopedWork {
                     val result=runCatching{uploadSharedAvatar(profile,selected)}
                     runOnUiThread {
-                        if(destroyed)return@runOnUiThread
+                        if(!isCurrent(ticket))return@runOnUiThread
                         if(result.isFailure){toast("Profilbild konnte nicht auf Jellyfin gespeichert werden");return@runOnUiThread}
                         val all=readProfiles()
                         val found=(0 until all.length()).firstOrNull{all.optJSONObject(it)?.optString("id")==profile.optString("id")}
@@ -2983,7 +3138,7 @@ class MainActivity : Activity() {
             setBackgroundColor(0xEE0D0D14.toInt())
             clipChildren=false;clipToPadding=false
         }
-        columns.addView(rail,LinearLayout.LayoutParams(dp(410),-1))
+        columns.addView(rail,LinearLayout.LayoutParams(dp(TvLayoutPolicy.profileRailWidth(viewportWidth())),-1))
         val hero=FrameLayout(this).apply {
             isFocusable=false
             setBackgroundColor(VelarisDesign.color("surface",0xFF12121C.toInt()))
@@ -3055,7 +3210,7 @@ class MainActivity : Activity() {
             }
             tile.addView(picture,LinearLayout.LayoutParams(dp(76),dp(76)))
             tile.addView(TextView(this).apply {
-                text=name;maxLines=1;textSize=17f
+                text=name;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;textSize=17f
                 setTextColor(Color.WHITE)
                 typeface=Typeface.DEFAULT_BOLD
                 setPadding(dp(13),0,0,0)
@@ -3107,7 +3262,7 @@ class MainActivity : Activity() {
         })
         homeVisible=false
         visibleDetail=null
-        setContentView(scene)
+        installScreen(scene)
         scene.post { firstProfile?.requestFocus() }
         loadProfileHeroCarousel(scene,hero)
     }
@@ -3155,8 +3310,8 @@ class MainActivity : Activity() {
             setSingleLine()
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        root.addView(user,params(520,62,22))
-        root.addView(pass,params(520,62,12))
+        root.addView(user,params(formWidth(520),62,22))
+        root.addView(pass,params(formWidth(520),62,12))
         root.addView(TextView(this).apply {
             text="Avatar auswählen";textSize=18f;setTextColor(Color.LTGRAY)
         },params(-2,-2,22))
@@ -3192,7 +3347,8 @@ class MainActivity : Activity() {
             } else {
                 val requestedAvatar=selected
                 val targetServer=server
-                io.execute {
+                val ticket=routeTicket()
+                scopedWork {
                     try {
                         val body=JSONObject().put("Username",username).put("Pw",password).toString()
                         val response=request("/Users/AuthenticateByName","POST",body,false)
@@ -3201,6 +3357,7 @@ class MainActivity : Activity() {
                         val newToken=response.getString("AccessToken")
                         val newName=account.optString("Name",username)
                         runOnUiThread {
+                            if(!isCurrent(ticket))return@runOnUiThread
                             if(targetServer!=server) {
                                 toast("Server hat sich geändert. Bitte erneut anmelden.")
                             } else if(saveJellyfinProfile(server,newId,newToken,newName,requestedAvatar)) {
@@ -3211,7 +3368,7 @@ class MainActivity : Activity() {
                             } else toast("Maximal ${VelarisDesign.maxProfiles()} Jellyfin-Profile")
                         }
                     } catch(e:Exception) {
-                        runOnUiThread {toast("Anmeldung fehlgeschlagen: ${e.message ?: "Server nicht erreichbar"}")}
+                        runOnUiThread {if(isCurrent(ticket))toast("Anmeldung fehlgeschlagen: ${e.message ?: "Server nicht erreichbar"}")}
                     }
                 }
             }
@@ -3219,7 +3376,7 @@ class MainActivity : Activity() {
         root.addView(actionButton("Zurück",false){showProfiles()},params(180,56,12))
         homeVisible=false
         visibleDetail=null
-        setContentView(ScrollView(this).apply{
+        installScreen(ScrollView(this).apply{
             isFillViewport=true;isVerticalScrollBarEnabled=false
             clipChildren=false;clipToPadding=false
             addView(root)
@@ -3229,21 +3386,23 @@ class MainActivity : Activity() {
 
     private fun setPlayed(id:String, played:Boolean, done:()->Unit) {
         if(id.isBlank()) return
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                request("/Users/$userId/PlayedItems/$id", if(played) "POST" else "DELETE")
-                runOnUiThread { homeCache.clear(); toast(if(played) "Als gesehen markiert" else "Als ungesehen markiert"); done() }
-            } catch(e:Exception) { runOnUiThread { toast("Wiedergabestatus konnte nicht geändert werden") } }
+                request("/Users/$catalogUser/PlayedItems/$id", if(played) "POST" else "DELETE")
+                runOnUiThread {homeCache.clear();if(!isCurrent(ticket))return@runOnUiThread; toast(if(played) "Als gesehen markiert" else "Als ungesehen markiert"); done() }
+            } catch(e:Exception) { runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread; toast("Wiedergabestatus konnte nicht geändert werden") } }
         }
     }
 
     private fun setFavorite(id:String, favorite:Boolean, done:()->Unit) {
         if(id.isBlank()) return
-        io.execute {
+        val ticket=routeTicket()
+        scopedWork {
             try {
-                request("/Users/$userId/FavoriteItems/$id", if(favorite) "POST" else "DELETE")
-                runOnUiThread { homeCache.clear(); toast(if(favorite) "Zu Meine Liste hinzugefügt" else "Aus Meine Liste entfernt"); done() }
-            } catch(e:Exception) { runOnUiThread { toast("Meine Liste konnte nicht geändert werden") } }
+                request("/Users/$catalogUser/FavoriteItems/$id", if(favorite) "POST" else "DELETE")
+                runOnUiThread {homeCache.clear();if(!isCurrent(ticket))return@runOnUiThread; toast(if(favorite) "Zu Meine Liste hinzugefügt" else "Aus Meine Liste entfernt"); done() }
+            } catch(e:Exception) { runOnUiThread { if(!isCurrent(ticket))return@runOnUiThread; toast("Meine Liste konnte nicht geändert werden") } }
         }
     }
 
@@ -3283,7 +3442,7 @@ class MainActivity : Activity() {
     }
 
     private fun playNative(id:String, startTicks:Long=0L, nextId:String="", resumeFromLibrary:Boolean=false, resumeAt:String="") {
-        if(id.isBlank() || server.isBlank() || token.isBlank() || destroyed) return toast("Wiedergabe kann nicht gestartet werden")
+        if(id.isBlank() || server.isBlank() || token.isBlank() || userId.isBlank() || destroyed || isFinishing) return toast("Wiedergabe kann nicht gestartet werden")
         if(playbackReturnSection != null) return
         preloadFocus?.let{TvPlaybackPreloader.handoff(this,it,catalogSession(),id,startTicks)}
         playbackReturnSection = activeSection
@@ -3312,11 +3471,14 @@ class MainActivity : Activity() {
     }
 
     private fun request(path:String, method:String="GET", body:String?=null, auth:Boolean=true, account:TvCatalogSession?=null):JSONObject {
-        val origin=account?.server ?: server
-        val access=account?.token ?: token
+        if(method=="GET" && workerRevision.get()?.let{it!=screenRevision}==true)throw InterruptedException()
+        val scoped=account ?: requestAccount()
+        val origin=scoped.server
+        val access=scoped.token
         if(origin.isBlank()) throw IllegalStateException("Kein Server konfiguriert")
         val conn=URL(origin+path).openConnection() as HttpURLConnection
         try {
+            conn.instanceFollowRedirects=false
             conn.requestMethod=method; conn.connectTimeout=8000; conn.readTimeout=12000
             conn.setRequestProperty("Accept","application/json")
             conn.setRequestProperty("Authorization", """MediaBrowser Client="Velaris TV", Device="Android TV", DeviceId="$deviceId", Version="$clientVersion"${if(auth && access.isNotBlank()) ", Token=\"$access\"" else ""}""")
@@ -3357,7 +3519,16 @@ class MainActivity : Activity() {
         val homeRows=settingsCard("▤","Startseite anpassen","Reihen einblenden, ausblenden und sortieren"){showHomeRowSettings()}
         val profiles=settingsCard("●","Profile","Profile verwalten und wechseln"){showProfiles()}
         val serverCard=settingsCard("◉","Server",server.ifBlank{"Nicht verbunden"}){clearConnection();showServer()}
-        val logout=settingsCard("↪","Abmelden","Jellyfin-Sitzung auf diesem TV beenden"){homeCache.clear();cancelHomeLoad();token="";userId="";prefs.edit().remove("access_token").remove("user_id").apply();showLogin()}
+        val logout=settingsCard("↪","Abmelden","Jellyfin-Sitzung auf diesem TV beenden"){
+            val profiles=readProfiles()
+            val kept=org.json.JSONArray()
+            for(i in 0 until profiles.length())profiles.optJSONObject(i)?.let{profile->
+                if(profile.optString("server")!=server || profile.optString("userId")!=userId)kept.put(profile)
+            }
+            prefs.edit().putString("velaris_profiles",kept.toString()).remove("access_token").remove("user_id").remove("active_profile_name").apply()
+            homeCache.clear();cancelHomeLoad();backStack.clear();categoryMembership.clear()
+            token="";userId="";showLogin()
+        }
         listOf(playback,appearance,homeRows,profiles,serverCard,logout).forEach{root.addView(it,LinearLayout.LayoutParams(-1,dp(86)).apply{bottomMargin=dp(12)})}
         val page=ScrollView(this).apply {
             isVerticalScrollBarEnabled=false
@@ -3374,7 +3545,7 @@ class MainActivity : Activity() {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(22),0,dp(22),0);isFocusable=true;isClickable=true
         background=GradientDrawable().apply{setColor(VelarisDesign.color("surface",0xFF18181E.toInt()));cornerRadius=dp(12).toFloat()}
         addView(TextView(this@MainActivity).apply{text=icon;textSize=26f;setTextColor(Color.WHITE);gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(54),dp(54)))
-        addView(LinearLayout(this@MainActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,0,0);addView(TextView(this@MainActivity).apply{text=title;textSize=20f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD});addView(TextView(this@MainActivity).apply{text=sub;textSize=14f;setTextColor(Color.GRAY)})},LinearLayout.LayoutParams(0,-2,1f))
+        addView(LinearLayout(this@MainActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,0,0);addView(TextView(this@MainActivity).apply{text=title;textSize=20f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD});addView(TextView(this@MainActivity).apply{text=sub;textSize=14f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.GRAY)})},LinearLayout.LayoutParams(0,-2,1f))
         addView(glassArrow("right","Öffnen"){click()}.apply{isFocusable=false;isClickable=false},LinearLayout.LayoutParams(dp(40),dp(40)))
         stateListAnimator=null
         setOnClickListener{click()}
@@ -3551,16 +3722,23 @@ class MainActivity : Activity() {
     private fun clearConnection(){
         homeCache.clear()
         cancelHomeLoad()
+        backStack.clear()
+        restoreMediaFocusId=""
+        detailRestore=null
+        currentSeasonId=""
+        categoryMembership.clear()
+        preloadFocus?.let{TvPlaybackPreloader.invalidate(it)}
+        preloadFocus=null
         server="";token="";userId=""
         prefs.edit().remove("server_url").remove("access_token").remove("user_id")
             .remove("active_profile_name").remove("active_profile_avatar").apply()
     }
     private fun setupPage(title:String,sub:String,first:View)=LinearLayout(this).apply {
-        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(72),dp(36),dp(72),dp(36)); setBackgroundColor(Color.BLACK)
-        addView(ImageView(this@MainActivity).apply{setImageResource(R.drawable.velaris_logo);scaleType=ImageView.ScaleType.FIT_CENTER},params(180,180,0))
+        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(48),dp(24),dp(48),dp(24)); setBackgroundColor(Color.BLACK)
+        addView(ImageView(this@MainActivity).apply{setImageResource(R.drawable.velaris_logo);scaleType=ImageView.ScaleType.FIT_CENTER},params(128,128,0))
         addView(TextView(this@MainActivity).apply{text=title;textSize=30f;setTextColor(Color.WHITE);gravity=Gravity.CENTER},params(-2,-2,12))
         addView(TextView(this@MainActivity).apply{text=sub;textSize=16f;setTextColor(Color.LTGRAY);gravity=Gravity.CENTER},params(-2,-2,8))
-        addView(first,params(600,62,22))
+        addView(first,params(formWidth(600),62,22))
     }
     private fun styleNavButton(button:Button,focused:Boolean) {
         val selected=button.isSelected
@@ -3573,6 +3751,7 @@ class MainActivity : Activity() {
     private fun navButton(label:String, click:()->Unit)=Button(this).apply {
         text=label;contentDescription=label;isAllCaps=false
         textSize=15f;setSingleLine(true);includeFontPadding=false
+        setAutoSizeTextTypeUniformWithConfiguration(11,15,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         isFocusable=true;isClickable=true
         minWidth=0;minimumWidth=0
         setPadding(dp(14),0,dp(14),0)
@@ -3599,13 +3778,15 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            view.animate().scaleX(if(focused)1.06f else 1f).scaleY(if(focused)1.06f else 1f).setDuration(100).start()
+            view.animate().scaleX(if(focused)1.025f else 1f).scaleY(if(focused)1.025f else 1f).setDuration(100).start()
         }
     }
 
     private fun actionButton(label:String,primary:Boolean,click:()->Unit)=Button(this).apply {
         text=label;contentDescription=label;isAllCaps=false
         textSize=17f;typeface=Typeface.DEFAULT_BOLD;includeFontPadding=false
+        maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
+        setAutoSizeTextTypeUniformWithConfiguration(12,17,1,android.util.TypedValue.COMPLEX_UNIT_SP)
         gravity=Gravity.CENTER;minWidth=0;minimumWidth=0
         setPadding(dp(14),0,dp(14),0)
         stateListAnimator=null;elevation=0f
@@ -3620,7 +3801,7 @@ class MainActivity : Activity() {
         setOnFocusChangeListener{v,focused->
             style(focused)
             // Focus ring, no overscan/cropped scaling at screen edges.
-            v.animate().scaleX(if(focused)1.06f else 1f).scaleY(if(focused)1.06f else 1f).setDuration(110).start()
+            v.animate().scaleX(if(focused)1.025f else 1f).scaleY(if(focused)1.025f else 1f).setDuration(110).start()
         }
     }
 
@@ -3644,6 +3825,25 @@ class MainActivity : Activity() {
     private fun normalize(raw:String):String? { var v=raw.trim();if(v.isBlank())return null;if(!v.contains("://"))v="http://$v";val u=runCatching{Uri.parse(v)}.getOrNull()?:return null;return if(u.host.isNullOrBlank() || (u.scheme!="http" && u.scheme!="https"))null else v.trimEnd('/') }
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun viewportWidth()=resources.configuration.screenWidthDp.coerceAtLeast(1)
+    private fun heroHeight()=TvLayoutPolicy.heroHeight(resources.configuration.screenHeightDp,resources.configuration.fontScale)
+    private fun heroCopyWidth(preferred:Int,inset:Int=52)=dp(TvLayoutPolicy.heroCopyWidth(viewportWidth(),inset,preferred))
+    private fun formWidth(preferred:Int)=minOf(preferred,(viewportWidth()-112).coerceAtLeast(1))
+    private fun scrollForm(root:LinearLayout)=ScrollView(this).apply{
+        isFillViewport=true;isVerticalScrollBarEnabled=false
+        clipChildren=false;clipToPadding=false;setBackgroundColor(Color.BLACK)
+        addView(root)
+    }
+    private fun fitHeroActions(row:LinearLayout) {
+        // Keep equal, non-overlapping hit targets inside the available copy area.
+        for(i in 0 until row.childCount){
+            val child=row.getChildAt(i)
+            val lp=(child.layoutParams as LinearLayout.LayoutParams)
+            lp.width=0;lp.weight=1f
+            lp.marginEnd=if(i==row.childCount-1)0 else dp(12)
+            child.layoutParams=lp
+        }
+    }
     private fun immersive() {
         // Some Android/Google TV firmware exposes WindowInsetsController only after
         // the decor view has been attached. Defer immersive mode until then so
