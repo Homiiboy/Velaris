@@ -3,7 +3,6 @@ package com.novarion.velaristv
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
@@ -13,7 +12,6 @@ import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.view.Gravity
 import android.app.AlertDialog
@@ -45,6 +43,7 @@ class PlayerActivity : Activity() {
     // Playback URL negotiation must not queue behind optional title/segment requests.
     private val playbackIo = Executors.newSingleThreadExecutor()
     private val segmentIo = Executors.newSingleThreadExecutor()
+    private val chapterIo = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = null
     private var itemId = ""
     private var server = ""
@@ -68,10 +67,17 @@ class PlayerActivity : Activity() {
     private var playbackTimeText: TextView? = null
     private var nextOverlay: Button? = null
     private var nextEpisodeLabel = ""
-    private var nextEpisodeImage: ImageView? = null
-    private var nextCard: LinearLayout? = null
+    private var nextActionGroup: LinearLayout? = null
     private var nextTitle: TextView? = null
-    private var nextCountdown: TextView? = null
+    private var dismissNextButton: Button? = null
+    private var creditButton: Button? = null
+    private var chapterItem: CreditChapterPolicy.Item? = null
+    private var chapterLookupComplete = false
+    private var cachedChapterDuration = -1L
+    private var cachedChapterSpans: List<CreditChapterPolicy.Span> = emptyList()
+    private var cachedChapterSegments: List<Segment> = emptyList()
+    private var pendingCreditTarget: Long? = null
+    private var creditSeekStartedAt = 0L
     private var dismissedFor = ""
     private var nextResolvedFor = ""
     private var autoNextEnabled = true
@@ -134,11 +140,13 @@ class PlayerActivity : Activity() {
             text = "VELARIS"; textSize = 15f; setTextColor(0x88FFFFFF.toInt()); typeface=Typeface.DEFAULT_BOLD
             setPadding(28, 18, 0, 0)
         })
-        // A shared vertical action area keeps the individual skip buttons and
-        // next-episode card from ever occupying the same screen space.
+        // One small, transparent, right-aligned action area; no artwork card.
+        // Leave extra space for D-pad focus scaling inside the TV safe area.
         val actionArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
         }
         endActions = actionArea
         for (kind in Kind.values()) {
@@ -146,26 +154,41 @@ class PlayerActivity : Activity() {
                 text = kind.label
                 contentDescription = kind.label
                 isAllCaps = false
-                textSize = 17f
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(playerPx(10), 0, playerPx(10), 0)
-                styleMinimalAction(this)
+                configureCompactPlaybackAction(this)
                 visibility = View.GONE
                 setOnClickListener {
                     val exo = player ?: return@setOnClickListener
                     if (!hasActionableMedia(exo) || !exo.isCurrentMediaItemSeekable)
                         return@setOnClickListener
-                    val segment = PlaybackSegmentPolicy.active(exo.currentPosition, mediaSegments)[kind]
+                    val segment = PlaybackSegmentPolicy.active(exo.currentPosition, effectiveSegments(exo))[kind]
                         ?: return@setOnClickListener
+                    if (!allowSegmentSkip(exo, segment, creditDecision(exo))) return@setOnClickListener
                     lastSkippedSegment = segment
                     skipSegment(exo, segment)
                     setActionVisible(this, false)
                 }
             }
             skipButtons[kind] = button
-            actionArea.addView(button, LinearLayout.LayoutParams(playerPx(250), playerPx(48)))
+            actionArea.addView(button, LinearLayout.LayoutParams(-2, playerPx(44)))
         }
+        creditButton = Button(this).apply {
+            configureCompactPlaybackAction(this)
+            visibility = View.GONE
+            setOnClickListener {
+                val exo = player ?: return@setOnClickListener
+                if (!hasActionableMedia(exo) || !exo.isCurrentMediaItemSeekable)
+                    return@setOnClickListener
+                // Re-read the decision at click time, not the last rendered label.
+                val scene = creditDecision(exo).jump ?: return@setOnClickListener
+                if (scene.startMs <= exo.currentPosition || scene.startMs >= exo.duration)
+                    return@setOnClickListener
+                pendingCreditTarget = scene.startMs
+                creditSeekStartedAt = android.os.SystemClock.elapsedRealtime()
+                exo.seekTo(scene.startMs)
+                setActionVisible(this, false)
+            }
+        }
+        actionArea.addView(creditButton, LinearLayout.LayoutParams(-2, playerPx(44)))
         statsText=TextView(this).apply { textSize=14f; setTextColor(Color.WHITE); setBackgroundColor(0xAA000000.toInt()); setPadding(18,12,18,12); visibility=View.GONE }
         root.addView(statsText,FrameLayout.LayoutParams(-2,-2,android.view.Gravity.START or android.view.Gravity.TOP).apply { marginStart=28; topMargin=54 })
         titleText=TextView(this).apply{
@@ -186,84 +209,79 @@ class PlayerActivity : Activity() {
         root.addView(playbackTimeText, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
             marginEnd = 34; bottomMargin = 42
         })
-        // A compact end-of-episode card, independent of the transport controls.
-        fun cardBackground(focused:Boolean=false)=GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xF52A2540.toInt(),0xFA171624.toInt())
-        ).apply {
-            cornerRadius=playerPx(12).toFloat()
-            setStroke(playerPx(if(focused)2 else 1),if(focused)Color.WHITE else 0x80C5B7FF.toInt())
+        // Approved prototype: title above a compact, transparent next-action,
+        // with no thumbnail, colored card, or large popup. The small × retains
+        // the ability to dismiss autoplay for this episode.
+        nextActionGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
+            visibility = View.GONE
         }
-        nextCard=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            background=cardBackground()
-            clipToOutline=true
-            visibility=View.GONE
-            elevation=playerPx(8).toFloat()
+        nextTitle = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFD7DEEB.toInt())
+            setShadowLayer(playerPx(3).toFloat(), 0f, 0f, Color.BLACK)
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(playerPx(8), 0, playerPx(8), 0)
         }
-        val thumb=FrameLayout(this).apply {setBackgroundColor(0xFF28223F.toInt())}
-        nextEpisodeImage=ImageView(this).apply {
-            scaleType=ImageView.ScaleType.CENTER_CROP
-            isFocusable=false
+        nextActionGroup!!.addView(nextTitle, LinearLayout.LayoutParams(-2, -2))
+        val nextRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
-        thumb.addView(nextEpisodeImage,FrameLayout.LayoutParams(-1,-1))
-        nextCountdown=TextView(this).apply {
-            textSize=12f;typeface=Typeface.DEFAULT_BOLD
-            gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-            background=GradientDrawable().apply {
-                shape=GradientDrawable.OVAL;setColor(0xDD141121.toInt())
-                setStroke(playerPx(2),0xFFB49BFF.toInt())
-            }
-        }
-        thumb.addView(nextCountdown,FrameLayout.LayoutParams(playerPx(28),playerPx(28),
-            Gravity.TOP or Gravity.END).apply{topMargin=playerPx(6);marginEnd=playerPx(6)})
-        nextCard!!.addView(thumb,LinearLayout.LayoutParams(-1,playerPx(72)))
-        val details=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL;setPadding(playerPx(10),playerPx(7),playerPx(10),playerPx(6))
-        }
-        details.addView(TextView(this).apply {
-            text="NÄCHSTE FOLGE";textSize=10f;letterSpacing=.10f
-            typeface=Typeface.DEFAULT_BOLD;setTextColor(0xFFC1AFFF.toInt())
-        })
-        nextTitle=TextView(this).apply {
-            textSize=15f;typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
-            maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
-            setPadding(0,playerPx(3),0,playerPx(5))
-        }
-        details.addView(nextTitle,LinearLayout.LayoutParams(-1,-2))
-        nextOverlay=Button(this).apply {
-            text="▶  Nächste Folge";textSize=13f;isAllCaps=false;includeFontPadding=false
-            minHeight=0;minimumHeight=0;setPadding(playerPx(4),0,playerPx(4),0)
-            styleMinimalAction(this)
+        nextOverlay = Button(this).apply {
+            configureCompactPlaybackAction(this)
+            text = "▶  Nächste Folge"
             contentDescription = "Nächste Folge abspielen"
-            setOnClickListener { playNextEpisodeNow() }
-        }
-        details.addView(nextOverlay,LinearLayout.LayoutParams(-1,playerPx(32)))
-        details.addView(Button(this).apply {
-            text="Schließen";textSize=11f;isAllCaps=false;includeFontPadding=false
-            minHeight=0;minimumHeight=0;stateListAnimator=null
-            setTextColor(0xFFD8D1E8.toInt())
-            fun style(focused:Boolean) {
-                background=GradientDrawable().apply {
-                    cornerRadius=playerPx(6).toFloat()
-                    setColor(Color.TRANSPARENT)
-                    if(focused)setStroke(playerPx(2),Color.WHITE)
-                }
-            }
-            style(false)
-            setOnFocusChangeListener { _,focused -> style(focused) }
             setOnClickListener {
-                dismissedFor=itemId
-                nextCard?.let { setActionVisible(it, false) }
+                val exo = player ?: return@setOnClickListener
+                if (!hasActionableMedia(exo) || !canOfferNext(exo, creditDecision(exo)))
+                    return@setOnClickListener
+                playNextEpisodeNow()
+            }
+        }
+        nextRow.addView(nextOverlay, LinearLayout.LayoutParams(-2, playerPx(44)))
+        dismissNextButton = Button(this).apply {
+            configureCompactPlaybackAction(this)
+            text = "×"
+            contentDescription = "Nächste Folgenaktion schließen"
+            setPadding(0, 0, 0, 0)
+            setOnClickListener {
+                dismissedFor = itemId
+                nextActionGroup?.let { setActionVisible(it, false) }
                 playerView.requestFocus()
             }
-        },LinearLayout.LayoutParams(-1,playerPx(26)))
-        nextCard!!.addView(details,LinearLayout.LayoutParams(-1,-2))
-        actionArea.addView(nextCard, LinearLayout.LayoutParams(playerPx(220), -2))
-        root.addView(actionArea, FrameLayout.LayoutParams(-2,-2,
-            Gravity.END or Gravity.BOTTOM).apply {
-            marginEnd=playerPx(40);bottomMargin=playerPx(90)
-        })
+        }
+        nextRow.addView(dismissNextButton, LinearLayout.LayoutParams(playerPx(32), playerPx(44)))
+        nextActionGroup!!.addView(nextRow, LinearLayout.LayoutParams(-2, -2))
+        actionArea.addView(nextActionGroup, LinearLayout.LayoutParams(-2, -2))
+        val safeParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
+            marginEnd = playerPx(40)
+            bottomMargin = playerPx(90)
+        }
+        root.addView(actionArea, safeParams)
+        // Actual display bounds (not a fixed-width card). Recompute on resolution
+        // / display changes and reserve the focus animation's extra width.
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val w = right - left
+            val h = bottom - top
+            if (w <= 0 || h <= 0 || (w == oldRight-oldLeft && h == oldBottom-oldTop))
+                return@addOnLayoutChangeListener
+            val insets = CreditChapterPolicy.actionInsets(w, h, resources.displayMetrics.density)
+            safeParams.marginEnd = insets.rightPx
+            safeParams.bottomMargin = insets.bottomPx
+            skipButtons.values.forEach { it.maxWidth = insets.maxWidthPx }
+            creditButton?.maxWidth = insets.maxWidthPx
+            nextTitle?.maxWidth = insets.maxWidthPx
+            nextOverlay?.maxWidth = (insets.maxWidthPx - playerPx(32)).coerceAtLeast(1)
+            actionArea.layoutParams = safeParams
+        }
         // Keep the proven Media3 controller for playback/seek, and add focus-safe
         // premium quick actions. These appear only while controls are shown.
         cinematicPlayerActions=createCinematicPlayerActions()
@@ -318,6 +336,24 @@ class PlayerActivity : Activity() {
             button.setShadowLayer(playerPx(if(focused)5 else 3).toFloat(),0f,0f,
                 if(focused)0x99FFFFFF.toInt() else 0xCC000000.toInt())
         }
+    }
+
+    private fun configureCompactPlaybackAction(button: Button) {
+        button.isAllCaps = false
+        button.textSize = 16f
+        button.typeface = Typeface.DEFAULT_BOLD
+        button.includeFontPadding = false
+        button.minHeight = 0
+        button.minimumHeight = 0
+        button.minWidth = 0
+        button.minimumWidth = 0
+        button.maxLines = 1
+        button.setSingleLine(true)
+        button.ellipsize = null
+        button.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        button.setPadding(playerPx(8), 0, playerPx(8), 0)
+        button.setAutoSizeTextTypeUniformWithConfiguration(12, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        styleMinimalAction(button)
     }
 
     // Keep Media3's click handlers, focus listeners, seek bar and playback logic.
@@ -438,7 +474,6 @@ class PlayerActivity : Activity() {
         nextEpisodeLabel=""
         nextResolvedFor=""
         dismissedFor=""
-        nextEpisodeImage?.setImageDrawable(null)
         preparePlayback(exo,id,0L)
         loadPlayerTitle(id)
     }
@@ -446,15 +481,27 @@ class PlayerActivity : Activity() {
     private fun preparePlayback(exo:ExoPlayer,id:String,resumeTicks:Long,forceCompatible:Boolean=false) {
         playbackReadyForActions = false
         mediaSegments = emptyList()
+        chapterItem = null
+        chapterLookupComplete = false
+        cachedChapterDuration = -1L
+        cachedChapterSpans = emptyList()
+        cachedChapterSegments = emptyList()
+        pendingCreditTarget = null
         lastSkippedSegment = null
         hideEpisodeActions()
         val request=++playbackRequestSerial
-        loadMediaSegments(id, request)
         playbackIo.execute {
-            val result=runCatching{resolvePlaybackUrl(id,forceCompatible)}
+            val result=runCatching {
+                val url = resolvePlaybackUrl(id, forceCompatible)
+                url to mediaSourceId
+            }
             runOnUiThread {
                 if(isFinishing||isDestroyed||player!==exo||request!=playbackRequestSerial)return@runOnUiThread
-                result.onSuccess { url ->
+                result.onSuccess { (url, sourceId) ->
+                    // Chapters must belong to the selected media source, not a
+                    // possibly different edition sharing the library entry.
+                    loadCreditChapters(id, sourceId, request)
+                    CreditChapterPolicy.normalizeId(sourceId)?.let { loadMediaSegments(id, it, request) }
                     val media=MediaItem.Builder().setMediaId(id).setUri(url).apply {
                         if(url.substringBefore('?').contains(".m3u8",ignoreCase=true))
                             setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -471,28 +518,6 @@ class PlayerActivity : Activity() {
                     showPlaybackError("Jellyfin konnte keinen kompatiblen Videostream bereitstellen. "+
                         (err.message?:"Unbekannter Serverfehler")+
                         "\nPrüfe die Jellyfin-Transcoding-Berechtigung und FFmpeg.")
-                }
-            }
-        }
-    }
-
-    private fun loadNextEpisodeThumbnail(id:String) {
-        io.execute {
-            val bitmap=runCatching {
-                val connection=URL("$server/Items/$id/Images/Primary?maxWidth=220").openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout=5000
-                    connection.readTimeout=7000
-                    connection.setRequestProperty("X-Emby-Token",token)
-                    if(connection.responseCode in 200..299)
-                        android.graphics.BitmapFactory.decodeStream(connection.inputStream)
-                    else null
-                } finally {connection.disconnect()}
-            }.getOrNull()
-            runOnUiThread {
-                if(itemId.isNotBlank() && nextItemId==id && !isFinishing){
-                    nextEpisodeImage?.setImageBitmap(bitmap)
-                    // The thumbnail remains optional; the card works without an image.
                 }
             }
         }
@@ -536,7 +561,50 @@ class PlayerActivity : Activity() {
 
     private fun hideEpisodeActions() {
         skipButtons.values.forEach { setActionVisible(it, false) }
-        nextCard?.let { setActionVisible(it, false) }
+        creditButton?.let { setActionVisible(it, false) }
+        nextActionGroup?.let { setActionVisible(it, false) }
+    }
+
+    private fun chapterSpans(exo: ExoPlayer): List<CreditChapterPolicy.Span> {
+        val duration = exo.duration
+        if (cachedChapterDuration != duration) {
+            cachedChapterDuration = duration
+            cachedChapterSpans = CreditChapterPolicy.spans(chapterItem, duration)
+            cachedChapterSegments = CreditChapterPolicy.chapterSegments(chapterItem, duration)
+        }
+        return cachedChapterSpans
+    }
+
+    private fun effectiveSegments(exo: ExoPlayer): List<Segment> {
+        chapterSpans(exo)
+        return CreditChapterPolicy.mergeSegments(mediaSegments, cachedChapterSegments)
+    }
+
+    private fun creditDecision(exo: ExoPlayer): CreditChapterPolicy.Decision {
+        val outro = PlaybackSegmentPolicy.active(exo.currentPosition, effectiveSegments(exo))[Kind.OUTRO]
+        return CreditChapterPolicy.decide(exo.currentPosition, chapterSpans(exo), outro)
+    }
+
+    private fun isEpisode(): Boolean =
+        chapterItem?.itemType?.takeIf { it.isNotBlank() }?.let { it == "Episode" }
+            ?: nextItemId.isNotBlank()
+
+    private fun canOfferNext(exo: ExoPlayer, decision: CreditChapterPolicy.Decision): Boolean =
+        nextItemId.isNotBlank() && isEpisode() && chapterLookupComplete &&
+            CreditChapterPolicy.runtimeMatches(chapterItem, exo.duration) && !decision.protectsScene
+
+    private fun allowSegmentSkip(exo: ExoPlayer, segment: Segment,
+                                 decision: CreditChapterPolicy.Decision): Boolean {
+        val current = exo.currentPosition
+        if (!CreditChapterPolicy.runtimeMatches(chapterItem, exo.duration) || decision.insideScene || CreditChapterPolicy.intersectsScene(current, segment.endMs, chapterSpans(exo)))
+            return false
+        val closing = segment.kind == Kind.OUTRO ||
+            (segment.kind == Kind.PREVIEW && exo.duration > 0 && segment.startMs >= exo.duration / 2)
+        // A film may have an unmarked stinger. Never jump over its closing
+        // credits or automatically skip them, even if an Outro spans the end.
+        if (closing && (!chapterLookupComplete || decision.protectsScene ||
+                !isEpisode())) return false
+        return true
     }
 
     private fun skipSegment(exo: ExoPlayer, segment: Segment) {
@@ -551,14 +619,20 @@ class PlayerActivity : Activity() {
             return
         }
         val position = exo.currentPosition
-        val active = PlaybackSegmentPolicy.active(position, mediaSegments)
+        val segments = effectiveSegments(exo)
+        val active = PlaybackSegmentPolicy.active(position, segments)
+        val decision = creditDecision(exo)
         val prefs = getSharedPreferences("velaris_tv", MODE_PRIVATE)
         val seekable = exo.isCurrentMediaItemSeekable
-        // Preserve the existing automatic-skip preferences, but avoid repeated
-        // seek requests while the player is still moving across the segment.
+        // Preserve auto-skip preferences except where a known credit scene
+        // would be crossed. The user explicitly chooses the scene jump.
         if (lastSkippedSegment?.let { it !in active.values } == true) lastSkippedSegment = null
+        if (pendingCreditTarget?.let {
+                position >= it || android.os.SystemClock.elapsedRealtime() - creditSeekStartedAt > 2500L
+            } == true) pendingCreditTarget = null
         val auto = active.values.filter { segment ->
-            segment.kind.autoPref?.let { prefs.getBoolean(it, false) } == true
+            segment.kind.autoPref?.let { prefs.getBoolean(it, false) } == true &&
+                allowSegmentSkip(exo, segment, decision)
         }.maxByOrNull { it.endMs }
         if (seekable && auto != null && auto != lastSkippedSegment) {
             lastSkippedSegment = auto
@@ -567,29 +641,38 @@ class PlayerActivity : Activity() {
             return
         }
 
-        val offer = PlaybackSegmentPolicy.nextOffer(position, exo.duration, mediaSegments,
-            nextItemId.isNotBlank(), dismissedFor == itemId, autoNextEnabled)
+        // Do not display a next-episode shortcut or countdown while a chapter
+        // lookup is pending, or before/during any known bonus scene.
+        val offer = PlaybackSegmentPolicy.nextOffer(position, exo.duration, segments,
+            canOfferNext(exo, decision),
+            dismissedFor == itemId, autoNextEnabled)
         var newFocus: View? = null
         for ((kind, button) in skipButtons) {
             val segment = active[kind]
-            // Don't duplicate the closing action when the real next-episode
-            // card is shown. Recap and intro remain independent actions.
             val closing = kind == Kind.PREVIEW || kind == Kind.OUTRO
             val show = seekable && segment != null && segment != lastSkippedSegment &&
-                !(closing && offer.visible)
+                allowSegmentSkip(exo, segment, decision) && !(closing && offer.visible)
             if (setActionVisible(button, show) && newFocus == null) newFocus = button
         }
-        nextCard?.let { card ->
-            if (offer.visible) {
-                val countdown = offer.countdownSeconds
-                nextCountdown?.visibility = if (countdown != null) View.VISIBLE else View.GONE
-                nextCountdown?.text = countdown?.toString().orEmpty()
-                nextTitle?.text = nextEpisodeLabel.ifBlank { "Jetzt weiterschauen" }
-                if (setActionVisible(card, true) && newFocus == null) newFocus = nextOverlay
-            } else setActionVisible(card, false)
+        creditButton?.let { button ->
+            val jump = decision.jump
+            val show = seekable && jump != null && jump.startMs != pendingCreditTarget
+            if (show && jump != null) {
+                val label = "▶  ${jump.kind.actionLabel}"
+                if (button.text.toString() != label) button.text = label
+                button.contentDescription = jump.kind.actionLabel
+            }
+            if (setActionVisible(button, show) && newFocus == null) newFocus = button
         }
-        // D-pad OK can activate a newly available action while the player is
-        // idle. Never steal focus while using the transport controls or card.
+        nextActionGroup?.let { group ->
+            if (offer.visible) {
+                val label = offer.countdownSeconds?.let { "▶  Nächste Folge  ·  ${it}s" } ?: "▶  Nächste Folge"
+                if (nextOverlay?.text?.toString() != label) nextOverlay?.text = label
+                if (nextTitle?.text?.toString() != nextEpisodeLabel) nextTitle?.text = nextEpisodeLabel
+                nextTitle?.visibility = if (nextEpisodeLabel.isNotBlank()) View.VISIBLE else View.GONE
+                if (setActionVisible(group, true) && newFocus == null) newFocus = nextOverlay
+            } else setActionVisible(group, false)
+        }
         if (!transportControlsVisible && endActions?.hasFocus() != true)
             newFocus?.requestFocus()
     }
@@ -620,7 +703,12 @@ class PlayerActivity : Activity() {
                         if(index>=0) {
                             val next=episodes.getOrNull(index+1)
                             following=next?.optString("Id").orEmpty()
-                            label=next?.optString("Name").orEmpty()
+                            label=next?.let {
+                                val season=it.optInt("ParentIndexNumber", -1)
+                                val number=it.optInt("IndexNumber", -1)
+                                val name=it.optString("Name")
+                                if(season>=0 && number>=0) "S$season:E$number · $name" else name
+                            }.orEmpty()
                             resolved=true
                         }
                     }
@@ -633,8 +721,6 @@ class PlayerActivity : Activity() {
                     if(resolved) {
                         nextItemId=following
                         nextEpisodeLabel=label
-                        nextEpisodeImage?.setImageDrawable(null)
-                        if(following.isNotBlank())loadNextEpisodeThumbnail(following)
                         updateEpisodeActions()
                     }
                 }
@@ -664,12 +750,12 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun loadMediaSegments(id: String, request: Int) {
+    private fun loadMediaSegments(id: String, sourceId: String, request: Int) {
         segmentIo.execute {
             val loaded = runCatching {
                 // Request all segments; filtering with comma-separated enums
                 // (including unsupported "Credits" values) can be rejected by Jellyfin.
-                val c = URL("$server/MediaSegments/${URLEncoder.encode(id, "UTF-8")}").openConnection() as HttpURLConnection
+                val c = URL("$server/MediaSegments/${URLEncoder.encode(sourceId, "UTF-8")}").openConnection() as HttpURLConnection
                 try {
                     c.connectTimeout = 6000
                     c.readTimeout = 8000
@@ -698,6 +784,53 @@ class PlayerActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && itemId == id && request == playbackRequestSerial) {
                     mediaSegments = loaded
+                    updateEpisodeActions()
+                }
+            }
+        }
+    }
+
+    /** Fetch the selected source's DTO. Falls back to the explicit Chapters field query
+     * used by Jellyfin item lists, but never to the primary item's different cut. */
+    private fun loadCreditChapters(id: String, sourceId: String, request: Int) {
+        chapterIo.execute {
+            val chapterData = runCatching {
+                val source = CreditChapterPolicy.normalizeId(sourceId) ?: return@runCatching null
+                val user = URLEncoder.encode(userId, "UTF-8")
+                fun getJson(path: String): JSONObject {
+                    val c=URL("$server$path").openConnection() as HttpURLConnection
+                    try {
+                        c.connectTimeout=5000
+                        c.readTimeout=7000
+                        c.setRequestProperty("Accept","application/json")
+                        c.setRequestProperty("X-Emby-Token",token)
+                        c.setRequestProperty("Authorization",authorizationHeader().trim())
+                        if(c.responseCode !in 200..299) throw IllegalStateException("Jellyfin HTTP ${c.responseCode}")
+                        return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    } finally { c.disconnect() }
+                }
+                // /Items/{id} returns the detailed BaseItemDto including Chapters.
+                val detail = runCatching { getJson("/Items/$source?userId=$user") }.getOrNull()
+                val primary = detail?.let { CreditChapterPolicy.parseItem(it, source) }
+                if (primary != null && primary.chapters.isNotEmpty()) primary else {
+                    val queried = runCatching {
+                        val raw = getJson("/Items?userId=$user&ids=$source&fields=Chapters&recursive=true&enableImages=false&enableUserData=false")
+                            .optJSONArray("Items") ?: JSONArray()
+                        (0 until raw.length()).mapNotNull { i ->
+                            raw.optJSONObject(i)?.let { CreditChapterPolicy.parseItem(it, source) }
+                        }.firstOrNull()
+                    }.getOrNull()
+                    queried ?: primary
+                }
+            }.onFailure { Log.d("VelarisPlayback","Credit chapter lookup unavailable",it) }.getOrNull()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && itemId == id && request == playbackRequestSerial) {
+                    chapterItem = chapterData
+                    chapterLookupComplete = true
+                    cachedChapterDuration = -1L
+                    cachedChapterSpans = emptyList()
+                    cachedChapterSegments = emptyList()
+                    pendingCreditTarget = null
                     updateEpisodeActions()
                 }
             }
@@ -967,6 +1100,7 @@ class PlayerActivity : Activity() {
         io.shutdownNow()
         playbackIo.shutdownNow()
         segmentIo.shutdownNow()
+        chapterIo.shutdownNow()
         super.onDestroy()
     }
 

@@ -4,7 +4,7 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.1**, versionCode 21.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.2**, versionCode 22.
 
 ## Cinema 5.0
 
@@ -27,8 +27,8 @@ Die Profilauswahl lädt Jellyfin-Profilbilder; integrierte Avatare können über
 - Automatische nächste Folge. Beim Schließen des Players bleibt die Detailseite geöffnet; von dort führt Zurück zum vorherigen Poster mit erhaltener Scrollposition.
 - D-Pad-Navigation mit vollständig sichtbaren Kategorien und eigenständigen Seitenpfeilen.
 - Glass-Genre-Auswahl für Filme, Serien, Anime und Anime Filme.
-- Einzelne Skip-Buttons für Rückblick und Intro; Vorschau und Abspann können ebenfalls übersprungen werden, wenn keine nächste Folgenkarte angezeigt wird.
-- Dynamische Folgenkarte unten rechts mit Vorschaubild, Titel, „Nächste Folge“ und Schließen. Erkannte Schlusssegmente lösen die Karte früher aus; der Countdown erscheint ausschließlich in den letzten zehn Sekunden bei aktivierter Automatik.
+- Einzelne Skip-Buttons für Rückblick und Intro; Vorschau und Abspann können ebenfalls übersprungen werden, wenn dies keine bekannte Bonus-Szene überspringt; Filmabspänne werden nicht pauschal übersprungen.
+- Kompakte transparente Aktion unten rechts mit Folgentitel, „Nächste Folge“ und Schließen, ohne Vorschaubild und mit TV-Sicherheitsabständen. Erkannte Schlusssegmente lösen die Aktion früher aus; der Countdown erscheint ausschließlich in den letzten zehn Sekunden bei aktivierter Automatik.
 - Fokusanimation und lokal gespeicherte Einstellungen.
 
 ## Build und Installation
@@ -58,15 +58,24 @@ Beim ersten Start ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausge
 
 Intro Skipper/TheIntroDB werden über Jellyfin Media Segments genutzt, sofern die Segmente bereitstehen.
 
-## Intros, Rückblicke und nächste Folge (5.0.1)
+## Intros, Rückblicke und nächste Folge (5.0.2)
 
 - Jellyfin-Segmente `Recap` und `Intro` lösen eigene D-Pad-fähige Aktionen aus; beim Drücken springt der Player an das Ende des jeweiligen Segments.
 - `Preview`, `Outro` bzw. `Credits` in der zweiten Folgenhälfte zeigen die nächste Folge bereits beim Segmentbeginn. Frühe Teaser werden nicht als Folgenende gewertet.
-- Ohne aktives Schlusssegment kommt die Folgenkarte spätestens in der letzten Minute (maximal 10 % der Gesamtlaufzeit). Zwischen getrennten Schlusssegmenten kann die Karte wieder ausgeblendet werden, damit die eigentliche Handlung sichtbar bleibt.
-- Die nächste Folge startet bei manuellem Drücken sofort. Die bestehende Autoplay-Option wartet weiterhin bis zum wirklichen Wiedergabeende; der Countdown beginnt zehn Sekunden vorher. „Schließen“ unterdrückt die Karte und den automatischen Wechsel für die aktuelle Folge.
-- Die Optionen für automatisches Intro-/Rückblick-/Abspann-Skip bleiben erhalten. Ohne vom Server erkannte Segmente kann der Client keine Rückblicke oder Intros zuverlässig selbst erkennen.
+- Ohne aktives Schlusssegment kommt die Folgenaktion spätestens in der letzten Minute (maximal 10 % der Gesamtlaufzeit). Zwischen getrennten Schlusssegmenten kann die Aktion wieder ausgeblendet werden, damit die eigentliche Handlung sichtbar bleibt.
+- Die nächste Folge startet bei manuellem Drücken sofort. Die bestehende Autoplay-Option wartet weiterhin bis zum wirklichen Wiedergabeende; der Countdown beginnt zehn Sekunden vorher. „Schließen“ unterdrückt die Aktion und den automatischen Wechsel für die aktuelle Folge.
+- Die Optionen für automatisches Intro-/Rückblick-/Abspann-Skip bleiben erhalten; beim Abspann greifen die Schutzregeln für Bonus-Szenen und Filme. Ohne vom Server erkannte Segmente kann der Client keine Rückblicke oder Intros zuverlässig selbst erkennen.
 
-Die neue Segment- und Timing-Logik wird durch `PlaybackSegmentPolicyTest` geprüft. Die Abnahme mit Jellyfin und einer echten TV-Fernbedienung steht aus.
+Eindeutig benannte Kapitel (`Rückblick`, `Intro`, `Vorschau`, `Abspann`) ergänzen fehlende Segmente, wenn eine belastbare Kapitelgrenze vorhanden ist. Bei überlappenden gleichartigen Angaben haben Jellyfin Media Segments Vorrang.
+
+## Mid-/Post-Credit-Szenen (5.0.2)
+
+- Velaris lädt Jellyfin-Kapitel mit `StartPositionTicks` für die tatsächlich ausgewählte Medienquelle. Die Zeitwerte werden in Millisekunden umgerechnet und gegen die reale Laufzeit geprüft; Kapitel anderer Fassungen werden nicht übernommen.
+- Beispiel: `End Credits` → `Mid-Credit Scene` → `End Credits` → `Post-Credit Scene`. Auch eindeutige deutsche Bezeichnungen wie „Szene während des Abspanns“ und „Szene nach dem Abspann“ werden unterstützt.
+- In gekennzeichneten Abspannabschnitten erscheint die Aktion für die nächste ausdrücklich benannte Szene. Sie springt genau an deren Kapitelstart. Während einer bekannten Bonus-Szene und vor einer noch ausstehenden Szene werden übergreifende Skip- und Next-Aktionen gesperrt.
+- Generische Kapitelnummern reichen zur Erkennung nicht aus. Die App errät keine Szenenzeiten. Ohne verlässliche Kapitel wird kein Bonus-Szenen-Sprung angeboten; Filmabspänne werden nicht automatisch übersprungen.
+
+Die Segment-, Kapitel-, Timing- und Sicherheitsabstandslogik wird durch `PlaybackSegmentPolicyTest` und `CreditChapterPolicyTest` geprüft. Die Abnahme mit einem realen Jellyfin-Server und einer echten TV-Fernbedienung steht aus.
 
 Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die INFO-Taste, soweit auf der Fernbedienung verfügbar.
 
@@ -75,7 +84,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.0.1 / 21 |
+| Version / Code | 5.0.2 / 22 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
