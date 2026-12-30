@@ -12,7 +12,7 @@ Velaris ist eine plattform√ºbergreifende Medienplattform mit Jellyfin-Clients f√
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **6.0.0-alpha.2** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **6.2.0** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **5.0.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **5.0.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |

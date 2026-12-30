@@ -4,21 +4,21 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.0.0-alpha.2**, versionCode 28.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.0**, versionCode 29.
 
-## Staffelwahl – 6.0 Alpha 2
+## 6.2.0 – Staffelwahl
 
 - Beim Öffnen der Serie wird die Staffel der zuletzt gesehenen Episode gemäß Jellyfin-Verlauf des aktiven Profils ausgewählt. Ohne Verlauf gilt Staffel 1 bzw. die erste reguläre Staffel. Wenn kein Zeitstempel existiert, dient die bekannte Abspiel-/Gesehen-Information in Episodenreihenfolge als Fallback.
 - Die aktuell ausgewählte Staffel bleibt in der geschlossenen Auswahl und in der Liste mit der gewählten Velaris-Akzentfarbe hervorgehoben, unabhängig vom Fernbedienungsfokus. Beim Öffnen des Menüs liegt der Fokus auf der gewählten Staffel.
 - Rückkehr aus dem Player folgt der tatsächlich bestätigten Episode, auch nach einem automatischen Staffelwechsel; manuelle Staffelwahl bleibt bei normalen Detail-Aktualisierungen erhalten.
 
-## 6.0 Release-Qualität – Alpha 1
+## Release-Qualität – in 6.2.0 enthalten
 
 - Vollständige Katalog- und Episodenpaginierung, auch bei mehr als 1000 Folgen; keine verschachtelten, auf denselben Threadpool wartenden Serienabfragen.
 - Sitzungs- und bildschirmgebundene asynchrone Ergebnisse, Fehlerzustände mit Wiederholen und aktualisierte Detailansicht nach der Wiedergabe.
 - Responsive Header-/Poster-/Such-/Detail- und Player-Geometrie, scrollbare Anmeldeformulare, getrennte Player-Titel-/Zeitzeile und begrenzte Kapitelaktionsfläche.
 - Player-Resume bei Activity-Neuerstellung, bewachte Seek-Wiederherstellung mit Timeout, vollständige Episodenauswahl; vorhandene Kapitel-/Credit-Schutzregeln bleiben aktiv.
-- Neuer [Release-QA-Plan](RELEASE_QA.md), JVM-Regressionstests und Android-Emulator-Smoke-Tests mit eigenem Testserver und synthetischem, stummem Video. Die stabile 6.0.0 wird erst nach grüner CI und Geräteabnahme freigegeben.
+- Neuer [Release-QA-Plan](RELEASE_QA.md), JVM-Regressionstests und Android-Emulator-Smoke-Tests mit eigenem Testserver und synthetischem, stummem Video. Die Version 6.2.0 wird zunächst als Debug-Build erstellt; die stabile Freigabe setzt grüne CI und Geräteabnahme voraus.
 
 ## Player – 5.1 Alpha 4 (Hotfix)
 
@@ -77,7 +77,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die Debug-APK aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.0-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -121,7 +121,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.0.0-alpha.2 / 28 |
+| Version / Code | 6.2.0 / 29 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

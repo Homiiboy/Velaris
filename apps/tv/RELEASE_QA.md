@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.0.0
+# Velaris TV – Release-Gate 6.2.0
 
-**Prüfstand: 6.0.0-alpha.2 (versionCode 28).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.0 (versionCode 29).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -19,7 +19,7 @@
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
 
-## Staffelwahl (Alpha 2)
+## Staffelwahl (6.2.0)
 
 `TvSeasonSelectionPolicyTest` prüft Zeitstempel-Reihenfolge (auch Rewatch), teilgesehene Episoden, lokale ausstehende Fortschrittsmeldungen, fehlende Zeitstempel, Specials, bewusst gewählte Staffel bei Detail-Aktualisierung und den Wechsel über Staffelgrenzen. Auf dem TV prüfen: aktuell ausgewählte Staffel hat auch ohne Fokus einen Akzent; Öffnen der Staffelliste beginnt auf der ausgewählten Option; Rückkehr aus dem Player wählt die zuletzt abgespielte Staffel.
 
@@ -45,4 +45,4 @@
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, Version auf 6.0.0 Stable setzen. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.0 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
