@@ -145,6 +145,33 @@ class TvReleaseUiTest {
                 assertSeparated(a,(0 until row.childCount).map{row.getChildAt(it)})
             }
             snapshot("series")
+            scenario.onActivity{a->
+                val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
+                assertTrue("History selection must open season two",selector.text.toString().contains("Staffel 2"))
+                assertTrue("Season selector is not marked selected",selector.isSelected)
+                selector.requestFocus()
+                selector.performClick()
+            }
+            waitFor(scenario,"Selected season did not receive menu focus"){a->
+                a.window.decorView.findViewWithTag<View>("season_option_1")?.hasFocus()==true
+            }
+            scenario.onActivity{a->
+                val first=a.window.decorView.findViewWithTag<View>("season_option_0")
+                val second=a.window.decorView.findViewWithTag<View>("season_option_1")
+                assertFalse(first.isSelected)
+                assertTrue(second.isSelected)
+                first.requestFocus()
+                assertTrue("Selection must persist while focus changes",second.isSelected)
+                assertFalse(first.isSelected)
+            }
+            snapshot("season")
+            scenario.onActivity{a->
+                a.window.decorView.findViewWithTag<View>("season_option_0").performClick()
+                val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
+                assertTrue(selector.text.toString().contains("Staffel 1"))
+                assertTrue(a.window.decorView.findViewWithTag<View>("season_option_0").isSelected)
+                assertFalse(a.window.decorView.findViewWithTag<View>("season_option_1").isSelected)
+            }
             assertFalse("Series object was passed to PlaybackInfo",fixture.paths.any{it.contains("/Items/${Fixture.SERIES}/PlaybackInfo")})
         }
     }
@@ -182,6 +209,7 @@ class TvReleaseUiTest {
             val SEASON="4".repeat(32)
             val EPISODE="5".repeat(32)
             val EPISODE2="6".repeat(32)
+            val SEASON2="7".repeat(32)
         }
         private val server=ServerSocket(0,20,java.net.InetAddress.getByName("127.0.0.1"))
         private val worker=Executors.newCachedThreadPool()
@@ -235,15 +263,20 @@ class TvReleaseUiTest {
             val series=dto(SERIES,"Series","Sehr langer Serientitel für die Prüfung der Velaris-Oberfläche")
             val movie=dto(MOVIE,"Movie","Stummer Testfilm")
             val season=dto(SEASON,"Season","Staffel 1").put("IndexNumber",1)
+            val season2=dto(SEASON2,"Season","Staffel 2").put("IndexNumber",2)
             val ep=dto(EPISODE,"Episode","Eine sehr lange Episodenbezeichnung für den UI-Test")
-                .put("SeasonId",SEASON).put("SeriesId",SERIES).put("ParentIndexNumber",1).put("IndexNumber",1)
-            val ep2=dto(EPISODE2,"Episode","Zweite Folge").put("SeasonId",SEASON).put("SeriesId",SERIES)
-                .put("ParentIndexNumber",1).put("IndexNumber",2)
+                .put("SeasonId",SEASON).put("SeriesId",SERIES).put("ParentIndexNumber",1).put("IndexNumber",1).apply{
+                    optJSONObject("UserData")?.remove("LastPlayedDate")
+                }
+            val ep2=dto(EPISODE2,"Episode","Zweite Folge").put("SeasonId",SEASON2).put("SeriesId",SERIES)
+                .put("ParentIndexNumber",2).put("IndexNumber",1).apply{
+                    optJSONObject("UserData")?.put("Played",true)?.put("LastPlayedDate","2026-12-30T16:00:00Z")
+                }
             val response=when {
                 path.endsWith("/PlaybackInfo") -> JSONObject().put("PlaySessionId","fixture-session")
                     .put("MediaSources",JSONArray().put(JSONObject().put("Id",MOVIE).put("Container","mp4")
                         .put("SupportsDirectPlay",true).put("RunTimeTicks",600_000_000L).put("IsInfiniteStream",false)))
-                path.endsWith("/Seasons")->page(season)
+                path.endsWith("/Seasons")->page(season,season2)
                 path.endsWith("/Episodes")->page(ep,ep2)
                 path.endsWith("/Resume")->page()
                 path.endsWith("/Latest")->JSONArray().put(series)

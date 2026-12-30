@@ -56,7 +56,7 @@ jobs:
             RESULT=0
             gradle :app:connectedDebugAndroidTest --stacktrace || RESULT=$?
             mkdir -p build/release-ui
-            for screen in login home series player; do
+            for screen in login home series season player; do
               adb exec-out run-as com.novarion.velaristv cat files/release-ui-$screen.png > build/release-ui/$screen.png || rm -f build/release-ui/$screen.png
             done
             exit "$RESULT"

@@ -1,6 +1,6 @@
 # Velaris TV – Release-Gate 6.0.0
 
-**Prüfstand: 6.0.0-alpha.1 (versionCode 27).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.0.0-alpha.2 (versionCode 28).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -18,6 +18,10 @@
 | UI | Feste Maße, abgeschnittene Buttons und Poster | Responsive Karten-/Suchbreiten, Zeilenlimits, scrollbare Formulare, skalierbare Texte, gesonderte Player-Zonen, begrenzte Aktionen. |
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
+
+## Staffelwahl (Alpha 2)
+
+`TvSeasonSelectionPolicyTest` prüft Zeitstempel-Reihenfolge (auch Rewatch), teilgesehene Episoden, lokale ausstehende Fortschrittsmeldungen, fehlende Zeitstempel, Specials, bewusst gewählte Staffel bei Detail-Aktualisierung und den Wechsel über Staffelgrenzen. Auf dem TV prüfen: aktuell ausgewählte Staffel hat auch ohne Fokus einen Akzent; Öffnen der Staffelliste beginnt auf der ausgewählten Option; Rückkehr aus dem Player wählt die zuletzt abgespielte Staffel.
 
 ## Automatisierte Freigabekriterien
 

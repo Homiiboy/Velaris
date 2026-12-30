@@ -4,7 +4,13 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.0.0-alpha.1**, versionCode 27.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.0.0-alpha.2**, versionCode 28.
+
+## Staffelwahl – 6.0 Alpha 2
+
+- Beim Öffnen der Serie wird die Staffel der zuletzt gesehenen Episode gemäß Jellyfin-Verlauf des aktiven Profils ausgewählt. Ohne Verlauf gilt Staffel 1 bzw. die erste reguläre Staffel. Wenn kein Zeitstempel existiert, dient die bekannte Abspiel-/Gesehen-Information in Episodenreihenfolge als Fallback.
+- Die aktuell ausgewählte Staffel bleibt in der geschlossenen Auswahl und in der Liste mit der gewählten Velaris-Akzentfarbe hervorgehoben, unabhängig vom Fernbedienungsfokus. Beim Öffnen des Menüs liegt der Fokus auf der gewählten Staffel.
+- Rückkehr aus dem Player folgt der tatsächlich bestätigten Episode, auch nach einem automatischen Staffelwechsel; manuelle Staffelwahl bleibt bei normalen Detail-Aktualisierungen erhalten.
 
 ## 6.0 Release-Qualität – Alpha 1
 
@@ -115,7 +121,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.0.0-alpha.1 / 27 |
+| Version / Code | 6.0.0-alpha.2 / 28 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

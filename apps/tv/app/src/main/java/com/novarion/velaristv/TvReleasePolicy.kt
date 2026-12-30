@@ -45,6 +45,55 @@ internal class TvCatalogPaging(private val pageSize: Int = 100) {
     }
 }
 
+/** Initial season is based on actual per-profile episode history, not on
+ * the numerically highest season or the next unwatched episode. */
+internal object TvSeasonSelectionPolicy {
+    data class Viewed(val seasonIndex:Int,val episodeId:String,val atMs:Long?,val episodeNumber:Int=-1)
+
+    private fun playedAt(value:String):Long? =
+        runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
+
+    fun mostRecent(seasons:List<JSONObject>,episodesBySeason:Map<String,List<JSONObject>>,
+                   pendingPlayedAt:Map<String,Long> = emptyMap()):Viewed? {
+        val history=seasons.flatMapIndexed{index,season->
+            TvCatalogPaging.orderedEpisodes(episodesBySeason[season.optString("Id")].orEmpty()).mapNotNull{episode->
+                val id=episode.optString("Id")
+                val user=episode.optJSONObject("UserData")
+                val at=listOfNotNull(playedAt(user?.optString("LastPlayedDate").orEmpty()),pendingPlayedAt[id]).maxOrNull()
+                if(at==null && user?.optBoolean("Played",false)!=true &&
+                    (user?.optLong("PlaybackPositionTicks",0L) ?: 0L)<=0L &&
+                    (user?.optInt("PlayCount",0) ?: 0)<=0) null
+                else Viewed(index,id,at,episode.optInt("IndexNumber",-1))
+            }
+        }
+        // A timestamp always beats an undated play flag. Only when timestamps
+        // are absent use the available viewing history in episode order.
+        return history.maxWithOrNull(compareBy<Viewed>{it.atMs ?: Long.MIN_VALUE}
+            .thenBy{it.seasonIndex}
+            .thenBy{it.episodeNumber})
+    }
+
+    fun viewedEpisode(seasons:List<JSONObject>,episodesBySeason:Map<String,List<JSONObject>>,id:String?):Viewed? {
+        if(id.isNullOrBlank())return null
+        val index=seasons.indexOfFirst{season->
+            episodesBySeason[season.optString("Id")].orEmpty().any{it.optString("Id")==id && !it.optBoolean("IsMissing",false)}
+        }
+        return if(index>=0)Viewed(index,id,null) else null
+    }
+
+    fun initialIndex(seasons:List<JSONObject>,viewed:Viewed?,restoredSeasonId:String?,
+                     followPlayback:Boolean):Int {
+        if(seasons.isEmpty())return -1
+        val restored=seasons.indexOfFirst{it.optString("Id")==restoredSeasonId}
+        if(!followPlayback && restored>=0)return restored
+        if(viewed!=null && viewed.seasonIndex in seasons.indices)return viewed.seasonIndex
+        if(restored>=0)return restored
+        return seasons.indexOfFirst{it.optInt("IndexNumber",-1)==1}.takeIf{it>=0}
+            ?: seasons.indexOfFirst{it.optInt("IndexNumber",-1)>0}.coerceAtLeast(0)
+    }
+}
+
 /** Geometry in dp (rather than raw display pixels). The same calculations
  * are used on screen and checked for compact/large Android TV viewports. */
 internal object TvLayoutPolicy {

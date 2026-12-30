@@ -58,6 +58,17 @@ internal object TvPlaybackReporter {
         }.getOrNull()
     }
 
+    fun pendingPlayedAt(context:Context,account:TvCatalogSession,ids:List<String>):Map<String,Long> {
+        val snapshot=prefs(context).all
+        if(snapshot.isEmpty())return emptyMap()
+        val now=System.currentTimeMillis()
+        return ids.mapNotNull{id->
+            val stored=snapshot[key(account,id)] as? String ?: return@mapNotNull null
+            val at=runCatching{JSONObject(stored).optLong("at",0L)}.getOrDefault(0L)
+            if(now-at in 0L..TvPlaybackRecoveryPolicy.CHECKPOINT_TTL_MS)id to at else null
+        }.toMap()
+    }
+
     @Synchronized fun send(context: Context, account: TvCatalogSession, auth: String,
                            source: TvNegotiatedPlayback, kind: String, positionMs: Long,
                            paused: Boolean, seekable: Boolean, eventSession: String) {

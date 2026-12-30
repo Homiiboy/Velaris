@@ -186,6 +186,7 @@ class MainActivity : Activity() {
         val section=playbackReturnSection ?: return
         val collection=playbackReturnCollection
         val item=playbackReturnItem
+        val lastPlayedItem=data?.getStringExtra("last_played_item_id")?.takeIf{resultCode==Activity.RESULT_OK}
         val detail=playbackReturnDetail
         playbackReturnSection=null
         playbackReturnCollection=""
@@ -197,7 +198,7 @@ class MainActivity : Activity() {
         if(detail!=null) {
             if(visibleDetail==detail)rememberDetailState(detail)
             suppressHistory=true
-            try {if(detail.series)showSeries(detail.id) else showDetails(detail.id)} finally{suppressHistory=false}
+            try {if(detail.series)showSeries(detail.id,followPlayback=true,playedItemHint=lastPlayedItem) else showDetails(detail.id)} finally{suppressHistory=false}
             return
         }
         // Playback can also be started directly from a poster or the home hero.
@@ -211,7 +212,7 @@ class MainActivity : Activity() {
                     "Series" -> showSeries(item)
                     "Episode" -> {
                         val seriesId=itemInfo.optString("SeriesId")
-                        if(seriesId.isNotBlank())showSeries(seriesId) else showDetails(item)
+                        if(seriesId.isNotBlank())showSeries(seriesId,followPlayback=true,playedItemHint=lastPlayedItem) else showDetails(item)
                     }
                     else -> showDetails(item)
                 }
@@ -2456,7 +2457,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showSeries(seriesId:String) {
+    private fun showSeries(seriesId:String,followPlayback:Boolean=false,playedItemHint:String?=null) {
         rememberDetailOrigin(seriesId,true)
         val ticket=pendingRoute("Serie wird geladen …")
         scopedWork {
@@ -2468,6 +2469,9 @@ class MainActivity : Activity() {
                 val episodesBySeason=seasons.associate{season->
                     season.optString("Id") to TvCatalogPaging.episodesForSeason(allEpisodes,season)
                 }
+                val localHistory=TvPlaybackReporter.pendingPlayedAt(applicationContext,requestAccount(),allEpisodes.map{it.optString("Id")})
+                val latestViewed=TvSeasonSelectionPolicy.viewedEpisode(seasons,episodesBySeason,playedItemHint)
+                    ?: TvSeasonSelectionPolicy.mostRecent(seasons,episodesBySeason,localHistory)
                 val finishedSeasons=seasons.associate { season ->
                     val episodes=episodesBySeason[season.optString("Id")]
                     season.optString("Id") to (episodes!=null && episodes.isNotEmpty() &&
@@ -2532,8 +2536,8 @@ class MainActivity : Activity() {
                     fitHeroActions(acts)
                     info.addView(acts,LinearLayout.LayoutParams(heroCopyWidth(700,54),-2))
                     hero.addView(info,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM)); root.addView(hero,LinearLayout.LayoutParams(-1,-2))
-                    // Netflix-style season selector: show season 1 episodes immediately
-                    // under the same series page, without routing to a separate screen.
+                    // Season selector stays on the series page. Open the last viewed season
+                    // from this profile's episode history (or season one without history).
                     val selector=LinearLayout(this).apply {
                         orientation=LinearLayout.VERTICAL
                         setPadding(dp(54),dp(26),dp(54),dp(14))
@@ -2554,13 +2558,23 @@ class MainActivity : Activity() {
                         clipChildren=false;clipToPadding=false
                     }
                     lateinit var seasonButton:Button
+                    val seasonOptions=mutableListOf<Button>()
+                    var selectedSeasonIndex=-1
+                    val seasonControlWidth=minOf(292,(viewportWidth()-108).coerceAtLeast(1))
                     fun renderSeason(index:Int) {
                         val selected=seasons.getOrNull(index) ?: return
                         val seasonId=selected.optString("Id")
                         currentSeasonId=seasonId
+                        selectedSeasonIndex=index
                         val episodes=episodesBySeason[seasonId]
                         seasonButton.text=(if(finishedSeasons[seasonId]==true)"✓  " else "")+
                             selected.optString("Name","Staffel ${index+1}")
+                        seasonButton.contentDescription="${seasonButton.text} – ausgewählt, Staffeln anzeigen"
+                        updateSeasonChoice(seasonButton,true)
+                        seasonOptions.forEachIndexed{optionIndex,button->
+                            updateSeasonChoice(button,optionIndex==index)
+                            button.contentDescription=if(optionIndex==index)"${button.text} – ausgewählt" else button.text
+                        }
                         chooser.visibility=View.GONE
                         episodeList.removeAllViews()
                         if(finishedSeasons[seasonId]==true) episodeList.addView(TextView(this).apply{
@@ -2622,38 +2636,51 @@ class MainActivity : Activity() {
                             episodeList.addView(virtual,params(-1,(205*resources.configuration.fontScale.coerceAtLeast(1f)).toInt(),16))
                         }
                     }
-                    seasonButton=actionButton("Staffel wählen",false) {
+                    seasonButton=seasonChoiceButton("Staffel wählen") {
                         chooser.visibility=if(chooser.visibility==View.VISIBLE)View.GONE else View.VISIBLE
-                        if(chooser.visibility==View.VISIBLE)chooser.post{chooser.getChildAt(0)?.requestFocus()}
-                    }
-                    selector.addView(seasonButton,params(292,58,20))
+                        if(chooser.visibility==View.VISIBLE)chooser.post{
+                            if(seasonOptions.getOrNull(selectedSeasonIndex)?.requestFocus()!=true)
+                                seasonOptions.firstOrNull()?.requestFocus()
+                        }
+                    }.apply {tag="season_selector"}
+                    selector.addView(seasonButton,params(seasonControlWidth,58,20))
                     seasons.forEachIndexed { index,season ->
                         val id=season.optString("Id")
                         val label=(if(finishedSeasons[id]==true)"✓  " else "")+
                             season.optString("Name","Staffel ${index+1}")
-                        chooser.addView(actionButton(label,false){
+                        val option=seasonChoiceButton(label){
                             renderSeason(index)
                             seasonButton.requestFocus()
-                        },params(292,52,7))
+                        }.apply {tag="season_option_$index"}
+                        seasonOptions.add(option)
+                        chooser.addView(option,params(seasonControlWidth,52,7))
                     }
                     selector.addView(chooser)
                     selector.addView(episodeList)
                     root.addView(selector)
                     if(seasons.isNotEmpty()) {
-                        // Season 0 ("Specials") must not replace season 1 on first open.
-                        val firstRegular=seasons.indexOfFirst{it.optInt("IndexNumber",-1)==1}
-                        val restoreSeason=detailRestore?.takeIf{it.route==DetailRoute(seriesId,true)}?.seasonId
-                        val restored=seasons.indexOfFirst{it.optString("Id")==restoreSeason}
-                        renderSeason(if(restored>=0)restored else if(firstRegular>=0)firstRegular else 0)
-                    } else episodeList.addView(TextView(this).apply{
-                        text="Keine Staffeln gefunden.";textSize=16f;setTextColor(Color.LTGRAY)
-                    },params(-1,-2,12))
+                        val restore=detailRestore?.takeIf{it.route==DetailRoute(seriesId,true)}
+                        val chosen=TvSeasonSelectionPolicy.initialIndex(seasons,latestViewed,restore?.seasonId,followPlayback)
+                        renderSeason(chosen)
+                        // If autoplay crossed a season boundary, restore focus to the
+                        // actual last played episode rather than a removed old card.
+                        if(followPlayback && restore!=null && latestViewed!=null && latestViewed.seasonIndex==chosen &&
+                            restore.seasonId!=currentSeasonId) {
+                            detailRestore=restore.copy(seasonId=currentSeasonId,focusTag="velaris_media_${latestViewed.episodeId}")
+                        }
+                    } else {
+                        currentSeasonId=""
+                        seasonButton.isEnabled=false;seasonButton.isFocusable=false
+                        episodeList.addView(TextView(this).apply{
+                            text="Keine Staffeln gefunden.";textSize=16f;setTextColor(Color.LTGRAY)
+                        },params(-1,-2,12))
+                    }
                     val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(root)}
                     showAppPage(scroll)
                     visibleDetail=DetailRoute(seriesId,true)
                     restoreDetailState(DetailRoute(seriesId,true),scroll)
                 }
-            } catch(e:Exception){ runOnUiThread{failedRoute(ticket,"Serie"){suppressHistory=true;try{showSeries(seriesId)}finally{suppressHistory=false}}} }
+            } catch(e:Exception){ runOnUiThread{failedRoute(ticket,"Serie"){suppressHistory=true;try{showSeries(seriesId,followPlayback,playedItemHint)}finally{suppressHistory=false}}} }
         }
     }
 
@@ -3779,6 +3806,23 @@ class MainActivity : Activity() {
                 }
             }
             view.animate().scaleX(if(focused)1.025f else 1f).scaleY(if(focused)1.025f else 1f).setDuration(100).start()
+        }
+    }
+
+    private fun updateSeasonChoice(button:Button,selected:Boolean) {
+        button.isSelected=selected
+        button.background=glassBackground(selected,button.hasFocus()).apply {
+            if(selected && !button.hasFocus())setStroke(dp(2),VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
+        }
+        button.setTextColor(if(selected || button.hasFocus())Color.WHITE else VelarisDesign.color("muted",0xFFE0E0E8.toInt()))
+        button.typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
+
+    private fun seasonChoiceButton(label:String,click:()->Unit):Button=actionButton(label,false,click).apply {
+        updateSeasonChoice(this,false)
+        setOnFocusChangeListener{_,focused->
+            updateSeasonChoice(this,isSelected)
+            animate().scaleX(if(focused)1.025f else 1f).scaleY(if(focused)1.025f else 1f).setDuration(110).start()
         }
     }
 

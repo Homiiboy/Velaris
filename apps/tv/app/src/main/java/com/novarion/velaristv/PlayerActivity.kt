@@ -1437,6 +1437,9 @@ class PlayerActivity : Activity() {
         val confirmed = positionGuard.confirmedMs ?: return
         if (source.itemId != itemId || exo.currentMediaItem?.mediaId != itemId || positionGuard.itemId != itemId) return
         lastReportAt = elapsed()
+        // The returning series page can select the exact season immediately,
+        // even if Jellyfin has not yet acknowledged the final progress POST.
+        setResult(Activity.RESULT_OK,android.content.Intent().putExtra("last_played_item_id",source.itemId))
         TvPlaybackReporter.send(this,preloadAccount(),authorizationHeader().trim(),source,kind,
             confirmed,!exo.playWhenReady,exo.isCurrentMediaItemSeekable,reportSession)
     }
