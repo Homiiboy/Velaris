@@ -8,11 +8,11 @@
 
 Velaris ist eine plattformübergreifende Medienplattform mit Jellyfin-Clients für Fernseher, Smartphone und Browser sowie einem eigenständigen HDMI-Stick für lokale Offline-Medien.
 
-## Aktueller Stand · 29. Dezember 2026
+## Aktueller Stand · 30. Dezember 2026
 
 | Plattform | Version | Technik |
 | --- | --- | --- |
-| [Android TV / Google TV](apps/tv/README.md) | **5.0.2** | Kotlin / Media3 |
+| [Android TV / Google TV](apps/tv/README.md) | **5.1.0-alpha.1** | Kotlin / Media3 |
 | [Android / iOS](apps/mobile/README.md) | **5.0.0** | React Native / Expo |
 | [Web / iPhone-PWA](apps/web/README.md) | **5.0.0** | HTML / CSS / JavaScript |
 | [Velaris HDMI Stick](apps/hdmi-stick/README.md) | **1.0.0** | Linux / Python / Tkinter / mpv |
@@ -31,7 +31,11 @@ Die exakt abgenommene interaktive Designreferenz liegt unter [design-lab/5.0](de
 
 `node scripts/check-palettes.cjs` prüft die Farbwerte gegen den abgenommenen Prototyp, Kontrast, Auswahl-Persistenz und Deployment-Dateien. Die nativen Builds und die Geräteabnahme erfolgen separat.
 
-## TV – Navigation und Wiedergabe in 5.0.2
+## Velaris 5.1 – Performance Engine (TV Alpha 1)
+
+Die erste TV-Entwicklungsstufe ersetzt den vollständigen Neuaufbau der Startseite durch priorisierte, unabhängige Reihen, begrenzt das Laden von Bildern auf den sichtbaren und nahen Bereich und verwendet einen sitzungsgebundenen Kurzzeitcache. Die bestehende Cinema-Oberfläche und die Player-Logik bleiben unverändert. [Technische Beschreibung und Geräte-Messplan](apps/tv/PERFORMANCE.md). Web/PWA, Smartphone und HDMI-Stick bleiben in dieser Stufe unverändert.
+
+## TV – Navigation und Wiedergabe seit 5.0.2
 
 - Die Kategorienavigation zeigt vollständige Schaltflächen und unterstützt die Fernbedienung mit eigenen Seitenpfeilen.
 - Filme, Serien, Anime und Anime Filme bieten eine kompakte Glass-Genre-Auswahl.

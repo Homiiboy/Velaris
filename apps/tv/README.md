@@ -4,7 +4,15 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.0.2**, versionCode 22.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.1**, versionCode 23.
+
+## Performance Engine – Alpha 1
+
+- Startseitenreihen laden unabhängig und werden einzeln ergänzt, ohne bereits eingeblendete Reihen erneut zu erzeugen.
+- Eigene priorisierte Katalog- und Bildworker, sitzungsisolierter Menücache und bedarfsgerechte Poster-Auflösung.
+- Sichtbare beziehungsweise nahe Poster werden zuerst geladen; Artwork-Cache im RAM und begrenzter, altersbasierter Plattencache.
+- Profilwechsel, Navigation und Wiedergabefortschritt bleiben berücksichtigt. Die endgültige TV-Geräteabnahme steht aus.
+- [Benchmark-Verfahren, technische Entscheidungen und nächste Phasen](PERFORMANCE.md).
 
 ## Cinema 5.0
 
@@ -84,11 +92,11 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.0.2 / 22 |
+| Version / Code | 5.1.0-alpha.1 / 23 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 
-Die [Android TV CI für 5.0.0](https://github.com/Homiiboy/Velaris/actions/runs/52327321334) war am 28. Dezember 2026 erfolgreich. Die Abnahme auf einem echten Fernseher steht aus.
+Die [Android TV CI für 5.0.2](https://github.com/Homiiboy/Velaris/actions/runs/52722155570) war am 30. Dezember 2026 erfolgreich. Die Abnahme auf einem echten Fernseher steht aus.
 
 [Zur Projektübersicht](../../README.md)
 

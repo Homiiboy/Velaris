@@ -36,17 +36,27 @@ class MainActivity : Activity() {
     }
     private val clientVersion by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown" }
     private val io = Executors.newFixedThreadPool(6)
-    // Image decoding and downloading must never block Jellyfin catalog requests.
-    private val imageIo = Executors.newFixedThreadPool(4)
-    private val imageCacheMaxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).coerceIn(12L * 1024L, 48L * 1024L).toInt()
-    private val imageCache = object: android.util.LruCache<String,android.graphics.Bitmap>(imageCacheMaxKb) {
-        override fun sizeOf(key:String, value:android.graphics.Bitmap):Int = (value.byteCount / 1024).coerceAtLeast(1)
-    }
-    // Every card requesting the same artwork must be updated when one fetch finishes.
-    private val pendingImages = mutableMapOf<String,MutableList<ImageView>>()
+    // The catalog pool never waits on its own workers. Home has a small,
+    // independent pool so browsing/details remain responsive during warmup.
+    private val homeIo = Executors.newFixedThreadPool(3)
+    private val imageIo = Executors.newFixedThreadPool(2) // shared Jellyfin profile images
+    private val homeCache = TvHomeCache<List<JSONObject>>({ android.os.SystemClock.elapsedRealtime() })
+    private val homeTasks = mutableListOf<java.util.concurrent.Future<*>>()
+    private var homeGeneration = 0L
     private var server = ""
     private var token = ""
     private var userId = ""
+    private var cachedCatalogSession: TvCatalogSession? = null
+    private fun catalogSession(): TvCatalogSession {
+        val old = cachedCatalogSession
+        if(old != null && old.server == server && old.user == userId && old.token == token) return old
+        return TvCatalogSession(server, userId, token).also { cachedCatalogSession = it }
+    }
+    private val artwork by lazy {
+        TvArtworkLoader(this, { catalogSession() }, {
+            prefs.getBoolean("ui_animations", true) && android.animation.ValueAnimator.areAnimatorsEnabled()
+        })
+    }
     private var homeRoot: LinearLayout? = null
     private var homeVisible = false
     private var activeSection = "Start"
@@ -98,6 +108,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if(requestCode != playbackRequestCode) return
+        homeCache.clear()
         val section=playbackReturnSection ?: return
         val collection=playbackReturnCollection
         val item=playbackReturnItem
@@ -203,15 +214,25 @@ class MainActivity : Activity() {
             }
             else -> showProfiles(true)
         }
+        artwork.start()
         if (savedInstanceState == null) showStartupIntro()
     }
 
-    override fun onDestroy() { finishStartupIntro(); destroyed = true; io.shutdownNow(); imageIo.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() {
+        finishStartupIntro()
+        destroyed = true
+        cancelHomeLoad()
+        homeIo.shutdownNow()
+        artwork.close()
+        imageIo.shutdownNow()
+        io.shutdownNow()
+        super.onDestroy()
+    }
 
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
-        if(level >= TRIM_MEMORY_BACKGROUND) imageCache.evictAll()
-        else if(level >= TRIM_MEMORY_RUNNING_LOW) imageCache.trimToSize(imageCacheMaxKb / 2)
+        if(level >= TRIM_MEMORY_BACKGROUND) { artwork.trim(true); homeCache.clear() }
+        else if(level >= TRIM_MEMORY_RUNNING_LOW) artwork.trim(false)
     }
 
     override fun onBackPressed() {
@@ -500,7 +521,7 @@ class MainActivity : Activity() {
             addUpdateListener{shell.alpha=it.animatedValue as Float}
         }
         shell.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v:View){pulse.start()}
+            override fun onViewAttachedToWindow(v:View){if(prefs.getBoolean("ui_animations",true) && android.animation.ValueAnimator.areAnimatorsEnabled())pulse.start()}
             override fun onViewDetachedFromWindow(v:View){pulse.cancel()}
         })
         return shell
@@ -518,7 +539,13 @@ class MainActivity : Activity() {
             clipToPadding=false
         }
         homeRoot=content
-        content.addView(premiumLoadingScene(home=true),LinearLayout.LayoutParams(-1,-2))
+        content.addView(premiumLoadingScene(home=true))
+        content.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) {}
+            override fun onViewDetachedFromWindow(v:View) {
+                if(homeRoot===content)cancelHomeLoad()
+            }
+        })
         val scroll=ScrollView(this).apply {
             isVerticalScrollBarEnabled=false
             clipChildren=false;clipToPadding=false
@@ -535,7 +562,7 @@ class MainActivity : Activity() {
         }
         setContentView(screen)
         homeVisible=true
-        loadHome()
+        content.post { if(!destroyed && homeRoot===content && content.isAttachedToWindow)loadHome() }
     }
 
     private fun playRandomMovie() {
@@ -553,138 +580,231 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadHome() {
-        val requestRoot=homeRoot?:return
-        io.execute {
-            try {
-                fun async(path:String)=java.util.concurrent.CompletableFuture.supplyAsync({ items(path) },io)
-                val resumeF=async("/Users/$userId/Items/Resume?Limit=12&Fields=PrimaryImageAspectRatio,Overview,RunTimeTicks&MediaTypes=Video")
-                val latestF=async("/Users/$userId/Items/Latest?Limit=18&Fields=PrimaryImageAspectRatio,Overview,PremiereDate&IncludeItemTypes=Movie,Series")
-                val favoritesF=async("/Users/$userId/Items?Recursive=true&Limit=18&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
-                val recommendedF=async("/Users/$userId/Items?Recursive=true&Limit=18&SortBy=CommunityRating,DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsNotFolder&Fields=PrimaryImageAspectRatio,CommunityRating")
-                val topTenF=async("/Users/$userId/Items?Recursive=true&Limit=10&SortBy=CommunityRating&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsNotFolder&Fields=PrimaryImageAspectRatio,CommunityRating")
-                val actionF=async("/Users/$userId/Items?Recursive=true&Limit=18&Genres=Action&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
-                val comedyF=async("/Users/$userId/Items?Recursive=true&Limit=18&Genres=Comedy&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
-                val sciFiF=async("/Users/$userId/Items?Recursive=true&Limit=18&Genres=Science%20Fiction&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio")
-                val replayF=async("/Users/$userId/Items?Recursive=true&Limit=18&SortBy=DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsPlayed&Fields=PrimaryImageAspectRatio")
-                val watchedF=async("/Users/$userId/Items?Recursive=true&Limit=1&SortBy=DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsPlayed&Fields=PrimaryImageAspectRatio")
-                // First useful content should not wait for all ten independent
-                // recommendation queries. Render the latest items as soon as possible.
-                val quickLatest=runCatching {
-                    latestF.get(1800,java.util.concurrent.TimeUnit.MILLISECONDS)
-                }.getOrDefault(emptyList())
-                if(quickLatest.isNotEmpty())runOnUiThread {
-                    if(!destroyed && homeRoot===requestRoot && requestRoot.isAttachedToWindow) {
-                        requestRoot.animate().cancel()
-                        requestRoot.removeAllViews()
-                        requestRoot.tag="velaris_fast_home_preview"
-                        addHeroCarousel(quickLatest.take(5))
-                        addRow("Kürzlich hinzugefügt",quickLatest.take(12))
-                        requestRoot.alpha=1f
-                    }
-                }
-                val resume=resumeF.get(); val latest=latestF.get(); val favorites=favoritesF.get()
-                val recommended=recommendedF.get(); val topTen=topTenF.get(); val action=actionF.get()
-                val comedy=comedyF.get(); val sciFi=sciFiF.get(); val replay=replayF.get(); val watched=watchedF.get()
-                val becauseTitle=watched.firstOrNull()?.optString("Name").orEmpty()
-                val because=watched.firstOrNull()?.optString("Id")?.takeIf{it.isNotBlank()}?.let{watchedId->
-                    runCatching{items("/Items/$watchedId/Similar?UserId=$userId&Limit=18&Fields=PrimaryImageAspectRatio,CommunityRating")}.getOrDefault(emptyList())
-                }?:emptyList()
-                runOnUiThread {
-                    if(destroyed || homeRoot!==requestRoot || !requestRoot.isAttachedToWindow)
-                        return@runOnUiThread
-                    requestRoot.animate().cancel()
-                    val hadPreview=requestRoot.tag=="velaris_fast_home_preview"
-                    val focusedTag=if(hadPreview)requestRoot.findFocus()?.tag else null
-                    if(!hadPreview)requestRoot.alpha=0f
-                    requestRoot.tag=null
-                    requestRoot.removeAllViews()
-                    addHeroCarousel((latest+recommended).distinctBy{it.optString("Id")}.take(5))
-                    val randomButton=actionButton("🎲  Zufälliger Film",false){playRandomMovie()}
-                    requestRoot.addView(randomButton,LinearLayout.LayoutParams(dp(255),dp(54)).apply {
-                        leftMargin=dp(52);topMargin=dp(7);bottomMargin=dp(12)
-                    })
-                    val unwatched=latest.filter{it.optJSONObject("UserData")?.optBoolean("Played",false)!=true}
-                    val popular=(latest+recommended).distinctBy{it.optString("Id")}
-                        .filter{it.optDouble("CommunityRating",0.0)>0}
-                        .sortedByDescending{it.optDouble("CommunityRating",0.0)}
-                    val hiddenGems=latest.filter {
-                        it.optJSONObject("UserData")?.optBoolean("Played",false)!=true &&
-                            it.optDouble("CommunityRating",0.0)>=7.0
-                    }
-                    val shortFilms=latest.filter {
-                        it.optString("Type")=="Movie" &&
-                            it.optLong("RunTimeTicks",0L) in 1..60_000_000_000L
-                    }
-                    val upcoming=latest.filter {
-                        val date=it.optString("PremiereDate").take(10)
-                        date.length==10 && date>java.time.LocalDate.now().toString()
-                    }
-                    val rowData=mapOf(
-                        "topTen" to topTen,"resume" to resume,"favorites" to favorites,
-                        "because" to because,"latest" to latest,"recommended" to recommended,
-                        "movieNight" to recommended.filter{it.optString("Type")=="Movie"},
-                        "unwatched" to unwatched,"upcoming" to upcoming,
-                        "popular" to popular,"hiddenGems" to hiddenGems,
-                        "short" to shortFilms,"action" to action,"comedy" to comedy,
-                        "scifi" to sciFi,"replay" to replay
-                    )
-                    val hiddenRows=prefs.getStringSet("hidden_home_rows_$userId",emptySet<String>()).orEmpty()
-                    savedHomeOrder().filterNot{it in hiddenRows}.forEach { key ->
-                        val data=rowData[key].orEmpty()
-                        if(data.isNotEmpty() && !(key=="because" && becauseTitle.isBlank())) {
-                            val title=if(key=="because")"Weil du „$becauseTitle“ gesehen hast"
-                                else homeRowKeys().firstOrNull{it.first==key}?.second ?:key
-                            when(key) {
-                                "topTen" -> addRankedRow(title,data)
-                                "resume" -> addContinueRow(data)
-                                else -> addRow(title,data)
-                            }
-                        }
-                    }
-                    if(!hadPreview)requestRoot.animate().alpha(1f).setDuration(280).start()
-                    else requestRoot.alpha=1f
-                    if(hadPreview&&focusedTag is String) {
-                        requestRoot.post { if(requestRoot.isAttachedToWindow)
-                            requestRoot.findViewWithTag<View>(focusedTag)?.requestFocus() }
-                    }
-                    val focusId=restoreMediaFocusId
-                    if(focusId.isNotBlank()) {
-                        restoreMediaFocusId=""
-                        requestRoot.post {
-                            if(requestRoot.isAttachedToWindow) {
-                                requestRoot.findViewWithTag<View>("velaris_media_$focusId")?.requestFocus()
-                            }
-                        }
-                    }
-                }
-            } catch(e:Exception) { runOnUiThread {
-                if(destroyed || homeRoot!==requestRoot || !requestRoot.isAttachedToWindow)
-                    return@runOnUiThread
-                requestRoot.animate().cancel()
-                requestRoot.alpha=1f
-                requestRoot.removeAllViews()
-                requestRoot.addView(TextView(this).apply {
-                    text="Velaris konnte den Server gerade nicht erreichen."
-                    textSize=22f;typeface=Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE);setPadding(dp(52),dp(72),dp(52),dp(18))
-                })
-                requestRoot.addView(TextView(this).apply{
-                    text="Prüfe deine Jellyfin-Verbindung und versuche es erneut."
-                    textSize=17f;setTextColor(VelarisDesign.color("muted",0xFFB9B9C3.toInt()))
-                    setPadding(dp(52),0,dp(52),dp(18))
-                })
-                requestRoot.addView(button("Erneut versuchen"){
-                    requestRoot.removeAllViews()
-                    requestRoot.addView(premiumLoadingScene(home=true))
-                    loadHome()
-                },LinearLayout.LayoutParams(dp(250),dp(54)).apply{leftMargin=dp(52)})
-            }}
-        }
+    private fun cancelHomeLoad() {
+        homeGeneration++
+        homeTasks.forEach { it.cancel(true) }
+        homeTasks.clear()
     }
 
-    private fun items(path: String): List<JSONObject> {
-        val json=request(path)
+    private fun withHomeTarget(target: LinearLayout, block: () -> Unit) {
+        val previous = homeRoot
+        homeRoot = target
+        try { block() } finally { homeRoot = previous }
+    }
+
+    private fun rowSkeleton(key: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        addView(sectionTitle(homeRowKeys().firstOrNull { it.first == key }?.second.orEmpty()))
+        val normalWidth = ((resources.configuration.screenWidthDp-52-56-16*4)/4).coerceAtLeast(120)
+        val height = when(key) { "resume" -> 343; "topTen" -> 332; else -> ((normalWidth-8)*3)/2 + 132 }
+        val tileW = when(key) { "resume" -> 310; "topTen" -> 160; else -> normalWidth-8 }
+        val tileH = when(key) { "resume" -> 174; "topTen" -> 234; else -> (tileW*3)/2 }
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(52),dp(12),dp(56),0)
+            repeat(if(key=="resume")3 else 4) {
+                addView(View(this@MainActivity).apply {
+                    background = GradientDrawable().apply {
+                        setColor(VelarisDesign.color("surfaceAlt",0xFF292633.toInt()))
+                        cornerRadius = dp(10).toFloat()
+                    }
+                },LinearLayout.LayoutParams(dp(tileW),dp(tileH)).apply { marginEnd = dp(16) })
+            }
+        },LinearLayout.LayoutParams(-1,dp(height)))
+    }
+
+    private fun loadHome() {
+        val root = homeRoot ?: return
+        if(!root.isAttachedToWindow)return
+        cancelHomeLoad()
+        val generation = homeGeneration
+        val account = catalogSession()
+        val started = android.os.SystemClock.elapsedRealtime()
+        val hidden = prefs.getStringSet("hidden_home_rows_$userId",emptySet<String>()).orEmpty()
+        val order = savedHomeOrder().filterNot { it in hidden }
+        val queryOrder = TvPerformancePolicy.queryOrder(order)
+        val labels = homeRowKeys().toMap()
+        val results = mutableMapOf<String,List<JSONObject>>()
+        val failed = mutableSetOf<String>()
+        val rendered = mutableSetOf<String>()
+        val slots = linkedMapOf<String,LinearLayout>()
+        val loading = premiumLoadingScene(home=true)
+        val heroSlot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false }
+        val footer = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        var heroReady = false
+        var firstUseful = false
+        var becauseTitle = ""
+        fun active() = !destroyed && homeGeneration == generation && homeRoot === root &&
+            root.isAttachedToWindow && catalogSession() == account
+        fun metric(event: String) {
+            android.util.Log.i("VelarisPerf","home $event ${android.os.SystemClock.elapsedRealtime()-started}ms")
+        }
+        fun useful() { if(!firstUseful) { firstUseful=true; metric("first_content") } }
+        // Build the shell exactly once. Stable per-row containers preserve the
+        // remote focus and scroll state; completed rows never get removed.
+        root.removeAllViews()
+        root.addView(heroSlot,LinearLayout.LayoutParams(-1,-2))
+        heroSlot.addView(loading,LinearLayout.LayoutParams(-1,dp(560)))
+        val randomButton=actionButton("🎲  Zufälliger Film",false){playRandomMovie()}
+        root.addView(randomButton,LinearLayout.LayoutParams(dp(255),dp(54)).apply {
+            leftMargin=dp(52);topMargin=dp(7);bottomMargin=dp(12)
+        })
+        order.forEach { key ->
+            val slot=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false
+                addView(rowSkeleton(key))
+            }
+            slots[key]=slot
+            root.addView(slot,LinearLayout.LayoutParams(-1,-2))
+        }
+        root.addView(footer)
+        root.alpha=1f
+
+        fun fillReady() {
+            if(!active()) return
+            val latest=results["latest"].orEmpty()
+            val recommended=results["recommended"].orEmpty()
+            // Keep the first real hero mounted, even when slower requests finish.
+            if(!heroReady && (latest.isNotEmpty() || recommended.isNotEmpty() || ("latest" in results && "recommended" in results))) {
+                val hero=(latest+recommended).distinctBy{it.optString("Id")}.take(5)
+                if(hero.isNotEmpty() || "recommended" in results) {
+                    heroReady=true
+                    heroSlot.removeAllViews()
+                    if(hero.isNotEmpty()) {
+                        withHomeTarget(heroSlot){addHeroCarousel(hero)}
+                        useful(); metric("hero")
+                    } else heroSlot.visibility=View.GONE
+                }
+            }
+            val ready=TvPerformancePolicy.readyRows(order,results.keys,rendered)
+            // Post only one row construction per frame instead of creating
+            // hundreds of focusable views in one main-thread callback.
+            if(ready.isNotEmpty()) {
+                val key=ready.first()
+                rendered.add(key)
+                val data=when(key) {
+                    "movieNight" -> recommended.filter{it.optString("Type")=="Movie"}
+                    "unwatched" -> latest.filter{it.optJSONObject("UserData")?.optBoolean("Played",false)!=true}
+                    "popular" -> (latest+recommended).distinctBy{it.optString("Id")}
+                        .filter{it.optDouble("CommunityRating",0.0)>0}.sortedByDescending{it.optDouble("CommunityRating",0.0)}
+                    "hiddenGems" -> latest.filter{it.optJSONObject("UserData")?.optBoolean("Played",false)!=true && it.optDouble("CommunityRating",0.0)>=7.0}
+                    "short" -> latest.filter{it.optString("Type")=="Movie" && it.optLong("RunTimeTicks",0L) in 1..60_000_000_000L}
+                    "upcoming" -> latest.filter{it.optString("PremiereDate").take(10).let { date ->
+                        date.length==10 && date>java.time.LocalDate.now().toString() }}
+                    else -> results[key].orEmpty()
+                }
+                val slot=slots.getValue(key)
+                // Never re-create a focused row; compensate for empty or shorter
+                // rows inserted above the user's existing focus where necessary.
+                val focus=root.findFocus()
+                val before=IntArray(2)
+                if(focus!=null)focus.getLocationInWindow(before)
+                slot.removeAllViews()
+                if(data.isNotEmpty() && (key!="because" || becauseTitle.isNotBlank())) {
+                    val title=if(key=="because")"Weil du „$becauseTitle“ gesehen hast" else labels[key] ?: key
+                    withHomeTarget(slot) {
+                        when(key) {
+                            "topTen" -> addRankedRow(title,data)
+                            "resume" -> addContinueRow(data)
+                            else -> addRow(title,data)
+                        }
+                    }
+                    if(slot.childCount>0) useful() else slot.visibility=View.GONE
+                } else slot.visibility=View.GONE
+                val focusId=restoreMediaFocusId
+                if(focusId.isNotBlank()) {
+                    val target=slot.findViewWithTag<View>("velaris_media_$focusId")
+                    if(target!=null) {
+                        restoreMediaFocusId=""
+                        target.post{if(active() && target.isAttachedToWindow)target.requestFocus()}
+                    }
+                } else if(focus!=null) root.post {
+                    if(active() && focus.isAttachedToWindow && focus.hasFocus()) {
+                        val after=IntArray(2);focus.getLocationInWindow(after)
+                        val delta=after[1]-before[1]
+                        // Only compensate when the changed slot was above the focus.
+                        if(delta!=0 && focus.parent!==slot)(root.parent as? ScrollView)?.scrollBy(0,delta)
+                    }
+                }
+            }
+            if(rendered.size==order.size && queryOrder.all{it in results}) {
+                if(!heroReady){heroSlot.removeAllViews();heroSlot.visibility=View.GONE;heroReady=true}
+                if(failed.isNotEmpty() && footer.childCount==0) {
+                    footer.addView(TextView(this).apply {
+                        text=if(firstUseful)"Einige Reihen konnten nicht geladen werden." else "Velaris konnte den Server gerade nicht erreichen."
+                        textSize=19f;setTextColor(Color.WHITE);setPadding(dp(52),dp(24),dp(52),dp(12))
+                    })
+                    footer.addView(button("Erneut versuchen"){loadHome()},
+                        LinearLayout.LayoutParams(dp(250),dp(54)).apply{leftMargin=dp(52)})
+                }
+                metric("complete errors=${failed.size}")
+            }
+        }
+        // Coalesce overlapping completions; at most one new row per display frame.
+        var framePending=false
+        fun scheduleRender() {
+            if(framePending || !active()) return
+            framePending=true
+            root.postOnAnimation {
+                framePending=false
+                if(active()) {
+                    fillReady()
+                    if(TvPerformancePolicy.readyRows(order,results.keys,rendered).isNotEmpty())scheduleRender()
+                }
+            }
+        }
+        val user=account.user
+        val paths=mapOf(
+            "resume" to "/Users/$user/Items/Resume?Limit=12&Fields=PrimaryImageAspectRatio,Overview,RunTimeTicks&MediaTypes=Video",
+            "latest" to "/Users/$user/Items/Latest?Limit=18&Fields=PrimaryImageAspectRatio,Overview,PremiereDate&IncludeItemTypes=Movie,Series",
+            "favorites" to "/Users/$user/Items?Recursive=true&Limit=18&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio",
+            "recommended" to "/Users/$user/Items?Recursive=true&Limit=18&SortBy=CommunityRating,DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsNotFolder&Fields=PrimaryImageAspectRatio,CommunityRating",
+            "topTen" to "/Users/$user/Items?Recursive=true&Limit=10&SortBy=CommunityRating&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsNotFolder&Fields=PrimaryImageAspectRatio,CommunityRating",
+            "action" to "/Users/$user/Items?Recursive=true&Limit=18&Genres=Action&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio",
+            "comedy" to "/Users/$user/Items?Recursive=true&Limit=18&Genres=Comedy&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio",
+            "scifi" to "/Users/$user/Items?Recursive=true&Limit=18&Genres=Science%20Fiction&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio",
+            "replay" to "/Users/$user/Items?Recursive=true&Limit=18&SortBy=DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsPlayed&Fields=PrimaryImageAspectRatio"
+        )
+        for(key in queryOrder) {
+            val cached=homeCache.get(account.scope,key)
+            if(cached!=null) {
+                results[key]=cached
+                metric("cache_$key")
+                continue
+            }
+            homeTasks.add(homeIo.submit {
+                var watchedTitle=""
+                val result=runCatching {
+                    if(Thread.currentThread().isInterrupted)throw InterruptedException()
+                    if(key=="because") {
+                        val watched=items("/Users/$user/Items?Recursive=true&Limit=1&SortBy=DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsPlayed&Fields=PrimaryImageAspectRatio",account)
+                        val first=watched.firstOrNull()
+                        watchedTitle=first?.optString("Name").orEmpty()
+                        val id=first?.optString("Id").orEmpty()
+                        if(id.isBlank())emptyList() else items("/Items/$id/Similar?UserId=$user&Limit=18&Fields=PrimaryImageAspectRatio,CommunityRating",account)
+                    } else items(paths.getValue(key),account)
+                }
+                runOnUiThread {
+                    if(!active())return@runOnUiThread
+                    if(result.isFailure) {
+                        failed.add(key)
+                        if(result.exceptionOrNull() is SecurityException)homeCache.clear()
+                    }
+                    val data=result.getOrDefault(emptyList())
+                    if(result.isSuccess)homeCache.put(account.scope,key,data)
+                    if(key=="because")becauseTitle=watchedTitle
+                    results[key]=data
+                    metric("query_$key")
+                    scheduleRender()
+                }
+            })
+        }
+        scheduleRender()
+    }
+
+    private fun items(path: String, account:TvCatalogSession?=null): List<JSONObject> {
+        val json=request(path,account=account)
         val arr=if(json.has("Items")) json.getJSONArray("Items") else json.optJSONArray("array")
         val out=mutableListOf<JSONObject>()
         if(arr!=null) for(i in 0 until arr.length()) out.add(arr.getJSONObject(i))
@@ -1146,6 +1266,7 @@ class MainActivity : Activity() {
                 },FrameLayout.LayoutParams(-1,dp(4),Gravity.BOTTOM)
             )
             val card=LinearLayout(this).apply {
+                tag="velaris_media_$id"
                 orientation=LinearLayout.VERTICAL;isFocusable=true;isClickable=true
                 clipChildren=false;clipToPadding=false
                 setPadding(dp(3),dp(3),dp(3),dp(3))
@@ -2608,6 +2729,7 @@ class MainActivity : Activity() {
             toast("Bitte dieses Jellyfin-Profil erneut anmelden")
             return
         }
+        homeCache.clear()
         server=nextServer;userId=nextUser;token=nextToken
         prefs.edit().putString("server_url",server).putString("user_id",userId)
             .putString("access_token",token)
@@ -3073,7 +3195,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 request("/Users/$userId/PlayedItems/$id", if(played) "POST" else "DELETE")
-                runOnUiThread { toast(if(played) "Als gesehen markiert" else "Als ungesehen markiert"); done() }
+                runOnUiThread { homeCache.clear(); toast(if(played) "Als gesehen markiert" else "Als ungesehen markiert"); done() }
             } catch(e:Exception) { runOnUiThread { toast("Wiedergabestatus konnte nicht geändert werden") } }
         }
     }
@@ -3083,7 +3205,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 request("/Users/$userId/FavoriteItems/$id", if(favorite) "POST" else "DELETE")
-                runOnUiThread { toast(if(favorite) "Zu Meine Liste hinzugefügt" else "Aus Meine Liste entfernt"); done() }
+                runOnUiThread { homeCache.clear(); toast(if(favorite) "Zu Meine Liste hinzugefügt" else "Aus Meine Liste entfernt"); done() }
             } catch(e:Exception) { runOnUiThread { toast("Meine Liste konnte nicht geändert werden") } }
         }
     }
@@ -3107,89 +3229,22 @@ class MainActivity : Activity() {
     }
 
     private fun loadImage(view:ImageView,id:String,type:String,width:Int) {
-        if(id.isBlank() || server.isBlank() || token.isBlank()) return
-        val cacheKey="$id:$type:$width"
-        imageCache.get(cacheKey)?.let { view.setImageBitmap(it); return }
-        view.clipToOutline=true
-        view.outlineProvider=object:android.view.ViewOutlineProvider() {
-            override fun getOutline(v:View,outline:android.graphics.Outline) {
-                outline.setRoundRect(0,0,v.width.coerceAtLeast(1),v.height.coerceAtLeast(1),dp(10).toFloat())
-            }
-        }
-        val disk=java.io.File(cacheDir,"img_"+cacheKey.hashCode().toUInt().toString(16)+".jpg")
-        val shouldFetch=synchronized(pendingImages) {
-            val waiting=pendingImages[cacheKey]
-            if(waiting!=null){waiting.add(view);false}
-            else{pendingImages[cacheKey]=mutableListOf(view);true}
-        }
-        if(!shouldFetch)return
-        imageIo.execute {
-            try {
-                // Decoding a cached JPEG on the main thread can freeze D-pad focus.
-                if(disk.exists()) {
-                    val cached=runCatching{android.graphics.BitmapFactory.decodeFile(disk.absolutePath)}.getOrNull()
-                    if(cached!=null) {
-                        imageCache.put(cacheKey,cached)
-                        val waiting=synchronized(pendingImages){pendingImages[cacheKey]?.toList().orEmpty()}
-                        runOnUiThread {
-                            if(!isFinishing&&!isDestroyed)waiting.filter{it.isAttachedToWindow}
-                                .forEach{it.setImageBitmap(cached)}
-                        }
-                        return@execute
-                    } else disk.delete()
-                }
-                val conn=URL("$server/Items/$id/Images/$type?maxWidth=$width&quality=82").openConnection() as HttpURLConnection
-                conn.setRequestProperty("X-Emby-Token",token); conn.connectTimeout=4500; conn.readTimeout=7000
-                try {
-                    if(conn.responseCode in 200..299) {
-                        val bytes=conn.inputStream.use{it.readBytes()}
-                        val bmp=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-                        if(bmp!=null && !destroyed) {
-                            imageCache.put(cacheKey,bmp)
-                            runCatching{disk.writeBytes(bytes)}
-                            val waiting=synchronized(pendingImages){pendingImages[cacheKey]?.toList().orEmpty()}
-                            runOnUiThread{
-                                if(!isFinishing&&!isDestroyed)waiting.forEach{image->
-                                    image.animate().cancel()
-                                    val visible=image.isAttachedToWindow
-                                    if(visible)image.alpha=0f
-                                    image.setImageBitmap(bmp)
-                                    if(visible)image.animate().alpha(1f)
-                                        .setDuration(260).start()
-                                }
-                            }
-                        }
-                    }
-                } finally { conn.disconnect() }
-            } catch(_:Exception) {} finally {
-                synchronized(pendingImages){pendingImages.remove(cacheKey)}
-            }
-        }
+        artwork.request(view,id,type,width)
     }
 
     private fun loadImageWithFallback(view:ImageView,id:String,type:String,width:Int,onMissing:()->Unit) {
-        if(id.isBlank() || server.isBlank() || token.isBlank()) return onMissing()
-        imageIo.execute {
-            try {
-                val conn=URL("$server/Items/$id/Images/$type?maxWidth=$width&quality=92").openConnection() as HttpURLConnection
-                try {
-                    conn.setRequestProperty("X-Emby-Token",token);conn.connectTimeout=5000;conn.readTimeout=7000
-                    if(conn.responseCode in 200..299) {
-                        val bmp=conn.inputStream.use{android.graphics.BitmapFactory.decodeStream(it)}
-                        runOnUiThread{if(bmp!=null){view.visibility=View.VISIBLE;view.setImageBitmap(bmp)}else onMissing()}
-                    } else runOnUiThread{onMissing()}
-                } finally {conn.disconnect()}
-            } catch(_:Exception){runOnUiThread{onMissing()}}
-        }
+        artwork.request(view,id,type,width,onMissing)
     }
 
-    private fun request(path:String, method:String="GET", body:String?=null, auth:Boolean=true):JSONObject {
-        if(server.isBlank()) throw IllegalStateException("Kein Server konfiguriert")
-        val conn=URL(server+path).openConnection() as HttpURLConnection
+    private fun request(path:String, method:String="GET", body:String?=null, auth:Boolean=true, account:TvCatalogSession?=null):JSONObject {
+        val origin=account?.server ?: server
+        val access=account?.token ?: token
+        if(origin.isBlank()) throw IllegalStateException("Kein Server konfiguriert")
+        val conn=URL(origin+path).openConnection() as HttpURLConnection
         try {
             conn.requestMethod=method; conn.connectTimeout=8000; conn.readTimeout=12000
             conn.setRequestProperty("Accept","application/json")
-            conn.setRequestProperty("Authorization", """MediaBrowser Client="Velaris TV", Device="Android TV", DeviceId="$deviceId", Version="$clientVersion"${if(auth && token.isNotBlank()) ", Token=\"$token\"" else ""}""")
+            conn.setRequestProperty("Authorization", """MediaBrowser Client="Velaris TV", Device="Android TV", DeviceId="$deviceId", Version="$clientVersion"${if(auth && access.isNotBlank()) ", Token=\"$access\"" else ""}""")
             if(body!=null){ conn.doOutput=true; conn.setRequestProperty("Content-Type","application/json"); conn.outputStream.use{it.write(body.toByteArray())} }
             val code=conn.responseCode
             val text=(if(code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty()
@@ -3227,7 +3282,7 @@ class MainActivity : Activity() {
         val homeRows=settingsCard("▤","Startseite anpassen","Reihen einblenden, ausblenden und sortieren"){showHomeRowSettings()}
         val profiles=settingsCard("●","Profile","Profile verwalten und wechseln"){showProfiles()}
         val serverCard=settingsCard("◉","Server",server.ifBlank{"Nicht verbunden"}){clearConnection();showServer()}
-        val logout=settingsCard("↪","Abmelden","Jellyfin-Sitzung auf diesem TV beenden"){token="";userId="";prefs.edit().remove("access_token").remove("user_id").apply();showLogin()}
+        val logout=settingsCard("↪","Abmelden","Jellyfin-Sitzung auf diesem TV beenden"){homeCache.clear();cancelHomeLoad();token="";userId="";prefs.edit().remove("access_token").remove("user_id").apply();showLogin()}
         listOf(playback,appearance,homeRows,profiles,serverCard,logout).forEach{root.addView(it,LinearLayout.LayoutParams(-1,dp(86)).apply{bottomMargin=dp(12)})}
         val page=ScrollView(this).apply {
             isVerticalScrollBarEnabled=false
@@ -3412,6 +3467,8 @@ class MainActivity : Activity() {
 
 
     private fun clearConnection(){
+        homeCache.clear()
+        cancelHomeLoad()
         server="";token="";userId=""
         prefs.edit().remove("server_url").remove("access_token").remove("user_id")
             .remove("active_profile_name").remove("active_profile_avatar").apply()
