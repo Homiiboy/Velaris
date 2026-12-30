@@ -48,6 +48,17 @@ check(mobileCategories.includes("key:'favorites',href:'/favorites'") && mobileTa
 check(mobileTabs.includes('name="categories"') && !mobileHeader.includes('categoryTrigger') && !mobileHeader.includes('categoriesOpen'), 'Native categories must use bottom navigation only');
 check(text('apps/mobile/app/favorites.tsx').includes('getFavorites(session)'), 'Native My List route missing');
 check(mobileHome.includes("alignItems: 'flex-start', width:'100%'"),'Mobile hero must align with PWA');
+// Glass playback buttons must not inherit the dark solid-accent text token.
+const cinemaStyles=text('apps/web/cinema.css');
+check(/\.shell \.hero-copy \.actions button\[data-hero-action="play"\],\s*\.shell \.detail-actions button\.detail-play\s*\{\s*color:\s*#fff\s*!important\s*\}/i.test(cinemaStyles),
+  'Web/PWA glass playback buttons must use white text');
+const mobileDetails=text('apps/mobile/app/details/[id].tsx');
+for(const [screen,source] of [['hero',mobileHome],['details',mobileDetails]]){
+  check(/playText\s*:\s*\{[^}]*color:\s*['"]#FFFFFF['"]/i.test(source) &&
+    /<PlayGlyph\b[^>]*color="#FFFFFF"/i.test(source),
+    'Smartphone '+screen+' playback label and icon must be white');
+}
+
 const navStart=tvMain.indexOf('val destinations=listOf<Pair<String,()->Unit>>(');
 const navEnd=tvMain.indexOf('val box=LinearLayout',navStart);
 const tvNavSection=navStart>=0 && navEnd>navStart ? tvMain.slice(navStart,navEnd) : '';

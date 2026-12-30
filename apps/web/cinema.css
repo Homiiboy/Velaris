@@ -22,6 +22,9 @@ body,.shell,.page,.details-screen,.auth-wrap,.profiles-screen{background:var(--b
 .auth,.profile-editor,.p8-panel,.p8-option,.p9-settings-panel,.velaris-category-panel,.velaris-category-grid button,.shell .season-select,.shell select,.shell input,.auth input,.shell .skeleton{background:var(--surface)!important;color:var(--text-primary)!important;border-color:var(--edge)!important}
 .shell .detail-actions button,.shell .hero-copy .actions button,.auth button,.shell .page button.secondary{border-radius:14px!important;box-shadow:none!important}
 .shell .hero-copy .actions button.primary,.shell .detail-actions button.primary,.auth button.primary{background:var(--accent)!important;color:var(--on-accent)!important;border-color:var(--accent)!important;text-shadow:none!important}
+/* Glass playback actions always need a white label, not the solid accent contrast color. */
+.shell .hero-copy .actions button[data-hero-action="play"],
+.shell .detail-actions button.detail-play{color:#fff!important}
 .shell .hero-copy .actions button.secondary,.shell .detail-actions button.secondary{background:var(--glass)!important;color:var(--text-primary)!important;border-color:var(--edge)!important;text-shadow:none!important}
 .shell>.top .top-actions .pill,.shell>.mobile-navigation button{border:1px solid var(--edge)!important;background:var(--glass)!important;box-shadow:none!important;text-shadow:none!important}
 .shell .desktop-navigation button.selected,.shell>.mobile-navigation button.selected{background:var(--surface-raised)!important;color:var(--accent)!important;border-color:var(--edge)!important}
