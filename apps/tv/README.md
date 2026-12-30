@@ -4,7 +4,14 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.3**, versionCode 25.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.4**, versionCode 26.
+
+## Player – Alpha 4 (Hotfix)
+
+- „Weiterschauen“ prüft den Fortschritt der ausgewählten Folge erneut bei Jellyfin. Ein jüngerer, noch ausstehender Fortschritt desselben Profils kann bei fehlgeschlagener Synchronisation lokal übernommen werden.
+- Wiedergabefortschritt wird nach bestätigter Wiedergabe, bei Pause, nach bestätigtem Spulen, alle zehn Sekunden und beim Verlassen gemeldet. Meldungen bleiben über das Schließen des Players hinaus geordnet und enthalten Medienquellen-/Wiedergabesitzungsdaten.
+- Resume, ±15 Sekunden, sekundengenaue Laufleiste, Kapitel-Sprünge und Streamwechsel schützen das gewünschte Ziel separat vor einem unbeabsichtigten Reset auf null. Ein kompatibler Stream wird einmal zur Wiederherstellung versucht; falls die Position nicht bestätigt wird, erscheint ein Fehler statt stillschweigend neu zu beginnen.
+- Regressionstests in `TvPlaybackRecoveryPolicyTest`; Geräteabnahme mit Jellyfin Direct Play und Transcoding steht aus.
 
 ## Player – Alpha 3
 
@@ -100,7 +107,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.1.0-alpha.3 / 25 |
+| Version / Code | 5.1.0-alpha.4 / 26 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

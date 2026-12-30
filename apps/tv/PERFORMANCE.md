@@ -52,3 +52,10 @@ Zusätzlich in Alpha 2: `VelarisPerf` protokolliert `preload ready bytes`, `prel
 Unit-Tests: `TvAlpha2PolicyTest`, `TvPerformancePolicyTest`, bestehende `PlaybackSegmentPolicyTest`, `CreditChapterPolicyTest` und `TvLibraryPolicyTest`. CI kompiliert und prüft die APK; eine erfolgreiche CI ersetzt den Geräte-Test nicht.
 
 Zusätzlich in Alpha 3: Bei einem Film und einer Folge (Direct Play und seekbares HLS) die Laufleiste mit Pfeil nach unten fokussieren, mit Links/Rechts einzelne Sekunden und gehaltene Tasten prüfen; an Beginn/Ende bleibt der Fokus auf der Leiste. Mit Pfeil nach oben zurück zu Play/Pause, separate ±15s-Tasten und Fernbedienungstasten prüfen. Während Intro, Vorschau und Credit-Szenen darf die manuelle Zeitwahl nicht durch automatische Aktionen unterbrochen werden. Bei nicht seekbaren Streams keine unwirksamen Sprünge auslösen.
+
+
+## Alpha 4 – Wiedergabeposition und Synchronisation
+
+Die Fehlerpfade aus Alpha 3 (fehlende periodische Fortschrittsmeldungen, Abbruch des Netzwerk-Workers beim Schließen, Positionsverlust bei Stream-Fallback) werden separat von UI und Preloading behandelt. Media3 erhält die absolute Startposition gemeinsam mit der Medienquelle. Kompatible VOD-HLS-Streams behalten die vollständige Zeitachse. Erst bestätigte Positionen werden gemeldet.
+
+Geräte-Regression: Folge mindestens zwei Minuten abspielen, zurückgehen, erneut aus „Weiterschauen“ öffnen; mehrfach +15/-15 und sekundenweise Laufleiste testen. Während eines Seeks schließen, Qualität umstellen, Streamfehler provozieren, App verlassen und erneut öffnen. Direct Play/Transcoding getrennt prüfen; bewusst auf null spulen und sicherstellen, dass ein Profilwechsel keine fremde Position übernimmt. Kapitelaktionen und nächste Folge müssen bei unbestätigter Position warten. Kein Neustart und keine Fortschrittsmeldung bei einem bloßen Preload.

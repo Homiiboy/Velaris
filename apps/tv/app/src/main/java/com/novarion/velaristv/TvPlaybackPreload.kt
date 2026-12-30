@@ -97,7 +97,7 @@ internal object TvPlaybackPreloader {
 
     fun authorization(context:Context,account:TvCatalogSession):String {
         val version=context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "unknown"
-        return """MediaBrowser Client="Velaris TV", Device="Android TV", DeviceId="velaris-tv", Version="$version", Token="${account.token}"""".trim()
+        return """MediaBrowser Client="Velaris TV", Device="Android TV", DeviceId="${TvPlaybackDevice.id(context)}", Version="$version", Token="${account.token}"""".trim()
     }
     fun bitrate(context:Context)=context.getSharedPreferences("velaris_tv",Context.MODE_PRIVATE)
         .getInt("max_video_bitrate",8_000_000).coerceIn(2_000_000,20_000_000)

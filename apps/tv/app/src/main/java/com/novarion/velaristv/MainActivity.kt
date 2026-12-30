@@ -27,13 +27,7 @@ import java.util.concurrent.Executors
 @UnstableApi
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("velaris_tv", MODE_PRIVATE) }
-    private val deviceId by lazy {
-        android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID)
-            ?.takeIf { it.isNotBlank() }?.let { "velaris-tv-$it" }
-            ?: prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
-                prefs.edit().putString("device_id", it).apply()
-            }
-    }
+    private val deviceId by lazy { TvPlaybackDevice.id(this) }
     private val clientVersion by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown" }
     private val io = Executors.newFixedThreadPool(6)
     // The catalog pool never waits on its own workers. Home has a small,
@@ -765,7 +759,7 @@ class MainActivity : Activity() {
         }
         val user=account.user
         val paths=mapOf(
-            "resume" to "/Users/$user/Items/Resume?Limit=12&Fields=PrimaryImageAspectRatio,Overview,RunTimeTicks&MediaTypes=Video",
+            "resume" to "/Users/$user/Items/Resume?Limit=12&Fields=PrimaryImageAspectRatio,Overview,RunTimeTicks&MediaTypes=Video&EnableUserData=true",
             "latest" to "/Users/$user/Items/Latest?Limit=18&Fields=PrimaryImageAspectRatio,Overview,PremiereDate&IncludeItemTypes=Movie,Series",
             "favorites" to "/Users/$user/Items?Recursive=true&Limit=18&Filters=IsFavorite&IncludeItemTypes=Movie,Series&Fields=PrimaryImageAspectRatio",
             "recommended" to "/Users/$user/Items?Recursive=true&Limit=18&SortBy=CommunityRating,DatePlayed&SortOrder=Descending&IncludeItemTypes=Movie,Series&Filters=IsNotFolder&Fields=PrimaryImageAspectRatio,CommunityRating",
@@ -1275,7 +1269,7 @@ class MainActivity : Activity() {
                 orientation=LinearLayout.VERTICAL;isFocusable=true;isClickable=true
                 clipChildren=false;clipToPadding=false
                 setPadding(dp(3),dp(3),dp(3),dp(3))
-                setOnClickListener{playNative(id,progressTicks)}
+                setOnClickListener{playNative(id,progressTicks,resumeFromLibrary=true,resumeAt=item.optJSONObject("UserData")?.optString("LastPlayedDate").orEmpty())}
                 setOnLongClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Aus Weiterschauen ausblenden?")
@@ -3288,7 +3282,7 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    private fun playNative(id:String, startTicks:Long=0L, nextId:String="") {
+    private fun playNative(id:String, startTicks:Long=0L, nextId:String="", resumeFromLibrary:Boolean=false, resumeAt:String="") {
         if(id.isBlank() || server.isBlank() || token.isBlank() || destroyed) return toast("Wiedergabe kann nicht gestartet werden")
         if(playbackReturnSection != null) return
         preloadFocus?.let{TvPlaybackPreloader.handoff(this,it,catalogSession(),id,startTicks)}
@@ -3302,6 +3296,8 @@ class MainActivity : Activity() {
             putExtra("userId",userId)
             putExtra("itemId",id)
             putExtra("startTicks",startTicks)
+            putExtra("resumeFromLibrary",resumeFromLibrary)
+            putExtra("resumeAt",resumeAt)
             putExtra("nextItemId",nextId)
             putExtra("autoNext",true)
         }, playbackRequestCode)
