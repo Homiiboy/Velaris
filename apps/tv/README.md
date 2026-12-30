@@ -4,13 +4,15 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.1**, versionCode 23.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 5.1.0-alpha.2**, versionCode 24.
 
-## Performance Engine – Alpha 1
+## Performance Engine – Alpha 2
 
 - Startseitenreihen laden unabhängig und werden einzeln ergänzt, ohne bereits eingeblendete Reihen erneut zu erzeugen.
 - Eigene priorisierte Katalog- und Bildworker, sitzungsisolierter Menücache und bedarfsgerechte Poster-Auflösung.
 - Sichtbare beziehungsweise nahe Poster werden zuerst geladen; Artwork-Cache im RAM und begrenzter, altersbasierter Plattencache.
+- Horizontaler RecyclerView für Medien- und Top-10-Reihen; vertikale Viewport-Slots für Startseite, paginierte Bibliotheksraster und lange Episodenlisten. Ferne Slots geben Karten frei, ausgewählte Karten und horizontale Positionen werden logisch wiederhergestellt.
+- Player-Preloading bei längerem Fokus auf einer startbaren Film-/Folgenaktion und bei nahender nächster Folge: höchstens 2 MiB eines sicher erkannten Direct-Play-Streams. Keine spekulativen Transcodes, keine zusätzlichen Player-Instanzen oder Wiedergabemeldungen. Einstellungen → Wiedergabe → Player-Preloading.
 - Profilwechsel, Navigation und Wiedergabefortschritt bleiben berücksichtigt. Die endgültige TV-Geräteabnahme steht aus.
 - [Benchmark-Verfahren, technische Entscheidungen und nächste Phasen](PERFORMANCE.md).
 
@@ -92,7 +94,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 5.1.0-alpha.1 / 23 |
+| Version / Code | 5.1.0-alpha.2 / 24 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

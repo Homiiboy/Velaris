@@ -57,6 +57,8 @@ class MainActivity : Activity() {
             prefs.getBoolean("ui_animations", true) && android.animation.ValueAnimator.areAnimatorsEnabled()
         })
     }
+    private val virtualViewport by lazy { TvVirtualViewport(this) }
+    private var preloadFocus:View?=null
     private var homeRoot: LinearLayout? = null
     private var homeVisible = false
     private var activeSection = "Start"
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
             else -> showProfiles(true)
         }
         artwork.start()
+        virtualViewport.start()
         if (savedInstanceState == null) showStartupIntro()
     }
 
@@ -223,6 +226,8 @@ class MainActivity : Activity() {
         destroyed = true
         cancelHomeLoad()
         homeIo.shutdownNow()
+        preloadFocus?.let{TvPlaybackPreloader.release(it)}
+        virtualViewport.close()
         artwork.close()
         imageIo.shutdownNow()
         io.shutdownNow()
@@ -643,6 +648,7 @@ class MainActivity : Activity() {
         fun useful() { if(!firstUseful) { firstUseful=true; metric("first_content") } }
         // Build the shell exactly once. Stable per-row containers preserve the
         // remote focus and scroll state; completed rows never get removed.
+        root.tag="velaris_home_loading"
         root.removeAllViews()
         root.addView(heroSlot,LinearLayout.LayoutParams(-1,-2))
         heroSlot.addView(loading,LinearLayout.LayoutParams(-1,dp(560)))
@@ -714,10 +720,12 @@ class MainActivity : Activity() {
                 } else slot.visibility=View.GONE
                 val focusId=restoreMediaFocusId
                 if(focusId.isNotBlank()) {
-                    val target=slot.findViewWithTag<View>("velaris_media_$focusId")
-                    if(target!=null) {
-                        restoreMediaFocusId=""
-                        target.post{if(active() && target.isAttachedToWindow)target.requestFocus()}
+                    if(data.any{it.optString("Id")==focusId} &&
+                        !(key=="resume" && prefs.getStringSet("hidden_resume_$userId",emptySet<String>()).orEmpty().contains(focusId))) {
+                        virtualSlotIn(slot)?.let { virtual ->
+                            restoreMediaFocusId=""
+                            virtual.post{if(active() && virtual.isAttachedToWindow)virtual.focusMedia(focusId)}
+                        }
                     }
                 } else if(focus!=null) root.post {
                     if(active() && focus.isAttachedToWindow && focus.hasFocus()) {
@@ -738,6 +746,7 @@ class MainActivity : Activity() {
                     footer.addView(button("Erneut versuchen"){loadHome()},
                         LinearLayout.LayoutParams(dp(250),dp(54)).apply{leftMargin=dp(52)})
                 }
+                root.tag="velaris_home_complete"
                 metric("complete errors=${failed.size}")
             }
         }
@@ -1063,9 +1072,9 @@ class MainActivity : Activity() {
             clipChildren=false;clipToPadding=false
             setPadding(dp(8),dp(24),dp(8),dp(8))
         }
-        actions.addView(actionButton(if(ticks>0) "▶  Fortsetzen" else "▶  Abspielen",true) {
-            playNative(id,ticks)
-        },LinearLayout.LayoutParams(dp(220),dp(58)).apply { marginEnd=dp(12) })
+        val playAction=actionButton(if(ticks>0) "▶  Fortsetzen" else "▶  Abspielen",true) {playNative(id,ticks)}
+        if(item.optString("Type") in setOf("Movie","Episode"))preloadOnFocus(playAction,id,ticks)
+        actions.addView(playAction,LinearLayout.LayoutParams(dp(220),dp(58)).apply {marginEnd=dp(12)})
         val isFav=item.optJSONObject("UserData")?.optBoolean("IsFavorite",false)?:false
         actions.addView(actionButton(if(isFav)"✓  Meine Liste" else "+  Meine Liste",false) { setFavorite(id,!isFav){showHome()} },
             LinearLayout.LayoutParams(dp(210),dp(58)).apply{marginEnd=dp(12)})
@@ -1217,14 +1226,10 @@ class MainActivity : Activity() {
         val visible=data.filter { !hidden.contains(it.optString("Id")) }
         if(visible.isEmpty())return
         homeRoot?.addView(sectionTitle(VelarisDesign.homeRow("resume","Weiterschauen")))
-        val row=LinearLayout(this).apply{
-            orientation=LinearLayout.HORIZONTAL
-            setPadding(dp(52),dp(12),dp(48),dp(34))
-            clipChildren=false;clipToPadding=false
-        }
-        visible.forEach{item->
+        val valid=visible.filter{it.optString("Id").isNotBlank()}
+        if(valid.isEmpty())return
+        homeRoot?.addView(virtualMediaRail(valid,326,280,16,343,34) { _,item ->
             val id=item.optString("Id")
-            if(id.isBlank())return@forEach
             val progressTicks=item.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
             val total=item.optLong("RunTimeTicks",0L)
             val percent=playbackPercent(item)
@@ -1307,11 +1312,8 @@ class MainActivity : Activity() {
                 typeface=Typeface.DEFAULT_BOLD;setTextColor(VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
                 setPadding(dp(4),0,0,0)
             },LinearLayout.LayoutParams(dp(310),dp(25)))
-            row.addView(card,LinearLayout.LayoutParams(dp(326),dp(280)).apply{
-                marginEnd=dp(16)
-            })
-        }
-        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(343)))
+            preloadOnFocus(card,id,progressTicks)
+        })
     }
 
     private fun homeRowKeys():List<Pair<String,String>> = listOf(
@@ -1421,8 +1423,8 @@ class MainActivity : Activity() {
     private fun addRankedRow(title:String,data:List<JSONObject>) {
         if(data.isEmpty()) return
         homeRoot?.addView(sectionTitle(title))
-        val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setPadding(dp(52),dp(12),dp(56),dp(44)); clipChildren=false; clipToPadding=false }
-        data.take(10).forEachIndexed { index,item ->
+        val valid=data.filter{it.optString("Id").isNotBlank()}.take(10)
+        homeRoot?.addView(virtualMediaRail(valid,235,262,16,332,44) { index,item ->
             val cover=watchedPoster(item,160,234,"Primary",450)
             val wrap=FrameLayout(this).apply {
                 isFocusable=true;isClickable=true
@@ -1441,9 +1443,8 @@ class MainActivity : Activity() {
                 gravity=Gravity.BOTTOM or Gravity.LEFT
             },FrameLayout.LayoutParams(dp(148),dp(255),Gravity.BOTTOM or Gravity.LEFT))
             wrap.addView(cover,FrameLayout.LayoutParams(dp(160),dp(234),Gravity.TOP or Gravity.RIGHT).apply{marginEnd=dp(1)})
-            row.addView(wrap,LinearLayout.LayoutParams(dp(235),dp(262)).apply{marginEnd=dp(16)})
-        }
-        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(332)))
+            wrap
+        })
     }
 
     /** Category heading with the current brand accent; backgrounds stay near black. */
@@ -1528,15 +1529,9 @@ class MainActivity : Activity() {
         val posterWidth=cardWidth-8
         val posterHeight=(posterWidth*3)/2
         val rowHeight=posterHeight+84
-        val row=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL
-            setPadding(dp(52),dp(12),dp(56),dp(26))
-            clipChildren=false
-            clipToPadding=false
-        }
-        data.forEach { item ->
+        val valid=data.filter{it.optString("Id").isNotBlank()}
+        homeRoot?.addView(virtualMediaRail(valid,cardWidth,rowHeight,cardGap,rowHeight+48,26) { _,item ->
             val id=item.optString("Id")
-            if(id.isBlank()) return@forEach
             val cover=watchedPoster(item,posterWidth,posterHeight,"Primary",posterWidth*2)
             val card=LinearLayout(this).apply {
                 tag="velaris_media_$id"
@@ -1565,13 +1560,9 @@ class MainActivity : Activity() {
                 ellipsize=android.text.TextUtils.TruncateAt.END
                 setPadding(dp(2),dp(9),dp(2),0)
             },LinearLayout.LayoutParams(dp(posterWidth),dp(33)))
-            row.addView(card,LinearLayout.LayoutParams(dp(cardWidth),dp(rowHeight)).apply {
-                marginEnd=dp(cardGap)
-            })
-        }
-        homeRoot?.addView(glassMediaRail(row),LinearLayout.LayoutParams(-1,dp(rowHeight+48)))
+            card
+        })
     }
-
 
     private fun addLibraryGrid(data:List<JSONObject>) {
         if(data.isEmpty()) return
@@ -1605,9 +1596,12 @@ class MainActivity : Activity() {
             }
             container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
             val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;clipChildren=false;clipToPadding=false;setPadding(dp(16),dp(20),dp(16),dp(24)) }
-            var firstCard:View?=null
-            var targetCard:View?=null
+            var firstSlot:TvVirtualSlot?=null
+            var targetSlot:TvVirtualSlot?=null
+            var firstId=""
             data.subList(first,end).chunked(columns).forEach { entries ->
+                val entryIds=entries.map{it.optString("Id")}
+                val slot=TvVirtualSlot(this,virtualViewport) {
                 val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START;clipChildren=false;clipToPadding=false }
                 entries.forEach { item ->
                     val id=item.optString("Id")
@@ -1623,17 +1617,20 @@ class MainActivity : Activity() {
                         card.addView(cover,LinearLayout.LayoutParams(dp(196),dp(276)))
                         card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(196),dp(30)))
                         row.addView(card,LinearLayout.LayoutParams(dp(212),dp(326)).apply { marginEnd=dp(16);bottomMargin=dp(18) })
-                        if(firstCard==null)firstCard=card
-                        if(id==targetId)targetCard=card
                     }
                 }
-                grid.addView(row,LinearLayout.LayoutParams(-1,dp(344)))
+                row
+                }
+                if(firstSlot==null){firstSlot=slot;firstId=entryIds.firstOrNull().orEmpty()}
+                if(targetId in entryIds && targetId.isNotBlank())targetSlot=slot
+                grid.addView(slot,LinearLayout.LayoutParams(-1,dp(344)))
             }
             container.addView(grid,LinearLayout.LayoutParams(-1,-2))
             if(pages>1)container.addView(navigation(),LinearLayout.LayoutParams(-1,dp(70)))
-            if(moveFocus || targetCard!=null) {
-                val focus=targetCard ?: firstCard
-                container.post { if(container.isAttachedToWindow)focus?.requestFocus() }
+            if(moveFocus || targetSlot!=null) {
+                val focus=targetSlot ?: firstSlot
+                val focusId=if(targetSlot!=null)targetId else firstId
+                container.post { if(container.isAttachedToWindow && focusId.isNotBlank())focus?.focusMedia(focusId) }
             }
         }
         renderPage(currentPage,targetId=requestedFocus)
@@ -1814,17 +1811,42 @@ class MainActivity : Activity() {
         setOnClickListener{click()}
         setOnFocusChangeListener{v,focused->v.background=glassBackground(false,focused,true);v.animate().scaleX(if(focused)1.05f else 1f).scaleY(if(focused)1.05f else 1f).setDuration(100).start()}
     }
-    private fun glassMediaRail(row:LinearLayout)=LinearLayout(this).apply {
-        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
-        val scroll=HorizontalScrollView(this@MainActivity).apply {isHorizontalScrollBarEnabled=false;clipChildren=false;clipToPadding=false;addView(row)}
-        val left=glassArrow("left","Vorherige Medien"){scroll.smoothScrollBy(-scroll.width*3/4,0)}
-        val right=glassArrow("right","Weitere Medien"){scroll.smoothScrollBy(scroll.width*3/4,0)}
-        addView(left,LinearLayout.LayoutParams(dp(40),dp(40)))
-        addView(scroll,LinearLayout.LayoutParams(0,-1,1f))
-        addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
-        fun update(){left.alpha=if(scroll.scrollX>0)1f else .3f;right.alpha=if(scroll.scrollX<(row.width-scroll.width).coerceAtLeast(0))1f else .3f}
-        scroll.setOnScrollChangeListener{_,_,_,_,_->update()};post{update()}
+    private fun virtualMediaRail(items:List<JSONObject>, cardWidth:Int, cardHeight:Int,
+                                 gap:Int, rowHeight:Int, bottomPadding:Int,
+                                 card:(Int,JSONObject)->View):TvVirtualSlot {
+        val ids=items.map{it.optString("Id")}
+        return TvVirtualSlot(this,virtualViewport) {
+            LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                clipChildren=false;clipToPadding=false
+                val rail=TvMediaRecycler(this@MainActivity,ids,dp(cardWidth),dp(cardHeight),dp(gap)) {
+                    card(it,items[it])
+                }.apply { setPadding(dp(52),dp(12),dp(56),dp(bottomPadding)) }
+                val left=glassArrow("left","Vorherige Medien"){rail.smoothScrollBy(-rail.width*3/4,0)}
+                val right=glassArrow("right","Weitere Medien"){rail.smoothScrollBy(rail.width*3/4,0)}
+                addView(left,LinearLayout.LayoutParams(dp(40),dp(40)))
+                addView(rail,LinearLayout.LayoutParams(0,-1,1f))
+                addView(right,LinearLayout.LayoutParams(dp(40),dp(40)))
+                fun update(){
+                    left.alpha=if(rail.canScrollHorizontally(-1))1f else .3f
+                    right.alpha=if(rail.canScrollHorizontally(1))1f else .3f
+                    rail.post { if(rail.isAttachedToWindow)virtualViewport.schedule() }
+                }
+                rail.addOnScrollListener(object:androidx.recyclerview.widget.RecyclerView.OnScrollListener(){
+                    override fun onScrolled(recyclerView:androidx.recyclerview.widget.RecyclerView,dx:Int,dy:Int){update()}
+                })
+                rail.post { update() }
+            }
+        }.apply { layoutParams=LinearLayout.LayoutParams(-1,dp(rowHeight)) }
     }
+
+    private fun virtualSlotIn(root:View):TvVirtualSlot? {
+        if(root is TvVirtualSlot)return root
+        if(root is android.view.ViewGroup)for(i in 0 until root.childCount)
+            virtualSlotIn(root.getChildAt(i))?.let{return it}
+        return null
+    }
+
     private fun genreRail()=LinearLayout(this).apply {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;clipChildren=false;clipToPadding=false
     }
@@ -2287,8 +2309,10 @@ class MainActivity : Activity() {
         while(ancestor!=null && ancestor.tag!="velaris_media_$id")ancestor=ancestor.parent as? View
         val target=ancestor ?: screen.findViewWithTag<View>("velaris_media_$id") ?: focused
         val scrollPositions=mutableListOf<Triple<View,Int,Int>>()
+        var virtualOrigin:TvVirtualSlot?=null
         var parent=target?.parent as? View
         while(parent!=null) {
+            if(parent is TvVirtualSlot)virtualOrigin=parent
             if(parent is ScrollView || parent is HorizontalScrollView)
                 scrollPositions.add(Triple(parent,parent.scrollX,parent.scrollY))
             parent=parent.parent as? View
@@ -2302,8 +2326,13 @@ class MainActivity : Activity() {
             setContentView(screen)
             screen.post {
                 if(!screen.isAttachedToWindow)return@post
-                target?.requestFocus()
                 scrollPositions.forEach { (view,x,y) -> view.scrollTo(x,y) }
+                if(previousHome && previousRoot?.tag=="velaris_home_loading") {
+                    restoreMediaFocusId=id
+                    loadHome()
+                } else if(virtualOrigin!=null) virtualOrigin?.focusMedia(id)
+                else target?.requestFocus()
+                virtualViewport.schedule()
             }
         }
     }
@@ -2376,10 +2405,13 @@ class MainActivity : Activity() {
                     } ?: orderedEpisodes.firstOrNull{
                         it.optJSONObject("UserData")?.optBoolean("Played",false)!=true
                     }
-                    if(nextUnwatched!=null)acts.addView(actionButton(if((nextUnwatched.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L)>0L)"▶  Fortsetzen" else "▶  Nächste Folge",true) {
-                        playNative(nextUnwatched.optString("Id"),
-                            nextUnwatched.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L)
-                    },LinearLayout.LayoutParams(dp(225),dp(56)).apply {marginEnd=dp(10)})
+                    if(nextUnwatched!=null) {
+                        val target=nextUnwatched.optString("Id")
+                        val position=nextUnwatched.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
+                        acts.addView(preloadOnFocus(actionButton(if(position>0)"▶  Fortsetzen" else "▶  Nächste Folge",true) {
+                            playNative(target,position)
+                        },target,position),LinearLayout.LayoutParams(dp(225),dp(56)).apply{marginEnd=dp(10)})
+                    }
                     acts.addView(actionButton("Zufällige Folge",false){playRandomEpisode(seriesId)},LinearLayout.LayoutParams(dp(200),dp(56)))
                     info.addView(acts); hero.addView(info,FrameLayout.LayoutParams(-1,-1)); root.addView(hero,LinearLayout.LayoutParams(-1,dp(545)))
                     // Netflix-style season selector: show season 1 episodes immediately
@@ -2429,8 +2461,10 @@ class MainActivity : Activity() {
                             val eid=ep.optString("Id")
                             val ticks=ep.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
                             val nextId=episodes.getOrNull(i+1)?.optString("Id").orEmpty()
+                            val virtual=TvVirtualSlot(this,virtualViewport) {
                             val cover=watchedPoster(ep,290,163,"Primary",640,landscape=true)
                             val card=LinearLayout(this).apply {
+                                tag="velaris_media_$eid"
                                 orientation=LinearLayout.HORIZONTAL
                                 gravity=Gravity.CENTER_VERTICAL
                                 isFocusable=true;isClickable=true
@@ -2461,7 +2495,9 @@ class MainActivity : Activity() {
                                 setTextColor(Color.LTGRAY)
                             },params(-1,-2,8))
                             card.addView(detail,LinearLayout.LayoutParams(0,-2,1f))
-                            episodeList.addView(card,params(-1,205,16))
+                            preloadOnFocus(card,eid,ticks)
+                            }
+                            episodeList.addView(virtual,params(-1,205,16))
                         }
                     }
                     seasonButton=actionButton("Staffel wählen",false) {
@@ -2509,13 +2545,14 @@ class MainActivity : Activity() {
                         textSize=16f;typeface=Typeface.DEFAULT_BOLD
                         setTextColor(VelarisDesign.color("success",0xFF46D369.toInt()))
                     },params(-1,-2,9))
-                    episodes.forEach { ep ->
+                    episodes.forEachIndexed { index,ep ->
                         val eid=ep.optString("Id")
                         val ticks=ep.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L) ?: 0L
                         val number=ep.optInt("IndexNumber",0)
                         val name=episodeHeading(ep)
-                        val nextId=episodes.getOrNull(episodes.indexOf(ep)+1)?.optString("Id").orEmpty()
-                        val card=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; isFocusable=true; isClickable=true; setPadding(dp(8),dp(8),dp(8),dp(8)); setOnClickListener { startEpisode(eid,ticks,nextId) }; applyCardFocus(this) }
+                        val nextId=episodes.getOrNull(index+1)?.optString("Id").orEmpty()
+                        val virtual=TvVirtualSlot(this,virtualViewport) {
+                        val card=LinearLayout(this).apply { tag="velaris_media_$eid"; orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; isFocusable=true; isClickable=true; setPadding(dp(8),dp(8),dp(8),dp(8)); setOnClickListener { startEpisode(eid,ticks,nextId) }; applyCardFocus(this) }
                         card.addView(watchedPoster(ep,250,140,"Primary",500,landscape=true),
                             LinearLayout.LayoutParams(dp(250),dp(140)))
                         val info=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,0,0) }
@@ -2531,7 +2568,9 @@ class MainActivity : Activity() {
                         if(runtime>0) info.addView(TextView(this).apply { text="$runtime Min."; textSize=13f; setTextColor(Color.GRAY) },params(-1,-2,3))
                         info.addView(TextView(this).apply { text=ep.optString("Overview"); textSize=14f; setTextColor(Color.LTGRAY); maxLines=2 },params(-1,-2,5))
                         card.addView(info,LinearLayout.LayoutParams(0,dp(140),1f))
-                        root.addView(card,params(-1,156,8))
+                        preloadOnFocus(card,eid,ticks)
+                        }
+                        root.addView(virtual,params(-1,156,8))
                     }
                     root.addView(button("Zurück zur Serie") { showSeries(seriesId) },params(260,56,18))
                     showAppPage(ScrollView(this).apply { addView(root) })
@@ -2622,7 +2661,9 @@ class MainActivity : Activity() {
                         },LinearLayout.LayoutParams(dp(750),-2))
                     val ud=x.optJSONObject("UserData"); val ticks=ud?.optLong("PlaybackPositionTicks",0L)?:0L; val fav=ud?.optBoolean("IsFavorite",false)?:false
                     val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(20),0,0)}
-                    actions.addView(actionButton(if(ticks>0)"▶  Fortsetzen" else "▶  Abspielen",true){playNative(id,ticks)},LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
+                    val playAction=actionButton(if(ticks>0)"▶  Fortsetzen" else "▶  Abspielen",true){playNative(id,ticks)}
+                    if(x.optString("Type") in setOf("Movie","Episode"))preloadOnFocus(playAction,id,ticks)
+                    actions.addView(playAction,LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
                     actions.addView(actionButton(if(fav)"✓  Meine Liste" else "+  Meine Liste",false){setFavorite(id,!fav){showDetails(id)}},LinearLayout.LayoutParams(dp(220),dp(58)).apply{marginEnd=dp(12)})
                     if(x.optString("Type")=="Series") actions.addView(actionButton("Zufällige Folge",false){playRandomEpisode(id)},LinearLayout.LayoutParams(dp(210),dp(58)))
                     info.addView(actions); hero.addView(info,FrameLayout.LayoutParams(-1,-1)); outer.addView(hero,LinearLayout.LayoutParams(-1,dp(500)))
@@ -2730,6 +2771,8 @@ class MainActivity : Activity() {
             return
         }
         homeCache.clear()
+        preloadFocus?.let{TvPlaybackPreloader.invalidate(it)}
+        preloadFocus=null
         server=nextServer;userId=nextUser;token=nextToken
         prefs.edit().putString("server_url",server).putString("user_id",userId)
             .putString("access_token",token)
@@ -3210,9 +3253,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun <T:View> preloadOnFocus(view:T,id:String,ticks:Long):T {
+        if(id.isBlank() || ticks!=0L)return view
+        val before=view.onFocusChangeListener
+        view.setOnFocusChangeListener { v,focused ->
+            before?.onFocusChange(v,focused)
+            if(focused) {
+                preloadFocus?.takeIf{it!==v}?.let{TvPlaybackPreloader.release(it)}
+                preloadFocus=v
+                TvPlaybackPreloader.offer(this,v,catalogSession(),id,ticks)
+            } else {
+                TvPlaybackPreloader.release(v)
+                if(preloadFocus===v)preloadFocus=null
+            }
+        }
+        view.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v:View) {
+                if(v.hasFocus()){
+                    preloadFocus=v
+                    TvPlaybackPreloader.offer(this@MainActivity,v,catalogSession(),id,ticks)
+                }
+            }
+            override fun onViewDetachedFromWindow(v:View) {
+                TvPlaybackPreloader.release(v)
+                if(preloadFocus===v)preloadFocus=null
+            }
+        })
+        return view
+    }
+
+    override fun onStop() {
+        preloadFocus?.let{TvPlaybackPreloader.release(it)}
+        preloadFocus=null
+        super.onStop()
+    }
+
     private fun playNative(id:String, startTicks:Long=0L, nextId:String="") {
         if(id.isBlank() || server.isBlank() || token.isBlank() || destroyed) return toast("Wiedergabe kann nicht gestartet werden")
         if(playbackReturnSection != null) return
+        preloadFocus?.let{TvPlaybackPreloader.handoff(this,it,catalogSession(),id,startTicks)}
         playbackReturnSection = activeSection
         playbackReturnCollection = activeCollectionId
         playbackReturnItem = id
@@ -3448,6 +3527,13 @@ class MainActivity : Activity() {
             }
             root.addView(row,LinearLayout.LayoutParams(-1,dp(82)).apply{topMargin=dp(10)})
         }
+        val preload=prefs.getBoolean("player_preload",true)
+        root.addView(settingsCard(if(preload)"●" else "○","Player-Preloading",
+            if(preload)"Ein · Direct Play im nicht getakteten Netz" else "Aus"){
+            prefs.edit().putBoolean("player_preload",!preload).apply()
+            preloadFocus?.let{TvPlaybackPreloader.invalidate(it)}
+            showPlaybackSettings()
+        },LinearLayout.LayoutParams(-1,dp(82)).apply{topMargin=dp(10)})
         val rates=listOf(4_000_000,8_000_000,12_000_000,20_000_000)
         val selected=prefs.getInt("max_video_bitrate",8_000_000)
         root.addView(settingsCard("HD","Streamingqualität",

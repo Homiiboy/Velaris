@@ -17,8 +17,9 @@ Vorheriger Stand: `def76920a09352b4fb52bae5a5ef7c5079beab4d`.
 ## Status
 
 - **Alpha 1 (TV):** Code-Audit, Zeitmesspunkte, unabhängige Reihen, per-Frame-Aufbau, Skeleton-Platzhalter, Profil- und Sitzungsgrenzen, Metadaten-Kurzzeitcache, Lazy Artwork, begrenzte Vorab-Ladevorgänge. Bereits bestehende Bild- und Startanimation respektiert.
-- **Nächster Schritt:** Geräte-Benchmarks, echte Recycler-basierte Reihenvirtualisierung (Alpha 1 baut die Reihen weiterhin als Views auf), Navigation und Speicherbedarf auf Low-End-Geräten prüfen.
-- **Später:** Player-Preloading, Direct-Play-/Transcode-Diagnose und Steuerung der adaptiven Qualität; keine Änderungen an der geprüften Kapitel-/Skip-Logik in Alpha 1.
+- **Alpha 2 (TV):** Native horizontale RecyclerView-Rails, vertikale Viewport-Virtualisierung mit festen Slot-Höhen und Hysterese; auch Bibliotheksraster und Episodenlisten. Nur der sichtbare/nahe Bereich wird montiert, weiter entfernte Karten werden entfernt. Fokusierte Slots bleiben montiert, beim Rücksprung wird die Medien-ID statt einer alten Karteninstanz fokussiert. Die Paginierung der Bibliothek bleibt erhalten.
+- **Alpha 2 (Player):** Nach 650 ms Fokus auf einer startbaren Wiedergabeaktion oder bei aktiver, ausreichend gepufferter Wiedergabe kurz vor der nächsten Folge wird optional `PlaybackInfo` mit `IsPlayback=false`, `AutoOpenLiveStream=false` und ohne Transcoding angefragt. Nur bestätigte progressive MP4/M4V/MOV-Direct-Play-Quellen werden mit bis zu 2 MiB vorgepuffert. Kein zweiter Player, keine vorzeitigen Playing/Progress-Meldungen. Bei tatsächlicher Wiedergabe muss die erneut ausgehandelte Quelle samt URL, Session, Qualität und Startposition übereinstimmen; abgelaufene und nicht abgeschlossene Tickets werden verworfen. 12 MiB LRU-Cache; Wiedergabecache ist nur lesend. Bei getaktetem Netz, Low-RAM-Geräten, Resume-Positionen oder Transcoding erfolgt keine spekulative Videoübertragung.
+- **Nächster Schritt:** Geräte-Benchmarks, D-Pad-Navigation und Speicherbedarf auf Low-End-Geräten, Direct-Play-/Transcode-Diagnose und adaptive Qualität prüfen. Die geprüfte Kapitel-/Skip-Logik ist weiterhin aktiv.
 - **Anschließend:** Übertragung auf Web/PWA und Smartphone, mit plattformspezifischen Messungen. Keine Änderung der Jellyfin-Serverkonfiguration erforderlich.
 
 ## Reproduzierbarer Geräte-Test
@@ -45,4 +46,6 @@ Abnahmefälle:
 - keine Abstriche an Cinema-Paletten, Kapitel-/Mid-/Post-Credit-Funktionen und Fernbedienungsnavigation;
 - RAM- und Framezeiten vor/nach mehreren Minuten Navigation vergleichen.
 
-Unit-Tests: `TvPerformancePolicyTest`, bestehende `PlaybackSegmentPolicyTest`, `CreditChapterPolicyTest` und `TvLibraryPolicyTest`. CI kompiliert und prüft die APK; eine erfolgreiche CI ersetzt den Geräte-Test nicht.
+Zusätzlich in Alpha 2: `VelarisPerf` protokolliert `preload ready bytes`, `preload hit` und `player first_frame` (Zeit ab tatsächlichem Prepare-Aufruf bis zum ersten dargestellten Frame). Prüfe einen kompatiblen Direct-Play-Film mit längerem Fokus auf Abspielen, unmittelbaren Klick ohne Cache, Fortsetzen, HLS/Transcoding, Qualitätswechsel, und automatischen/manuellen Folgenwechsel. Kein Jellyfin-Fortschritt beim reinen Fokussieren; Fokus per D-Pad muss auch an Recycler-Grenzen funktionieren. Auf Low-RAM- oder getakteten Netzen darf kein Preload starten.
+
+Unit-Tests: `TvAlpha2PolicyTest`, `TvPerformancePolicyTest`, bestehende `PlaybackSegmentPolicyTest`, `CreditChapterPolicyTest` und `TvLibraryPolicyTest`. CI kompiliert und prüft die APK; eine erfolgreiche CI ersetzt den Geräte-Test nicht.

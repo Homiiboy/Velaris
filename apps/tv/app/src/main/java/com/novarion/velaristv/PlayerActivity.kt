@@ -84,6 +84,10 @@ class PlayerActivity : Activity() {
     private var lastPlaybackLabel = "Auto"
     private var triedCompatibleFallback = false
     private var playbackRequestSerial = 0
+    private var preloadOfferedFor = ""
+    private var prepareStartedAt = 0L
+    private var firstFrameLogged = false
+    private fun preloadAccount()=TvCatalogSession(server,userId,token)
     private var lastMediaInfo = ""
     private var playerViewRef: PlayerView? = null
     private var cinematicPlayerActions: LinearLayout? = null
@@ -254,6 +258,7 @@ class PlayerActivity : Activity() {
             setPadding(0, 0, 0, 0)
             setOnClickListener {
                 dismissedFor = itemId
+                TvPlaybackPreloader.invalidate(this@PlayerActivity)
                 nextActionGroup?.let { setActionVisible(it, false) }
                 playerView.requestFocus()
             }
@@ -433,6 +438,12 @@ class PlayerActivity : Activity() {
                     }
                 }
             }
+            override fun onRenderedFirstFrame() {
+                if(!firstFrameLogged && playbackReadyForActions && exo.currentMediaItem?.mediaId==itemId) {
+                    firstFrameLogged=true
+                    Log.i("VelarisPerf","player first_frame ${android.os.SystemClock.elapsedRealtime()-prepareStartedAt}ms")
+                }
+            }
             override fun onTracksChanged(tracks:Tracks) {availableTracks=tracks}
             override fun onPlayerError(error:PlaybackException) {
                 if (player !== exo || exo.currentMediaItem?.mediaId != itemId || !playbackReadyForActions) return
@@ -479,6 +490,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun preparePlayback(exo:ExoPlayer,id:String,resumeTicks:Long,forceCompatible:Boolean=false) {
+        prepareStartedAt=android.os.SystemClock.elapsedRealtime()
+        firstFrameLogged=false
+        preloadOfferedFor=""
         playbackReadyForActions = false
         mediaSegments = emptyList()
         chapterItem = null
@@ -493,22 +507,27 @@ class PlayerActivity : Activity() {
         playbackIo.execute {
             val result=runCatching {
                 val url = resolvePlaybackUrl(id, forceCompatible)
-                url to mediaSourceId
+                Triple(url,mediaSourceId,lastPlaybackLabel=="Direct Play")
             }
             runOnUiThread {
                 if(isFinishing||isDestroyed||player!==exo||request!=playbackRequestSerial)return@runOnUiThread
-                result.onSuccess { (url, sourceId) ->
+                result.onSuccess { (url, sourceId, direct) ->
                     // Chapters must belong to the selected media source, not a
                     // possibly different edition sharing the library entry.
                     loadCreditChapters(id, sourceId, request)
                     CreditChapterPolicy.normalizeId(sourceId)?.let { loadMediaSegments(id, it, request) }
+                    val warm=TvPlaybackPreloader.take(this,preloadAccount(),id,resumeTicks,url,sourceId,direct && !forceCompatible)
                     val media=MediaItem.Builder().setMediaId(id).setUri(url).apply {
+                        if(warm!=null)setCustomCacheKey(warm.key)
                         if(url.substringBefore('?').contains(".m3u8",ignoreCase=true))
                             setMimeType(MimeTypes.APPLICATION_M3U8)
                     }.build()
                     // Apply the resume position before preparing the media source so
                     // ExoPlayer can initially buffer from the target position.
-                    exo.setMediaItem(media)
+                    if(warm!=null) {
+                        val source=androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(warm.factory).createMediaSource(media)
+                        exo.setMediaSource(source)
+                    } else exo.setMediaItem(media)
                     if (resumeTicks > 0L) exo.seekTo(resumeTicks / 10_000L)
                     playbackReadyForActions = true
                     exo.prepare()
@@ -646,6 +665,16 @@ class PlayerActivity : Activity() {
         val offer = PlaybackSegmentPolicy.nextOffer(position, exo.duration, segments,
             canOfferNext(exo, decision),
             dismissedFor == itemId, autoNextEnabled)
+        val canPreload=TvPreloadPolicy.canOfferNext(exo.duration-position,
+            (exo.bufferedPosition-position).coerceAtLeast(0L),
+            exo.isPlaying && exo.playbackState==Player.STATE_READY,
+            canOfferNext(exo,decision) && dismissedFor!=itemId,
+            autoNextEnabled,offer.visible)
+        val candidate="$itemId:$nextItemId:${TvPlaybackPreloader.bitrate(this)}"
+        if(canPreload && preloadOfferedFor!=candidate && TvPlaybackPreloader.allowed(this,0L)) {
+            preloadOfferedFor=candidate
+            TvPlaybackPreloader.offer(this,this,preloadAccount(),nextItemId,0L)
+        } else if(!canPreload) TvPlaybackPreloader.release(this)
         var newFocus: View? = null
         for ((kind, button) in skipButtons) {
             val segment = active[kind]
@@ -857,45 +886,9 @@ class PlayerActivity : Activity() {
         } else formatPlaybackTime(position)
     }
 
-    private fun emulatorSafeDeviceProfile():JSONObject {
-        // Conservative profile suitable for emulator software decoders.
-        // Jellyfin chooses direct play for supported MP4/H.264/AAC sources;
-        // on incompatible codecs it can return an HLS transcode URL.
-        val direct=JSONArray().put(JSONObject()
-            .put("Type","Video").put("Container","mp4,m4v,mov")
-            .put("VideoCodec","h264").put("AudioCodec","aac,mp3"))
-        val transcode=JSONArray().put(JSONObject()
-            .put("Type","Video").put("Context","Streaming")
-            .put("Protocol","hls").put("Container","ts")
-            .put("VideoCodec","h264").put("AudioCodec","aac")
-            .put("Conditions",JSONArray()))
-        return JSONObject().put("Name","Velaris Android TV (H.264/AAC)")
-            .put("MaxStreamingBitrate",getSharedPreferences("velaris_tv",MODE_PRIVATE)
-                .getInt("max_video_bitrate",8_000_000))
-            .put("MaxStaticBitrate",8_000_000)
-            .put("DirectPlayProfiles",direct)
-            .put("TranscodingProfiles",transcode)
-            .put("SubtitleProfiles",JSONArray())
-            .put("CodecProfiles",JSONArray())
-            .put("ContainerProfiles",JSONArray())
-    }
-
     private fun resolvePlaybackUrl(id:String,forceCompatible:Boolean=false):String {
-        val preferred=getSharedPreferences("velaris_tv",MODE_PRIVATE).getInt("max_video_bitrate",8_000_000)
-        val bitrate=preferred.coerceIn(2_000_000,20_000_000)
-        val body=JSONObject()
-            .put("UserId",userId)
-            .put("StartTimeTicks",0L)
-            .put("IsPlayback",true)
-            .put("AutoOpenLiveStream",true)
-            .put("EnableDirectPlay",!forceCompatible)
-            .put("EnableDirectStream",!forceCompatible)
-            .put("EnableTranscoding",true)
-            .put("AllowVideoStreamCopy",!forceCompatible)
-            .put("AllowAudioStreamCopy",!forceCompatible)
-            .put("MaxStreamingBitrate",bitrate)
-            .put("DeviceProfile",emulatorSafeDeviceProfile())
-            .toString()
+        val bitrate=TvPlaybackPreloader.bitrate(this)
+        val body=TvPreloadPolicy.body(userId,bitrate,forceCompatible,false).toString()
         val c=URL("$server/Items/$id/PlaybackInfo").openConnection() as HttpURLConnection
         try {
             c.requestMethod="POST"
@@ -972,6 +965,7 @@ class PlayerActivity : Activity() {
                 getSharedPreferences("velaris_tv",MODE_PRIVATE).edit()
                     .putInt("max_video_bitrate",values[index]).apply()
                 dialog.dismiss()
+                TvPlaybackPreloader.invalidate(this)
                 val exo=player
                 if(exo!=null) {
                     val position=exo.currentPosition.coerceAtLeast(0L)*10_000L
@@ -1069,6 +1063,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
         val p=player
         if(p!=null) { releasedPositionMs=p.currentPosition; shouldResumeAfterStop=!isFinishing }
@@ -1093,6 +1088,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
         playerViewRef?.player=null
         player?.release()

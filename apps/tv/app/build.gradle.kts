@@ -10,8 +10,8 @@ android {
         applicationId = "com.novarion.velaristv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "5.1.0-alpha.1"
+        versionCode = 24
+        versionName = "5.1.0-alpha.2"
     }
 
     sourceSets {
@@ -40,6 +40,8 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.media3:media3-database:1.8.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
     implementation("androidx.media3:media3-ui:1.8.0")
