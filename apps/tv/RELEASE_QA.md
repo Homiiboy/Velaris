@@ -1,13 +1,13 @@
-# Velaris TV – Release-Gate 6.2.2
+# Velaris TV – Release-Gate 6.2.3
 
-**Prüfstand: 6.2.2 (versionCode 31).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.3 (versionCode 32).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
 | Bereich | Befund | Korrektur / Regression |
 |---|---|---|
-| Player | Neustart oder Verlust des Fortschritts bei Seek/Resume, App-Unterbrechung | Bestätigte Position separat vom Seek-Ziel, periodische Meldungen, Wiederherstellung und oberes Laufzeitlimit; Zeitlimit bei hängendem Seek. Positions- und Geräte-Smoke-Tests. |
-| Player | Mehrere Streamfehler, alte Audio-/Episoden-Dialoge | Ein Recovery-Versuch je Positionsanforderung, UI-/Player-Identität prüfen, Dialoge beim Stop schließen. |
+| Player | Neustart oder Verlust des Fortschritts bei Seek/Resume, App-Unterbrechung | Bestätigte Position separat vom Seek-Ziel, periodische Meldungen, native Korrektur ohne neue Stream-Aushandlung, oberes Laufzeitlimit und kein erzwungener Streamwechsel bei Pufferung. Positions- und Geräte-Smoke-Tests. |
+| Player | Mehrere Streamfehler, alte Audio-/Episoden-Dialoge | Ein kompatibler Fallback nur bei tatsächlichem Media3-Fehler, eine native Positionskorrektur je unbestätigter Anforderung, UI-/Player-Identität prüfen, Dialoge beim Stop schließen. |
 | Player / Serien | Auf 1000 Folgen begrenzte Episodenlisten | Vollständige paginierte Liste; Cache pro Serie, richtige Nachfolge auch über Staffelgrenzen. |
 | Kapitel | Automatischer Abspann-Skip ohne verifizierte Kapitel | Kein Schluss-Skip bei ausgefallener Kapitelabfrage; bekannte Mid-/Post-Credit-Szenen schützen. |
 | Bibliothek | Verschachtelte Futures im selben Threadpool | Eine paginierte Serienabfrage, Staffelzuordnung über SeasonId/Index; kein Warten auf denselben Pool. |
@@ -19,7 +19,13 @@
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
 
-## Player-Fokus und Seek (6.2.2)
+## Player-Engine (6.2.3)
+
+- Gegenstand der Rückkehr zur Wiedergabe-Engine aus 5.0.0: Standard-LoadControl, native Seek- und Resume-Reihenfolge; die UI aus 6.2.2 bleibt.
+- Regression der Positionsbeobachtung: lange Pufferung, native Seek-Adjustments, nahe Zeitabweichungen, echter Reset, maximal eine Korrektur auf derselben Quelle, sichere Bestätigung, kein Fortschrittsverlust.
+- Zusätzliche Instrumentation: 120s-MP4-Episode mit achtsekündigem GOP, Range-Requests und 150ms künstlicher Antwortverzögerung; Resume an 43,5s, wiederholte ±15s während der Wiedergabe, zweiter Resume nach Exit; ein PlaybackInfo-Aufruf je normaler Sitzung, kein HLS-Fallback, keine Nullposition. Die physische TV-Abnahme bleibt erforderlich.
+
+## Player-Fokus und Seek (6.2.2, historisch)
 
 - Tatsächliche D-Pad-Ereignisse fokussieren die Laufleiste aus versteckter Steuerung und aus Play/Pause vor jedem Seek. Auf/Ab-Rückweg, zwei 1-Sekunden-Schritte und ±15s bestätigen; kein zweiter PlaybackInfo-Aufruf und kein Reset auf null. Lokale synthetische MP4-, MKV- und HLS-VOD-Quellen; Seek-Grenze 10 Sekunden je Test im Emulator, keine Garantie für die echte Serverlatenz.
 - Alte Native-Media3-Navigation beibehalten, Fokusweg explizit ergänzt. Bei bereits bestätigten seekbaren Quellen kein erzwungener Streamwechsel. Neue Media3-Pufferprofile und MKV-Direct-Play-Profile in Unit-Tests.
@@ -53,4 +59,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.2 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.3 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

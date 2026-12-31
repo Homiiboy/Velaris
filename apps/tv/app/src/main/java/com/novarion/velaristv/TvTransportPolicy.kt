@@ -10,11 +10,6 @@ internal object TvTransportPolicy {
     fun canSeek(ready: Boolean, seekable: Boolean, commandAvailable: Boolean): Boolean =
         ready && seekable && commandAvailable
 
-    data class Buffering(val minMs:Int,val maxMs:Int,val startupMs:Int,val rebufferMs:Int,val backMs:Int)
-    fun buffering(lowRam:Boolean) =
-        if (lowRam) Buffering(20_000,40_000,1_000,1_500,20_000)
-        else Buffering(30_000,60_000,1_000,1_500,30_000)
-
     /** Down from hidden controls or a control above the timeline goes straight
      * to it. Do not intercept scrub keys or the dismiss-button's left route. */
     fun opensTimeline(direction: Direction, controlsVisible: Boolean,

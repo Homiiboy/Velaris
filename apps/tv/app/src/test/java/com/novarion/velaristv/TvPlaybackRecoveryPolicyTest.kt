@@ -31,13 +31,12 @@ class TvPlaybackRecoveryPolicyTest {
         assertEquals(WAIT,g.observe(90_000,false,100))
         assertNull(g.confirmedMs)
         assertEquals(WAIT,g.observe(0,true,200))
-        assertEquals(RECOVER,g.observe(0,true,1800))
+        assertEquals(CORRECT,g.observe(0,true,2300))
         assertEquals(90_000L,g.retryMs)
-        assertTrue(g.markRecovery())
-        g.prepare("episode1",g.retryMs,1900)
-        assertEquals(ACCEPT,g.observe(90_300,true,2200))
+        assertTrue(g.markCorrection(2400))
+        assertFalse(g.markCorrection(2450))
+        assertEquals(ACCEPT,g.observe(90_300,true,2700))
         assertEquals(90_300L,g.confirmedMs)
-        assertFalse(g.markRecovery())
     }
 
     @Test fun forwardSeekResetDoesNotEraseLastPosition() {
@@ -48,12 +47,56 @@ class TvPlaybackRecoveryPolicyTest {
         g.seek(target,200)
         assertEquals(WAIT,g.observe(0,false,300))
         assertEquals(WAIT,g.observe(0,true,400))
-        assertEquals(RECOVER,g.observe(0,true,2000))
+        assertEquals(CORRECT,g.observe(0,true,2500))
         assertEquals(120_000L,g.confirmedMs)
         assertEquals(135_000L,g.retryMs)
-        g.prepare("episode1",g.retryMs,2100)
-        assertEquals(ACCEPT,g.observe(135_100,true,2300))
+        assertTrue(g.markCorrection(2600))
+        assertEquals(ACCEPT,g.observe(135_100,true,2800))
         assertEquals(135_100L,g.confirmedMs)
+    }
+
+    @Test fun validKeyframeAdjustmentDoesNotRestartTheStream() {
+        val g=TvPlaybackPositionGuard()
+        g.prepare("episode",243_500,0)
+        g.noteAdjustment(238_000)
+        assertEquals(WAIT,g.observe(0,false,9_000))
+        assertEquals(ACCEPT,g.observe(238_200,true,10_000))
+        assertEquals(238_200L,g.confirmedMs)
+        g.seek(253_200,10_100)
+        // Nearby settled landing, even without SEEK_ADJUSTMENT.
+        assertEquals(WAIT,g.observe(250_500,true,10_400))
+        assertEquals(ACCEPT,g.observe(250_500,true,11_200))
+        assertFalse(g.correctionAttempted)
+    }
+
+    @Test fun nativeBufferingDoesNotRequestAnotherStreamOrLoseConfirmedPosition() {
+        val g=TvPlaybackPositionGuard()
+        g.prepare("episode",600_000,0)
+        assertEquals(WAIT,g.observe(0,false,30_000))
+        assertEquals(WAIT,g.observe(0,false,90_000))
+        assertEquals(ACCEPT,g.observe(600_200,true,90_100))
+        g.seek(615_200,90_200)
+        assertEquals(WAIT,g.observe(600_200,false,130_000))
+        assertEquals(600_200L,g.confirmedMs)
+        assertEquals(ACCEPT,g.observe(615_100,true,130_100))
+    }
+
+    @Test fun bufferingBreaksTheContinuousMismatchWindow() {
+        val g=TvPlaybackPositionGuard()
+        g.prepare("episode",600_000,0)
+        assertEquals(WAIT,g.observe(0,true,500))
+        assertEquals(WAIT,g.observe(0,false,20_000))
+        assertEquals(WAIT,g.observe(0,true,30_000))
+        assertEquals(ACCEPT,g.observe(600_100,true,30_200))
+    }
+
+    @Test fun adjustmentToZeroCannotEraseARealResume() {
+        val g=TvPlaybackPositionGuard()
+        g.prepare("episode",9_000,0)
+        g.noteAdjustment(0)
+        assertEquals(WAIT,g.observe(0,true,500))
+        assertNull(g.confirmedMs)
+        assertEquals(CORRECT,g.observe(0,true,2_600))
     }
 
     @Test fun explicitSeekToBeginningAndEpisodeSwitchAreAllowed() {
@@ -76,7 +119,7 @@ class TvPlaybackRecoveryPolicyTest {
         g.prepare("episode1",88_000,0)
         g.observe(88_000,true,100)
         assertEquals(WAIT,g.observe(0,true,500))
-        assertEquals(RECOVER,g.observe(0,true,2100))
+        assertEquals(CORRECT,g.observe(0,true,2600))
         assertEquals(88_000L,g.retryMs)
         assertEquals(88_000L,g.confirmedMs)
     }
@@ -97,18 +140,19 @@ class TvPlaybackRecoveryPolicyTest {
         assertEquals("/master.m3u8?StartTimeTicks=0",policy.fullTimelineUrl("/master.m3u8?StartTimeTicks=0"))
         assertEquals("/stream.mp4?StartTimeTicks=10",policy.fullTimelineUrl("/stream.mp4?StartTimeTicks=10"))
     }
-    @Test fun stalledSeekTimesOutAndRepeatedResetDoesNotLoop() {
+    @Test fun repeatedMismatchAfterOneInPlaceCorrectionDoesNotLoop() {
         val g=TvPlaybackPositionGuard()
         g.prepare("episode1",90_000,0)
-        assertEquals(WAIT,g.observe(0,false,29_999))
-        assertEquals(RECOVER,g.observe(0,false,30_000))
-        assertTrue(g.markRecovery())
-        g.prepare("episode1",90_000,30_100)
-        assertEquals(ACCEPT,g.observe(90_200,true,30_400))
-        assertEquals(WAIT,g.observe(10_000,true,30_600))
-        assertEquals(RECOVER,g.observe(10_000,true,32_200))
-        assertFalse(g.markRecovery())
-        g.seek(120_000,33_000)
-        assertTrue(g.markRecovery())
+        assertEquals(WAIT,g.observe(0,true,100))
+        assertEquals(CORRECT,g.observe(0,true,2200))
+        assertTrue(g.markCorrection(2300))
+        assertEquals(WAIT,g.observe(0,true,2400))
+        assertEquals(UNCONFIRMED,g.observe(0,true,4500))
+        assertFalse(g.markCorrection(4600))
+        assertEquals(90_000L,g.retryMs)
+        assertNull(g.confirmedMs)
+        // A new deliberate seek gets its own correction budget.
+        g.seek(120_000,4700)
+        assertFalse(g.correctionAttempted)
     }
 }

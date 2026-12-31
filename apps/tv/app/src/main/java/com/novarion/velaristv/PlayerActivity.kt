@@ -23,7 +23,6 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -499,7 +498,7 @@ class PlayerActivity : Activity() {
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 if (!canceled) {
                     manualSeekStartedAt = elapsed()
-                    positionGuard.seek(position,elapsed())
+                    if(positionGuard.targetMs!=position)positionGuard.seek(position,elapsed())
                 }
                 scrubPositionMs = null
                 updatePlaybackTime()
@@ -537,16 +536,14 @@ class PlayerActivity : Activity() {
     private fun jumpPlayback(forward: Boolean) {
         val exo = player ?: return
         if (!hasActionableMedia(exo) || positionFaulted) return
-        val base = positionGuard.targetMs ?: positionGuard.confirmedMs?.let { confirmed ->
-            val current = exo.currentPosition
-            if (current in confirmed..(confirmed+1000L)) current else confirmed
-        } ?: exo.currentPosition
-        val target = TvPlaybackRecoveryPolicy.jumpTarget(base,exo.duration,forward)
-        if (!canSeekCurrent() && exo.playbackState==Player.STATE_READY && !exo.isCurrentMediaItemSeekable && exo.duration > 0L &&
-            activePlayback?.infinite == false && !positionGuard.recoveryAttempted) {
-            positionGuard.seek(target,elapsed())
-            recoverPosition(exo)
-        } else seekAbsolute(exo,target)
+        // Like 5.0.0, calculate from Media3's current position. Only a
+        // still-pending explicit target is used to accumulate rapid jumps.
+        if (canSeekCurrent()) {
+            val base=positionGuard.targetMs ?: exo.currentPosition
+            seekAbsolute(exo,TvPlaybackRecoveryPolicy.jumpTarget(base,exo.duration,forward))
+        } else {
+            android.widget.Toast.makeText(this,"Dieser Stream kann momentan nicht gespult werden.",android.widget.Toast.LENGTH_SHORT).show()
+        }
         playerViewRef?.showController()
     }
 
@@ -598,17 +595,9 @@ class PlayerActivity : Activity() {
         val http=DefaultHttpDataSource.Factory().setDefaultRequestProperties(
             mapOf("X-Emby-Token" to token,"Authorization" to authorizationHeader().trim())
         )
-        val lowRam = (getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
-        // Keep recent samples and sufficient data ahead for the common ±15s
-        // jumps. Shorter rebuffer thresholds resume promptly after an uncached
-        // seek. Exact timebar positions still use Media3's exact seek semantics.
-        val buffering = TvTransportPolicy.buffering(lowRam)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(buffering.minMs,buffering.maxMs,buffering.startupMs,buffering.rebufferMs)
-            .setBackBuffer(buffering.backMs,true)
-            .build()
+        // Restore the proven 5.0.0 Media3 loading/buffering engine.
+        // No custom LoadControl or forced rebuffer after a routine seek.
         return ExoPlayer.Builder(this)
-            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setSeekBackIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
             .setSeekForwardIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
@@ -617,20 +606,26 @@ class PlayerActivity : Activity() {
 
     private fun attachPlayerListener(exo:ExoPlayer) {
         exo.addListener(object:Player.Listener {
+            override fun onIsPlayingChanged(isPlaying:Boolean) {
+                if(player===exo && playbackReadyForActions && !stoppedReported)
+                    observePlayback(forceReport=true)
+            }
             override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
                 if (player === exo && playbackReadyForActions && sessionStarted && !stoppedReported)
                     observePlayback(forceReport=true)
             }
             override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int) {
-                if (player !== exo || !playbackReadyForActions || explicitSeekDispatch ||
-                    reason != Player.DISCONTINUITY_REASON_SEEK || exo.currentMediaItem?.mediaId != itemId) return
-                // DefaultTimeBar provides the intended target even if a stream
-                // temporarily reports a default position of zero.
-                val scrub = scrubPositionMs
-                if (scrub != null) positionGuard.seek(scrub,elapsed())
-                else if (positionGuard.targetMs == null) {
-                    val target = newPosition.positionMs
-                    if (target > 0L || oldPosition.positionMs <= TvTransportPolicy.JUMP_STEP_MS)
+                if (player !== exo || !playbackReadyForActions || exo.currentMediaItem?.mediaId != itemId) return
+                if(reason==Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                    positionGuard.noteAdjustment(newPosition.positionMs)
+                    return
+                }
+                if(explicitSeekDispatch || reason!=Player.DISCONTINUITY_REASON_SEEK)return
+                val scrub=scrubPositionMs
+                if(scrub!=null && positionGuard.targetMs!=scrub)positionGuard.seek(scrub,elapsed())
+                else if(positionGuard.targetMs==null){
+                    val target=newPosition.positionMs
+                    if(target>0L || oldPosition.positionMs<=TvTransportPolicy.JUMP_STEP_MS)
                         positionGuard.seek(target,elapsed())
                     else positionGuard.seek(oldPosition.positionMs,elapsed())
                 }
@@ -650,8 +645,14 @@ class PlayerActivity : Activity() {
                 Log.w("VelarisPlayback","Player error ${error.errorCodeName}",error)
                 val retriable=error.errorCode in 3000..5999 ||
                     error.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
-                if(!positionGuard.recoveryAttempted && retriable) {
-                    recoverPosition(exo)
+                // 5.0.0 behavior: renegotiate only after a real Media3
+                // playback error, never because a regular seek is buffering.
+                if(!triedCompatibleFallback && retriable) {
+                    triedCompatibleFallback=true
+                    manualSeekStartedAt=null
+                    val ticks=TvPlaybackRecoveryPolicy.ticks(positionGuard.retryMs)
+                    android.widget.Toast.makeText(this@PlayerActivity,"Versuche kompatiblen H.264/AAC-Stream …",android.widget.Toast.LENGTH_SHORT).show()
+                    preparePlayback(exo,itemId,ticks,forceCompatible=true,playWhenReady=exo.playWhenReady)
                 } else {
                     positionFaulted = true
                     showPlaybackError("Playerfehler: ${error.errorCodeName}. "+
@@ -661,19 +662,26 @@ class PlayerActivity : Activity() {
         })
     }
 
-    private fun recoverPosition(exo: ExoPlayer) {
+    /** A proven reset is corrected once in the existing player/timeline.
+     * Never stop, prepare, renegotiate or show a recovery toast here. */
+    private fun correctPositionInPlace(exo: ExoPlayer) {
         if (positionFaulted || player !== exo) return
-        if (!positionGuard.markRecovery()) {
-            positionFaulted = true
-            exo.pause()
-            showPlaybackError("Die Wiedergabeposition konnte nicht sicher wiederhergestellt werden. Der gespeicherte Fortschritt bleibt erhalten.")
+        if (!canSeekCurrent() || !positionGuard.markCorrection(elapsed())) {
+            positionUnconfirmed(exo)
             return
         }
-        triedCompatibleFallback = true
-        manualSeekStartedAt = null
-        val ticks = TvPlaybackRecoveryPolicy.ticks(positionGuard.retryMs)
-        android.widget.Toast.makeText(this,"Stelle Wiedergabeposition wieder her …",android.widget.Toast.LENGTH_SHORT).show()
-        preparePlayback(exo,itemId,ticks,forceCompatible=true,playWhenReady=exo.playWhenReady)
+        val target=positionGuard.retryMs
+        Log.w("VelarisPlayback","Correcting unconfirmed position in existing stream: targetMs=$target")
+        explicitSeekDispatch=true
+        try { exo.seekTo(target) } finally { explicitSeekDispatch=false }
+    }
+
+    private fun positionUnconfirmed(exo:ExoPlayer) {
+        if(positionFaulted || player!==exo)return
+        positionFaulted=true
+        manualSeekStartedAt=null
+        exo.pause()
+        showPlaybackError("Die Wiedergabeposition konnte nicht sicher bestätigt werden. Dein gespeicherter Fortschritt bleibt erhalten.")
     }
 
     private fun observePlayback(forceReport:Boolean=false) {
@@ -682,9 +690,10 @@ class PlayerActivity : Activity() {
             activePlayback?.itemId != itemId || exo.currentMediaItem?.mediaId != itemId) return
         val ready = firstFrameLogged && (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_ENDED)
         val pending = positionGuard.targetMs != null
-        when (positionGuard.observe(exo.currentPosition,ready,elapsed())) {
+        when (positionGuard.observe(exo.currentPosition,ready,elapsed(),exo.isPlaying)) {
             TvPlaybackPositionGuard.Observation.WAIT -> return
-            TvPlaybackPositionGuard.Observation.RECOVER -> { recoverPosition(exo); return }
+            TvPlaybackPositionGuard.Observation.CORRECT -> { correctPositionInPlace(exo); return }
+            TvPlaybackPositionGuard.Observation.UNCONFIRMED -> { positionUnconfirmed(exo); return }
             TvPlaybackPositionGuard.Observation.ACCEPT -> {
                 if (pending) manualSeekStartedAt?.let {
                     Log.i("VelarisPerf","seek ready ${elapsed()-it}ms")
@@ -807,11 +816,14 @@ class PlayerActivity : Activity() {
                     // ExoPlayer can initially buffer from the target position.
                     if(warm!=null) {
                         val source=androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(warm.factory).createMediaSource(media)
-                        exo.setMediaSource(source,resolvedMs)
-                    } else exo.setMediaItem(media,resolvedMs)
+                        exo.setMediaSource(source)
+                    } else exo.setMediaItem(media)
+                    // Exact 5.0.0 ordering: assign source, set resume
+                    // position, then prepare. No playback at zero first.
+                    if(resolvedMs>0L)exo.seekTo(resolvedMs)
                     playbackReadyForActions = true
-                    exo.playWhenReady=playWhenReady
                     exo.prepare()
+                    exo.playWhenReady=playWhenReady
                 }.onFailure { err ->
                     Log.w("VelarisPlayback","Unable to resolve playback stream",err)
                     showPlaybackError("Jellyfin konnte keinen kompatiblen Videostream bereitstellen. "+
@@ -1506,7 +1518,7 @@ class PlayerActivity : Activity() {
         if (!positionFaulted && playbackReadyForActions && scrubPositionMs == null &&
             exo.currentMediaItem?.mediaId == itemId && firstFrameLogged &&
             (exo.playbackState == Player.STATE_READY || exo.playbackState == Player.STATE_ENDED))
-            positionGuard.observe(exo.currentPosition,true,elapsed())
+            positionGuard.observe(exo.currentPosition,true,elapsed(),exo.isPlaying)
         stoppedReported = true
         report("Stopped")
     }

@@ -4,9 +4,17 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.2**, versionCode 31.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.3**, versionCode 32.
 
-## 6.2.2 – Player-Fokus und Seek-Hotfix
+## 6.2.3 – Wiedergabe-Engine aus 5.0.0
+
+- Wieder die Media3-Standardpufferung und die Ladefolge aus Git-Stand `8abc5e1` (5.0.0): Quelle setzen, Resume-Position setzen, vorbereiten, wiedergeben. Weiterhin ein einziger ExoPlayer.
+- Native absolute Seeks und 15s-Sprünge auf dem vorhandenen Stream; keine erneute PlaybackInfo-Aushandlung bei normaler Pufferung oder Positionsabweichung. Kompatibler Ersatzstream nur bei einem tatsächlichen, passenden Media3-Playerfehler (höchstens einmal pro Titel/Versuch).
+- Positionsschutz bleibt für Meldungen an Jellyfin aktiv: Keyframe- und Zeitabweichungen werden toleriert; bei einem bestätigten Reset maximal eine native Korrektur im selben Stream, bei anhaltender Abweichung keine falsche Fortschrittsmeldung.
+- Die modernen Funktionen bleiben: Direct-Play-Profile für kompatible MP4/MKV, sekundengenaue Laufleistenbedienung, Intro/Rückblick/Vorschau, Credit-Szenen, nächste Folge, Bibliothek, UI und Staffelwahl.
+- Neue echte MP4-Episodenregression mit langem GOP, HTTP-Ranges, gespeicherter Nicht-Keyframe-Position beim Resume, mehreren Sprüngen während der Wiedergabe und erneutem Resume nach Verlassen.
+
+## 6.2.2 – Player-Fokus und Seek-Hotfix (historisch)
 
 - Pfeil nach unten fokussiert die native Laufleiste direkt aus der Wiedergabe oder dem mittleren Transportbereich, auch wenn die Steuerung zuvor verborgen war. Pfeil nach oben führt zum Play/Pause-Button. Das Anwählen benötigt keinen ausgelösten 15-Sekunden-Sprung.
 - Media3 hält Vor-/Rücklaufpuffer für kurze Sprünge, mit kleinerem Profil auf Geräten mit wenig RAM; verkürzte Rebuffer-Schwelle. Exakte 1-Sekunden-Schritte und der geschützte Wiedergabefortschritt bleiben erhalten.
@@ -37,7 +45,7 @@ Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.2**, versionCode 3
 
 - „Weiterschauen“ prüft den Fortschritt der ausgewählten Folge erneut bei Jellyfin. Ein jüngerer, noch ausstehender Fortschritt desselben Profils kann bei fehlgeschlagener Synchronisation lokal übernommen werden.
 - Wiedergabefortschritt wird nach bestätigter Wiedergabe, bei Pause, nach bestätigtem Spulen, alle zehn Sekunden und beim Verlassen gemeldet. Meldungen bleiben über das Schließen des Players hinaus geordnet und enthalten Medienquellen-/Wiedergabesitzungsdaten.
-- Resume, ±15 Sekunden, sekundengenaue Laufleiste, Kapitel-Sprünge und Streamwechsel schützen das gewünschte Ziel separat vor einem unbeabsichtigten Reset auf null. Ein kompatibler Stream wird einmal zur Wiederherstellung versucht; falls die Position nicht bestätigt wird, erscheint ein Fehler statt stillschweigend neu zu beginnen.
+- Resume, ±15 Sekunden, sekundengenaue Laufleiste, Kapitel-Sprünge und Streamwechsel schützen das gewünschte Ziel separat vor einem unbeabsichtigten Reset auf null. Seit 6.2.3: Bei echter Player-Störung kann einmal ein kompatibler Stream angefordert werden; bei einer Positionsabweichung nur eine native Korrektur, kein Streamwechsel. Falls die Position nicht bestätigt wird, erscheint ein Fehler statt stillschweigend neu zu beginnen.
 - Regressionstests in `TvPlaybackRecoveryPolicyTest`; Geräteabnahme mit Jellyfin Direct Play und Transcoding steht aus.
 
 ## Player – Alpha 3
@@ -90,7 +98,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.2-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.3-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -134,7 +142,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.2.2 / 31 |
+| Version / Code | 6.2.3 / 32 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

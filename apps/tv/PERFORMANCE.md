@@ -64,3 +64,8 @@ Geräte-Regression: Folge mindestens zwei Minuten abspielen, zurückgehen, erneu
 ## 6.2.2 – Seek-Latenz und Fokus
 
 Die Fokusnavigation führt auch ohne vorherige Sprung-Aktion von der Wiedergabe und von der mittleren Transportreihe zur nativen Laufleiste. Media3 hält 30 Sekunden Rücklauf- und bis zu 60 Sekunden Vorlaufpuffer (Low-RAM: 20/40 Sekunden); Wiedergabestart-/Rebuffer-Schwellen 1/1,5 Sekunden. Die Standard-Byte-Grenzen von Media3 bleiben aktiv. Kompatibles H.264-Matroska kann ohne Transcoding abgespielt werden, wenn Jellyfin Direct Play bestätigt. Seek-Ziele bleiben exakt; der Positionsschutz bleibt aktiv. `VelarisPerf: seek ready …ms` protokolliert die bestätigte lokale Seek-Latenz. Die Geräteabnahme muss Direct Play, HLS, ±15s innerhalb und außerhalb des Puffers sowie die konkrete Netz-/Transcoding-Latenz getrennt bewerten.
+
+
+## 6.2.3 – Native Wiedergabe wie 5.0.0
+
+Vergleich mit Git-Stand `8abc5e1`: Standard-LoadControl und Startreihenfolge sind wiederhergestellt. Die 6.2.2-spezifischen Puffergrößen gelten nicht mehr. Die Positionsbeobachtung startet bei normaler Pufferung keine Streams neu. Native Seek-Adjustments und kleine Zeitabweichungen werden bestätigt; nur eine dauerhaft falsche, bereitstehende Position kann einmal im selben Player korrigiert werden. Jellyfin-Fallback ist auf tatsächliche PlaybackException-Ereignisse beschränkt. Weiterhin bleiben Fokus, 1s-/15s-Schritte, Kapitel, Preload und synchronisierter Fortschritt erhalten. Physische MP4-/HLS-Abnahme und reale Seek-Latenzen bleiben offen.

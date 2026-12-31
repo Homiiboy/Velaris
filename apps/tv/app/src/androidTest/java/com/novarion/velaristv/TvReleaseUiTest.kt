@@ -338,6 +338,63 @@ class TvReleaseUiTest {
         assertFalse("Unexpected transcode for confirmed compatible MKV",fixture.paths.any{it.contains("/hls/")})
     }
 
+    /** A realistic MP4 episode: eight-second GOP, moov at the end,
+     * HTTP range requests, non-keyframe resume and repeated seeks while
+     * actually playing. No substitute stream may be negotiated mid-session. */
+    @Test fun directPlayEpisodeResumesAndRepeatedPlayingSeeksDoNotRestart() {
+        val id=Fixture.MP4_EPISODE
+        fixture.resumeId=id
+        fixture.resumeMs=43_500L
+        fun intent(start:Long)=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id).putExtra("startTicks",start*10_000L).putExtra("resumeFromLibrary",true)
+        fun negotiations()=fixture.paths.count{it.substringBefore('?')=="/Items/$id/PlaybackInfo"}
+        ActivityScenario.launch<PlayerActivity>(intent(43_500L)).use { scenario ->
+            waitFor(scenario,"MP4 episode did not resume at the saved non-keyframe position"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition in 43_000L..49_000L &&
+                    fixture.reports.any{(path,ticks)->path.endsWith("/Playing") && ticks>=430_000_000L}
+            }
+            dismissFullscreenTutorial()
+            waitFor(scenario,"MP4 player window not focused"){it.window.decorView.hasWindowFocus()}
+            for(key in listOf(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND)){
+                var before=0L
+                scenario.onActivity{before=playerView(it).player!!.currentPosition}
+                val expected=before+(if(key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)15_000L else -15_000L)
+                val started=SystemClock.elapsedRealtime()
+                instrumentation.sendKeyDownUpSync(key)
+                waitFor(scenario,"MP4 episode jump during playback was not ready"){
+                    val exo=playerView(it).player!!
+                    exo.isPlaying && exo.currentPosition in (expected-1_000L)..(expected+4_000L)
+                }
+                waitFor(scenario,"MP4 episode seek was not confirmed by Jellyfin progress"){
+                    fixture.reports.any{(path,ticks)->path.endsWith("/Progress") && ticks in ((expected-1_000L)*10_000L)..((expected+4_000L)*10_000L)}
+                }
+                assertEquals("Routine MP4 seek renegotiated the playback session",1,negotiations())
+                assertTrue("Local MP4 seek took longer than 10 seconds",SystemClock.elapsedRealtime()-started<10_000)
+            }
+        }
+        // A second visit must resume at the position confirmed on exit, not
+        // the earlier card value or the start of the episode.
+        val until=SystemClock.elapsedRealtime()+5_000L
+        while(SystemClock.elapsedRealtime()<until && fixture.reports.none{it.first.endsWith("/Stopped")})
+            SystemClock.sleep(100)
+        val stopped=fixture.reports.lastOrNull{it.first.endsWith("/Stopped")}
+        assertNotNull("No episode checkpoint on exit",stopped)
+        val resume=stopped!!.second/10_000L
+        assertTrue("Exit stored a default/incorrect position",resume>45_000L)
+        fixture.resumeMs=resume
+        ActivityScenario.launch<PlayerActivity>(intent(43_500L)).use { scenario ->
+            waitFor(scenario,"Second visit failed to use the latest episode progress"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition in (resume-1_000L)..(resume+5_000L)
+            }
+            assertEquals("Unexpected compatible fallback during second resume",2,negotiations())
+        }
+        assertFalse("MP4 playback was replaced by HLS",fixture.paths.any{it.contains("/hls/")})
+        assertFalse("Episode progress reset to zero",fixture.reports.any{it.second<420_000_000L})
+    }
+
     /** Exercise real D-pad input, not a programmatic click on a jump button.
      * Pause after confirmed resume so one-second and 15-second targets can
      * be checked exactly, independent of how fast the CI emulator renders. */
@@ -426,6 +483,7 @@ class TvReleaseUiTest {
             val EPISODE="5".repeat(32)
             val EPISODE2="6".repeat(32)
             val SEASON2="7".repeat(32)
+            val MP4_EPISODE="8".repeat(32)
         }
         private val server=ServerSocket(0,20,java.net.InetAddress.getByName("127.0.0.1"))
         private val worker=Executors.newCachedThreadPool()
@@ -433,6 +491,7 @@ class TvReleaseUiTest {
         val paths=CopyOnWriteArrayList<String>()
         val reports=CopyOnWriteArrayList<Pair<String,Long>>()
         @Volatile var resumeId=""
+        @Volatile var resumeMs=8_000L
         init {
             worker.execute {
                 while(!server.isClosed) {
@@ -442,8 +501,8 @@ class TvReleaseUiTest {
             }
         }
         private fun dto(id:String,type:String,name:String):JSONObject=JSONObject().put("Id",id).put("Type",type)
-            .put("Name",name).put("SortName",name).put("RunTimeTicks",600_000_000L)
-            .put("UserData",JSONObject().put("PlaybackPositionTicks",if(id==MOVIE || id==resumeId)80_000_000L else 0L)
+            .put("Name",name).put("SortName",name).put("RunTimeTicks",if(id==MP4_EPISODE)1_200_000_000L else 600_000_000L)
+            .put("UserData",JSONObject().put("PlaybackPositionTicks",if(id==resumeId)resumeMs*10_000L else if(id==MOVIE)80_000_000L else 0L)
                 .put("Played",false).put("LastPlayedDate","2026-01-01T10:00:00Z"))
         private fun page(vararg items:JSONObject)=JSONObject().put("Items",JSONArray(items.toList())).put("TotalRecordCount",items.size)
         private fun serve(socket:Socket) {
@@ -467,7 +526,12 @@ class TvReleaseUiTest {
                 write(socket,200,data,if(path.endsWith(".m3u8"))"application/vnd.apple.mpegurl" else "video/mp2t");return
             }
             if(path.startsWith("/Videos/") && path.contains("/stream.")){
-                val bytes=if(path.endsWith(".mkv"))seekMedia.getValue("silent.mkv") else video
+                val bytes=when {
+                    path.contains("/$MP4_EPISODE/")->seekMedia.getValue("series-long-gop.mp4")
+                    path.endsWith(".mkv")->seekMedia.getValue("silent.mkv")
+                    else->video
+                }
+                if(path.contains("/$MP4_EPISODE/"))Thread.sleep(150L)
                 val range=headers["range"]
                 val start=range?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull() ?: 0
                 val end=(range?.substringAfter('-')?.toIntOrNull() ?: (bytes.size-1)).coerceAtMost(bytes.size-1)
@@ -495,13 +559,15 @@ class TvReleaseUiTest {
                 .put("ParentIndexNumber",2).put("IndexNumber",1).apply{
                     optJSONObject("UserData")?.put("Played",true)?.put("LastPlayedDate","2026-12-30T16:00:00Z")
                 }
+            val mp4Episode=dto(MP4_EPISODE,"Episode","MP4 Lang-GOP Testfolge")
+                .put("SeasonId",SEASON2).put("SeriesId",SERIES).put("ParentIndexNumber",2).put("IndexNumber",2)
             val response=when {
                 path.endsWith("/PlaybackInfo") -> {
                     val playing=path.removeSuffix("/PlaybackInfo").substringAfterLast('/')
                     val source=JSONObject().put("Id",playing)
                         .put("Container",if(playing==EPISODE2)"mkv" else "mp4")
                         .put("SupportsDirectPlay",playing!=EPISODE)
-                        .put("RunTimeTicks",600_000_000L).put("IsInfiniteStream",false)
+                        .put("RunTimeTicks",if(playing==MP4_EPISODE)1_200_000_000L else 600_000_000L).put("IsInfiniteStream",false)
                     if(playing==EPISODE || playing==EPISODE2)
                         source.put("TranscodingUrl","/hls/stream.m3u8")
                     JSONObject().put("PlaySessionId","fixture-session").put("MediaSources",JSONArray().put(source))
@@ -517,6 +583,7 @@ class TvReleaseUiTest {
                 path.endsWith("/$SERIES")->series
                 path.endsWith("/$EPISODE")->ep
                 path.endsWith("/$EPISODE2")->ep2
+                path.endsWith("/$MP4_EPISODE")->mp4Episode
                 path.endsWith("/Similar")->page()
                 else->page(series)
             }
