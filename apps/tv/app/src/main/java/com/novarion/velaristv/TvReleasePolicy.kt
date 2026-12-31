@@ -99,6 +99,11 @@ internal object TvSeasonSelectionPolicy {
 internal object TvLayoutPolicy {
     fun heroHeight(height:Int, fontScale:Float):Int =
         (height-28).coerceIn(430,560) + ((fontScale.coerceIn(1f,2f)-1f)*220).toInt()
+    // A detail page has a fixed 82dp header. On compact displays its hero
+    // must not reserve more height than the visible area under the header.
+    // Measured text is still free to expand and the focus scroll reveals actions.
+    fun detailHeroMinHeight(height:Int, preferred:Int):Int =
+        minOf(preferred, (height-82).coerceAtLeast(1))
     fun heroCopyWidth(width:Int, inset:Int=52, preferred:Int=750):Int =
         minOf(preferred, (width-2*inset).coerceAtLeast(1))
     fun searchLeftWidth(width:Int):Int = (width*.44f).toInt().coerceIn(250,500)

@@ -1,12 +1,7 @@
 name: Android TV Release QA
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/tv/**"
-      - ".github/workflows/android-tv-release-qa.yml"
-      - ".github/scripts/android-tv-release-qa.sh"
+  workflow_call:
   workflow_dispatch:
 
 permissions:

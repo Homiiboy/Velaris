@@ -8,14 +8,20 @@ adb shell wm density 160
 adb shell settings put system font_scale "${2:?font scale required}"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../apps/tv"
+adb shell rm -f /data/local/tmp/velaris-release-ui-*.png
 result=0
 gradle :app:connectedDebugAndroidTest --stacktrace || result=$?
 
 mkdir -p build/release-ui
 for screen in login home series season player; do
   output="build/release-ui/$screen.png"
-  if ! adb exec-out run-as com.novarion.velaristv cat "files/release-ui-$screen.png" > "$output" || [[ ! -s "$output" ]]; then
+  # Gradle removes the app after connected tests; screenshots were copied by
+  # the instrumentation test to a location retained by the emulator.
+  if ! adb pull "/data/local/tmp/velaris-release-ui-$screen.png" "$output" ||
+     ! python3 -c 'import sys; sys.exit(0 if open(sys.argv[1],"rb").read(8)==b"\x89PNG\r\n\x1a\n" else 1)' "$output"; then
     rm -f "$output"
+    echo "Missing or invalid QA screenshot: $screen" >&2
+    if [[ "$result" == 0 ]]; then result=1; fi
   fi
 done
 

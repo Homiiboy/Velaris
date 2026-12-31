@@ -18,7 +18,7 @@ Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.0**, versionCode 2
 - Sitzungs- und bildschirmgebundene asynchrone Ergebnisse, Fehlerzustände mit Wiederholen und aktualisierte Detailansicht nach der Wiedergabe.
 - Responsive Header-/Poster-/Such-/Detail- und Player-Geometrie, scrollbare Anmeldeformulare, getrennte Player-Titel-/Zeitzeile und begrenzte Kapitelaktionsfläche.
 - Player-Resume bei Activity-Neuerstellung, bewachte Seek-Wiederherstellung mit Timeout, vollständige Episodenauswahl; vorhandene Kapitel-/Credit-Schutzregeln bleiben aktiv.
-- Neuer [Release-QA-Plan](RELEASE_QA.md), JVM-Regressionstests und Android-Emulator-Smoke-Tests mit eigenem Testserver und synthetischem, stummem Video. Die Version 6.2.0 wird zunächst als Debug-Build erstellt; die stabile Freigabe setzt grüne CI und Geräteabnahme voraus.
+- Neuer [Release-QA-Plan](RELEASE_QA.md), JVM-Regressionstests und Android-Emulator-Smoke-Tests mit eigenem Testserver und synthetischem, stummem Video. Die Debug-APK 6.2.0 wird erst nach grünen Emulator-, Design-, Unit- und Lint-Prüfungen bereitgestellt; die stabile Freigabe setzt zusätzlich die Geräteabnahme voraus.
 
 ## Player – 5.1 Alpha 4 (Hotfix)
 

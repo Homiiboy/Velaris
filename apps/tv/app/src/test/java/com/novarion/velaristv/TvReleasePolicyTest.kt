@@ -90,6 +90,10 @@ class TvReleasePolicyTest {
         assertEquals(5,TvLayoutPolicy.playerRailColumns(1280,1f))
         assertEquals(3,TvLayoutPolicy.playerRailColumns(960,1.3f))
         assertTrue(TvLayoutPolicy.heroHeight(480,1.3f)>TvLayoutPolicy.heroHeight(480,1f))
+        assertEquals(398,TvLayoutPolicy.detailHeroMinHeight(480,440))
+        assertEquals(398,TvLayoutPolicy.detailHeroMinHeight(480,415))
+        assertEquals(440,TvLayoutPolicy.detailHeroMinHeight(720,440))
+        assertEquals(1,TvLayoutPolicy.detailHeroMinHeight(82,440))
     }
 
     @Test fun oldServerPositionCannotOverwriteMoreRecentCard() {

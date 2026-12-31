@@ -7,19 +7,26 @@ on:
     paths:
       - "apps/tv/**"
       - ".github/workflows/android.yml"
+      - ".github/workflows/android-tv-release-qa.yml"
+      - ".github/scripts/android-tv-release-qa.sh"
   pull_request:
     branches:
       - main
     paths:
       - "apps/tv/**"
       - ".github/workflows/android.yml"
+      - ".github/workflows/android-tv-release-qa.yml"
+      - ".github/scripts/android-tv-release-qa.sh"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  qa:
+    uses: ./.github/workflows/android-tv-release-qa.yml
   build:
+    needs: qa
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -40,6 +47,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
+
+      - name: Unified design checks
+        working-directory: .
+        run: node scripts/check-unified.cjs && node scripts/check-palettes.cjs
 
       - name: Build and lint debug APK
         run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace

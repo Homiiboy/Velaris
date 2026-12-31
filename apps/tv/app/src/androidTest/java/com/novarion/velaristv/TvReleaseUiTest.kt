@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
+import android.view.KeyEvent
+import android.os.ParcelFileDescriptor
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.media3.common.util.UnstableApi
@@ -40,6 +42,9 @@ class TvReleaseUiTest {
             android.util.Base64.decode(it.readText(),android.util.Base64.DEFAULT)
         }
         fixture=Fixture(video)
+        // The CI emulator is a phone profile. Exercise TV/D-pad focus, not
+        // touchscreen mode (which makes a standard Button unfocusable).
+        instrumentation.setInTouchMode(false)
         context.getSharedPreferences("velaris_tv",Context.MODE_PRIVATE).edit().clear()
             .putString("server_url",fixture.url).putBoolean("startup_animation",false)
             .putBoolean("ui_animations",false).putBoolean("auto_hero",false)
@@ -91,10 +96,18 @@ class TvReleaseUiTest {
     }
 
     private fun snapshot(name:String) {
-        instrumentation.uiAutomation.takeScreenshot()?.let { shot ->
-            context.openFileOutput("release-ui-$name.png",Context.MODE_PRIVATE).use{shot.compress(Bitmap.CompressFormat.PNG,100,it)}
-            shot.recycle()
-        }
+        val shot=checkNotNull(instrumentation.uiAutomation.takeScreenshot()){"Screenshot unavailable: $name"}
+        try {
+            context.openFileOutput("release-ui-$name.png",Context.MODE_PRIVATE).use{
+                check(shot.compress(Bitmap.CompressFormat.PNG,100,it)){"PNG encoding failed: $name"}
+            }
+            // AGP uninstalls the app when the instrumentation run ends. Copy
+            // evidence while it is still installed to shell-owned storage.
+            val descriptor=instrumentation.uiAutomation.executeShellCommand(
+                "run-as ${context.packageName} cat files/release-ui-$name.png > /data/local/tmp/velaris-release-ui-$name.png"
+            )
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use{it.readBytes()}
+        } finally {shot.recycle()}
     }
 
     @Test fun loginButtonsAndKeyboardNavigationFitScreen() {
@@ -127,7 +140,7 @@ class TvReleaseUiTest {
                 assertTrue(view?.performClick()==true)
             }
             waitFor(scenario,"Hero must open series, not play Series ID"){label(it,"Folgen ansehen")!=null}
-            scenario.onActivity{a->label(a,"Folgen ansehen")!!.requestFocus()}
+            scenario.onActivity{a->assertTrue("Hero action was not focusable",label(a,"Folgen ansehen")!!.requestFocus())}
             SystemClock.sleep(500)
             scenario.onActivity{a->
                 val action=label(a,"Folgen ansehen")!!
@@ -137,7 +150,7 @@ class TvReleaseUiTest {
             snapshot("home")
             scenario.onActivity{a->label(a,"Folgen ansehen")!!.performClick()}
             waitFor(scenario,"Series detail / next episode not loaded"){label(it,"▶  Nächste Folge")!=null}
-            scenario.onActivity{a->label(a,"▶  Nächste Folge")!!.requestFocus()}
+            scenario.onActivity{a->assertTrue("Next episode action was not focusable",label(a,"▶  Nächste Folge")!!.requestFocus())}
             SystemClock.sleep(500)
             scenario.onActivity{a->
                 val next=label(a,"▶  Nächste Folge")!!
@@ -149,9 +162,9 @@ class TvReleaseUiTest {
                 val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
                 assertTrue("History selection must open season two",selector.text.toString().contains("Staffel 2"))
                 assertTrue("Season selector is not marked selected",selector.isSelected)
-                selector.requestFocus()
-                selector.performClick()
+                assertTrue("Season selector was not focusable",selector.requestFocus())
             }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             waitFor(scenario,"Selected season did not receive menu focus"){a->
                 a.window.decorView.findViewWithTag<View>("season_option_1")?.hasFocus()==true
             }
@@ -160,15 +173,25 @@ class TvReleaseUiTest {
                 val second=a.window.decorView.findViewWithTag<View>("season_option_1")
                 assertFalse(first.isSelected)
                 assertTrue(second.isSelected)
-                first.requestFocus()
+                assertSeparated(a,listOf(first,second))
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            waitFor(scenario,"D-pad did not move to the first season"){a->
+                a.window.decorView.findViewWithTag<View>("season_option_0")?.hasFocus()==true
+            }
+            scenario.onActivity{a->
+                val first=a.window.decorView.findViewWithTag<View>("season_option_0")
+                val second=a.window.decorView.findViewWithTag<View>("season_option_1")
                 assertTrue("Selection must persist while focus changes",second.isSelected)
                 assertFalse(first.isSelected)
             }
             snapshot("season")
-            scenario.onActivity{a->
-                a.window.decorView.findViewWithTag<View>("season_option_0").performClick()
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitFor(scenario,"Manual season selection was not applied"){a->
                 val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
-                assertTrue(selector.text.toString().contains("Staffel 1"))
+                selector?.text.toString().contains("Staffel 1") && selector?.hasFocus()==true
+            }
+            scenario.onActivity{a->
                 assertTrue(a.window.decorView.findViewWithTag<View>("season_option_0").isSelected)
                 assertFalse(a.window.decorView.findViewWithTag<View>("season_option_1").isSelected)
             }

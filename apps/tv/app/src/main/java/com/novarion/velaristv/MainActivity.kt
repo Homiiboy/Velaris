@@ -2481,7 +2481,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if(!isCurrent(ticket))return@runOnUiThread
                     val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
-                    val hero=FrameLayout(this).apply{minimumHeight=dp(440)}
+                    val hero=FrameLayout(this).apply{minimumHeight=dp(TvLayoutPolicy.detailHeroMinHeight(resources.configuration.screenHeightDp,440))}
                     val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,-1)); loadImage(bg,seriesId,"Backdrop",1920)
                     addTvArtAmbient(hero,seriesId)
                     addCinematicHeroShades(hero)
@@ -2637,10 +2637,31 @@ class MainActivity : Activity() {
                         }
                     }
                     seasonButton=seasonChoiceButton("Staffel wählen") {
-                        chooser.visibility=if(chooser.visibility==View.VISIBLE)View.GONE else View.VISIBLE
-                        if(chooser.visibility==View.VISIBLE)chooser.post{
-                            if(seasonOptions.getOrNull(selectedSeasonIndex)?.requestFocus()!=true)
-                                seasonOptions.firstOrNull()?.requestFocus()
+                        if(chooser.visibility==View.VISIBLE) {
+                            chooser.visibility=View.GONE
+                            seasonButton.requestFocus()
+                            revealWhenFocused(seasonButton)
+                        } else {
+                            chooser.visibility=View.VISIBLE
+                            // Children of a GONE view are not laid out yet. Request focus
+                            // after the visibility-driven layout, not on the next looper tick.
+                            val target=seasonOptions.getOrNull(selectedSeasonIndex) ?: seasonOptions.firstOrNull()
+                            if(target!=null) {
+                                val observer=chooser.viewTreeObserver
+                                observer.addOnGlobalLayoutListener(object:android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                                    override fun onGlobalLayout() {
+                                        if(observer.isAlive)observer.removeOnGlobalLayoutListener(this)
+                                        chooser.post {
+                                            if(chooser.isAttachedToWindow && chooser.visibility==View.VISIBLE &&
+                                                target.isShown && target.width>0 && target.height>0) {
+                                                if(!target.requestFocus())target.requestFocusFromTouch()
+                                                revealWhenFocused(target)
+                                            }
+                                        }
+                                    }
+                                })
+                                chooser.requestLayout()
+                            }
                         }
                     }.apply {tag="season_selector"}
                     selector.addView(seasonButton,params(seasonControlWidth,58,20))
@@ -2651,6 +2672,7 @@ class MainActivity : Activity() {
                         val option=seasonChoiceButton(label){
                             renderSeason(index)
                             seasonButton.requestFocus()
+                            revealWhenFocused(seasonButton)
                         }.apply {tag="season_option_$index"}
                         seasonOptions.add(option)
                         chooser.addView(option,params(seasonControlWidth,52,7))
@@ -2746,7 +2768,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if(!isCurrent(ticket))return@runOnUiThread
                     val outer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(VelarisDesign.color("background",0xFF08080D.toInt())) }
-                    val hero=FrameLayout(this).apply{minimumHeight=dp(415)}
+                    val hero=FrameLayout(this).apply{minimumHeight=dp(TvLayoutPolicy.detailHeroMinHeight(resources.configuration.screenHeightDp,415))}
                     val bg=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}; hero.addView(bg,FrameLayout.LayoutParams(-1,-1)); loadImage(bg,id,"Backdrop",1600)
                     addCinematicHeroShades(hero)
                     val info=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.BOTTOM;setPadding(dp(54),dp(26),dp(54),dp(36))}
@@ -3819,10 +3841,22 @@ class MainActivity : Activity() {
     }
 
     private fun seasonChoiceButton(label:String,click:()->Unit):Button=actionButton(label,false,click).apply {
+        isFocusableInTouchMode=true
         updateSeasonChoice(this,false)
         setOnFocusChangeListener{_,focused->
             updateSeasonChoice(this,isSelected)
             animate().scaleX(if(focused)1.025f else 1f).scaleY(if(focused)1.025f else 1f).setDuration(110).start()
+            if(focused)revealWhenFocused(this)
+        }
+    }
+
+    /** Keep the complete focus target and its scaled border within the scroll viewport. */
+    private fun revealWhenFocused(view:View,area:View=view) {
+        area.post {
+            if(view.isAttachedToWindow && view.hasFocus() && area.isShown && area.width>0 && area.height>0) {
+                val inset=dp(8)
+                area.requestRectangleOnScreen(android.graphics.Rect(-inset,-inset,area.width+inset,area.height+inset),true)
+            }
         }
     }
 
@@ -3886,6 +3920,16 @@ class MainActivity : Activity() {
             lp.width=0;lp.weight=1f
             lp.marginEnd=if(i==row.childCount-1)0 else dp(12)
             child.layoutParams=lp
+            val before=child.onFocusChangeListener
+            child.setOnFocusChangeListener { v,focused ->
+                before?.onFocusChange(v,focused)
+                if(focused)revealWhenFocused(v,row)
+            }
+        }
+        // A newly displayed detail page may already contain the focused action
+        // before its parent scroll view finishes measuring.
+        row.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ ->
+            row.findFocus()?.let { revealWhenFocused(it,row) }
         }
     }
     private fun immersive() {
