@@ -2576,6 +2576,7 @@ class MainActivity : Activity() {
                             button.contentDescription=if(optionIndex==index)"${button.text} – ausgewählt" else button.text
                         }
                         chooser.visibility=View.GONE
+                        seasonButton.nextFocusDownId=View.NO_ID
                         episodeList.removeAllViews()
                         if(finishedSeasons[seasonId]==true) episodeList.addView(TextView(this).apply{
                             text="✓ STAFFEL VOLLSTÄNDIG GESEHEN"
@@ -2639,31 +2640,38 @@ class MainActivity : Activity() {
                     seasonButton=seasonChoiceButton("Staffel wählen") {
                         if(chooser.visibility==View.VISIBLE) {
                             chooser.visibility=View.GONE
+                            seasonButton.nextFocusDownId=View.NO_ID
                             seasonButton.requestFocus()
                             revealWhenFocused(seasonButton)
                         } else {
                             chooser.visibility=View.VISIBLE
-                            // Children of a GONE view are not laid out yet. Request focus
-                            // after the visibility-driven layout, not on the next looper tick.
                             val target=seasonOptions.getOrNull(selectedSeasonIndex) ?: seasonOptions.firstOrNull()
                             if(target!=null) {
-                                val observer=chooser.viewTreeObserver
-                                observer.addOnGlobalLayoutListener(object:android.view.ViewTreeObserver.OnGlobalLayoutListener {
-                                    override fun onGlobalLayout() {
-                                        if(observer.isAlive)observer.removeOnGlobalLayoutListener(this)
-                                        chooser.post {
-                                            if(chooser.isAttachedToWindow && chooser.visibility==View.VISIBLE &&
-                                                target.isShown && target.width>0 && target.height>0) {
-                                                if(!target.requestFocus())target.requestFocusFromTouch()
+                                seasonButton.nextFocusDownId=target.id
+                                // The chosen option may be far below the fold. Allow the
+                                // GONE -> VISIBLE layout to settle and scroll it into view
+                                // before requesting focus. Retry only until focus is
+                                // confirmed, never while a user navigates the open menu.
+                                val focusTask=object:Runnable {
+                                    private var attempts=0
+                                    override fun run() {
+                                        if(!chooser.isAttachedToWindow || chooser.visibility!=View.VISIBLE)return
+                                        if(target.isShown && target.width>0 && target.height>0) {
+                                            val inset=dp(8)
+                                            target.requestRectangleOnScreen(android.graphics.Rect(-inset,-inset,target.width+inset,target.height+inset),true)
+                                            if(!target.requestFocus())target.requestFocusFromTouch()
+                                            if(target.hasFocus()) {
                                                 revealWhenFocused(target)
+                                                return
                                             }
                                         }
+                                        if(++attempts<12)chooser.postDelayed(this,30L)
                                     }
-                                })
-                                chooser.requestLayout()
+                                }
+                                chooser.postOnAnimation(focusTask)
                             }
                         }
-                    }.apply {tag="season_selector"}
+                    }.apply {tag="season_selector";id=View.generateViewId()}
                     selector.addView(seasonButton,params(seasonControlWidth,58,20))
                     seasons.forEachIndexed { index,season ->
                         val id=season.optString("Id")
@@ -2673,7 +2681,9 @@ class MainActivity : Activity() {
                             renderSeason(index)
                             seasonButton.requestFocus()
                             revealWhenFocused(seasonButton)
-                        }.apply {tag="season_option_$index"}
+                        }.apply {tag="season_option_$index";this.id=View.generateViewId()}
+                        option.nextFocusUpId=seasonOptions.lastOrNull()?.id ?: seasonButton.id
+                        seasonOptions.lastOrNull()?.nextFocusDownId=option.id
                         seasonOptions.add(option)
                         chooser.addView(option,params(seasonControlWidth,52,7))
                     }

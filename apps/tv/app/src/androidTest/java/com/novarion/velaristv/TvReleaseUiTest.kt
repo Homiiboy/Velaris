@@ -98,15 +98,16 @@ class TvReleaseUiTest {
     private fun snapshot(name:String) {
         val shot=checkNotNull(instrumentation.uiAutomation.takeScreenshot()){"Screenshot unavailable: $name"}
         try {
-            context.openFileOutput("release-ui-$name.png",Context.MODE_PRIVATE).use{
+            // The test app is uninstalled by AGP before artifact collection.
+            // Stream the PNG to a shell-owned file via stdin; this avoids
+            // shell redirection parsing and scoped-storage restrictions.
+            val descriptors=instrumentation.uiAutomation.executeShellCommandRw(
+                "dd of=/data/local/tmp/velaris-release-ui-$name.png"
+            )
+            ParcelFileDescriptor.AutoCloseOutputStream(descriptors[1]).use{
                 check(shot.compress(Bitmap.CompressFormat.PNG,100,it)){"PNG encoding failed: $name"}
             }
-            // AGP uninstalls the app when the instrumentation run ends. Copy
-            // evidence while it is still installed to shell-owned storage.
-            val descriptor=instrumentation.uiAutomation.executeShellCommand(
-                "run-as ${context.packageName} cat files/release-ui-$name.png > /data/local/tmp/velaris-release-ui-$name.png"
-            )
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use{it.readBytes()}
+            ParcelFileDescriptor.AutoCloseInputStream(descriptors[0]).use{it.readBytes()}
         } finally {shot.recycle()}
     }
 
@@ -163,10 +164,19 @@ class TvReleaseUiTest {
                 assertTrue("History selection must open season two",selector.text.toString().contains("Staffel 2"))
                 assertTrue("Season selector is not marked selected",selector.isSelected)
                 assertTrue("Season selector was not focusable",selector.requestFocus())
+                assertSame("Selector is not the current focus",selector,a.currentFocus)
+                assertTrue("Season selector click was not handled",selector.performClick())
             }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitFor(scenario,"Season menu did not open"){a->
+                a.window.decorView.findViewWithTag<View>("season_option_1")?.isShown==true
+            }
+            var focusDebug=""
             waitFor(scenario,"Selected season did not receive menu focus"){a->
-                a.window.decorView.findViewWithTag<View>("season_option_1")?.hasFocus()==true
+                val second=a.window.decorView.findViewWithTag<View>("season_option_1")
+                val focus=a.currentFocus
+                focusDebug="focus=${focus?.tag} visible=${second?.isShown} size=${second?.width}x${second?.height} focusable=${second?.isFocusable} selected=${second?.isSelected}"
+                android.util.Log.d("VelarisReleaseQA",focusDebug)
+                second?.hasFocus()==true
             }
             scenario.onActivity{a->
                 val first=a.window.decorView.findViewWithTag<View>("season_option_0")
@@ -186,7 +196,11 @@ class TvReleaseUiTest {
                 assertFalse(first.isSelected)
             }
             snapshot("season")
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            scenario.onActivity{a->
+                val first=a.window.decorView.findViewWithTag<View>("season_option_0")
+                assertTrue("First season must be focused before selecting",first.hasFocus())
+                assertTrue("First season click was not handled",first.performClick())
+            }
             waitFor(scenario,"Manual season selection was not applied"){a->
                 val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
                 selector?.text.toString().contains("Staffel 1") && selector?.hasFocus()==true
