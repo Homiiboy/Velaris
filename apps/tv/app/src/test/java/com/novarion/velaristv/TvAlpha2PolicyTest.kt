@@ -40,6 +40,15 @@ class TvAlpha2PolicyTest {
         assertTrue(normal.getBoolean("IsPlayback"))
         assertTrue(normal.getBoolean("EnableTranscoding"))
     }
+    @Test fun nonSeekableFallbackDisablesDirectPlayButAllowsStreamCopy() {
+        val remux=TvPreloadPolicy.body("user",8_000_000,false,false,true)
+        assertFalse(remux.getBoolean("EnableDirectPlay"))
+        for(flag in listOf("EnableDirectStream","EnableTranscoding","AllowVideoStreamCopy","AllowAudioStreamCopy"))
+            assertTrue(flag,remux.getBoolean(flag))
+        val compatible=TvPreloadPolicy.body("user",8_000_000,true,false)
+        for(flag in listOf("EnableDirectPlay","EnableDirectStream","AllowVideoStreamCopy","AllowAudioStreamCopy"))
+            assertFalse(flag,compatible.getBoolean(flag))
+    }
     @Test fun onlyConfirmedDirectFileSourcesAccepted() {
         fun source()=JSONObject().put("SupportsDirectPlay",true).put("Container","mp4").put("Id","source")
         assertEquals("mp4",TvPreloadPolicy.directContainer(source()))

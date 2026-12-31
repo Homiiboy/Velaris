@@ -4,7 +4,13 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.3**, versionCode 32.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.4**, versionCode 33.
+
+## 6.2.4 – Spulbare Quelle bei fehlgeschlagenem Direct Play
+
+- Normale, spulbare MP4-/MKV-Quellen bleiben Direct Play. Bei einer tatsächlich nicht spulbaren, endlichen Quelle oder nachhaltig falscher Position nach nativer Korrektur fordert der Player einmal einen Server-Stream für dieselbe Medienquelle an. Audio-/Video-Stream-Copy ist erlaubt; Jellyfin entscheidet, ob Transcoding nötig ist.
+- Die Zielposition und der zuletzt bestätigte Fortschritt bleiben erhalten. Normale Pufferung und native Seeks lösen keinen Streamwechsel aus. Diagnose-Logs enthalten Positionswerte, Wiedergabestatus und Seek-Fähigkeit, aber keine URLs oder Tokens.
+- Neue synthetische Regression: fragmentierte MP4-Datei ohne Seek-Index, einmaliger HLS-Wechsel an gespeicherter Position sowie anschließende native Vor-/Rücksprünge.
 
 ## 6.2.3 – Wiedergabe-Engine aus 5.0.0
 
@@ -45,7 +51,7 @@ Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.3**, versionCode 3
 
 - „Weiterschauen“ prüft den Fortschritt der ausgewählten Folge erneut bei Jellyfin. Ein jüngerer, noch ausstehender Fortschritt desselben Profils kann bei fehlgeschlagener Synchronisation lokal übernommen werden.
 - Wiedergabefortschritt wird nach bestätigter Wiedergabe, bei Pause, nach bestätigtem Spulen, alle zehn Sekunden und beim Verlassen gemeldet. Meldungen bleiben über das Schließen des Players hinaus geordnet und enthalten Medienquellen-/Wiedergabesitzungsdaten.
-- Resume, ±15 Sekunden, sekundengenaue Laufleiste, Kapitel-Sprünge und Streamwechsel schützen das gewünschte Ziel separat vor einem unbeabsichtigten Reset auf null. Seit 6.2.3: Bei echter Player-Störung kann einmal ein kompatibler Stream angefordert werden; bei einer Positionsabweichung nur eine native Korrektur, kein Streamwechsel. Falls die Position nicht bestätigt wird, erscheint ein Fehler statt stillschweigend neu zu beginnen.
+- Resume, ±15 Sekunden, sekundengenaue Laufleiste, Kapitel-Sprünge und Streamwechsel schützen das gewünschte Ziel separat vor einem unbeabsichtigten Reset auf null. Seit 6.2.4: Bei fehlender Spulbarkeit oder nachhaltig falscher Position nach einer nativen Korrektur kann einmal ein spulbarer Server-Stream angefordert werden; bei echten Decoder-/HTTP-Fehlern bleibt der kompatible Stream als separate Ausweichlösung verfügbar. Bei normalem Seek bleibt dieselbe Sitzung bestehen.
 - Regressionstests in `TvPlaybackRecoveryPolicyTest`; Geräteabnahme mit Jellyfin Direct Play und Transcoding steht aus.
 
 ## Player – Alpha 3
@@ -98,7 +104,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.3-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.4-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -142,7 +148,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.2.3 / 32 |
+| Version / Code | 6.2.4 / 33 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

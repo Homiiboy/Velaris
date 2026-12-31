@@ -69,3 +69,7 @@ Die Fokusnavigation führt auch ohne vorherige Sprung-Aktion von der Wiedergabe 
 ## 6.2.3 – Native Wiedergabe wie 5.0.0
 
 Vergleich mit Git-Stand `8abc5e1`: Standard-LoadControl und Startreihenfolge sind wiederhergestellt. Die 6.2.2-spezifischen Puffergrößen gelten nicht mehr. Die Positionsbeobachtung startet bei normaler Pufferung keine Streams neu. Native Seek-Adjustments und kleine Zeitabweichungen werden bestätigt; nur eine dauerhaft falsche, bereitstehende Position kann einmal im selben Player korrigiert werden. Jellyfin-Fallback ist auf tatsächliche PlaybackException-Ereignisse beschränkt. Weiterhin bleiben Fokus, 1s-/15s-Schritte, Kapitel, Preload und synchronisierter Fortschritt erhalten. Physische MP4-/HLS-Abnahme und reale Seek-Latenzen bleiben offen.
+
+## 6.2.4 – Spulbarer Server-Stream als gezielte Ausweichlösung
+
+Native MP4/MKV-Seeks bleiben unverändert. Nur bei einer stabil nicht spulbaren endlichen Direct-Play-Timeline oder einem nach nativer Korrektur belegten Positionsfehler wird einmal ein HLS-Stream derselben Medienquelle mit erlaubtem Stream-Copy angefordert. Das kann einmalig zusätzliche Ladezeit verursachen; nach dem Wechsel nutzt die Laufleiste wieder native Media3-Seeks. Die tatsächliche Server- und TV-Latenz muss am Gerät gemessen werden.

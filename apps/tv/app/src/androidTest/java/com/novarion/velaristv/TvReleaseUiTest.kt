@@ -55,6 +55,9 @@ class TvReleaseUiTest {
                 zip.closeEntry()
             }
         }
+        seekMedia["silent-unindexed.mp4"]=instrumentation.context.assets.open("silent-unindexed.mp4.b64").bufferedReader().use{
+            android.util.Base64.decode(it.readText(),android.util.Base64.DEFAULT)
+        }
         fixture=Fixture(video,seekMedia)
         // The CI emulator is a phone profile. Exercise TV/D-pad focus, not
         // touchscreen mode (which makes a standard Button unfocusable).
@@ -395,6 +398,51 @@ class TvReleaseUiTest {
         assertFalse("Episode progress reset to zero",fixture.reports.any{it.second<420_000_000L})
     }
 
+    /** A finite fragmented MP4 with no sidx/mfra seek index can render a
+     * frame yet ignore resume. Recover once with a VOD HLS stream allowing
+     * stream copy; subsequent native seeks must never renegotiate. */
+    @Test fun nonSeekableDirectEpisodeRecoversToSeekableStreamAtSavedPosition() {
+        val id=Fixture.UNINDEXED_EPISODE
+        fixture.resumeId=id
+        fixture.resumeMs=18_000L
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id).putExtra("startTicks",180_000_000L).putExtra("resumeFromLibrary",true)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"Nonseekable MP4 did not recover at the saved position"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.isCurrentMediaItemSeekable && exo.currentPosition in 17_000L..24_000L &&
+                    fixture.reports.any{(path,ticks)->path.endsWith("/Playing") && ticks>=170_000_000L}
+            }
+            assertTrue("Direct MP4 was not attempted",fixture.paths.any{it.contains("/$id/stream.mp4")})
+            val requests=fixture.negotiations.filter{it.first==id}.map{JSONObject(it.second)}
+            assertEquals("Expected one direct and one server-stream negotiation",2,requests.size)
+            assertTrue(requests.first().getBoolean("EnableDirectPlay"))
+            assertFalse(requests.last().getBoolean("EnableDirectPlay"))
+            assertEquals(id,requests.last().getString("MediaSourceId"))
+            for(flag in listOf("EnableTranscoding","EnableDirectStream","AllowVideoStreamCopy","AllowAudioStreamCopy"))
+                assertTrue(flag,requests.last().getBoolean(flag))
+            assertTrue("HLS manifest not requested",fixture.paths.any{it.startsWith("/hls/stream.m3u8")})
+            dismissFullscreenTutorial()
+            waitFor(scenario,"Player window not focused"){it.window.decorView.hasWindowFocus()}
+            for(key in listOf(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,KeyEvent.KEYCODE_MEDIA_REWIND)){
+                var before=0L
+                scenario.onActivity{before=playerView(it).player!!.currentPosition}
+                val expected=before+(if(key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)15_000L else -15_000L)
+                instrumentation.sendKeyDownUpSync(key)
+                waitFor(scenario,"Native HLS jump did not settle after fallback"){
+                    val exo=playerView(it).player!!
+                    exo.isPlaying && exo.currentPosition in (expected-1_000L)..(expected+4_000L)
+                }
+                waitFor(scenario,"Fallback seek progress not confirmed"){
+                    fixture.reports.any{(path,ticks)->path.endsWith("/Progress") && ticks in ((expected-1_000L)*10_000L)..((expected+4_000L)*10_000L)}
+                }
+                assertEquals("Routine seek renegotiated the stream",2,fixture.negotiations.count{it.first==id})
+            }
+            assertFalse("Unconfirmed zero position was reported",fixture.reports.any{it.second<160_000_000L})
+        }
+    }
+
     /** Exercise real D-pad input, not a programmatic click on a jump button.
      * Pause after confirmed resume so one-second and 15-second targets can
      * be checked exactly, independent of how fast the CI emulator renders. */
@@ -484,12 +532,14 @@ class TvReleaseUiTest {
             val EPISODE2="6".repeat(32)
             val SEASON2="7".repeat(32)
             val MP4_EPISODE="8".repeat(32)
+            val UNINDEXED_EPISODE="9".repeat(32)
         }
         private val server=ServerSocket(0,20,java.net.InetAddress.getByName("127.0.0.1"))
         private val worker=Executors.newCachedThreadPool()
         val url="http://127.0.0.1:${server.localPort}"
         val paths=CopyOnWriteArrayList<String>()
         val reports=CopyOnWriteArrayList<Pair<String,Long>>()
+        val negotiations=CopyOnWriteArrayList<Pair<String,String>>()
         @Volatile var resumeId=""
         @Volatile var resumeMs=8_000L
         init {
@@ -528,6 +578,7 @@ class TvReleaseUiTest {
             if(path.startsWith("/Videos/") && path.contains("/stream.")){
                 val bytes=when {
                     path.contains("/$MP4_EPISODE/")->seekMedia.getValue("series-long-gop.mp4")
+                    path.contains("/$UNINDEXED_EPISODE/")->seekMedia.getValue("silent-unindexed.mp4")
                     path.endsWith(".mkv")->seekMedia.getValue("silent.mkv")
                     else->video
                 }
@@ -561,14 +612,19 @@ class TvReleaseUiTest {
                 }
             val mp4Episode=dto(MP4_EPISODE,"Episode","MP4 Lang-GOP Testfolge")
                 .put("SeasonId",SEASON2).put("SeriesId",SERIES).put("ParentIndexNumber",2).put("IndexNumber",2)
+            val unindexedEpisode=dto(UNINDEXED_EPISODE,"Episode","MP4 ohne Seek-Index")
+                .put("SeasonId",SEASON2).put("SeriesId",SERIES).put("ParentIndexNumber",2).put("IndexNumber",3)
             val response=when {
                 path.endsWith("/PlaybackInfo") -> {
                     val playing=path.removeSuffix("/PlaybackInfo").substringAfterLast('/')
+                    negotiations.add(playing to body)
+                    val request=JSONObject(body)
+                    val unindexedFallback=playing==UNINDEXED_EPISODE && !request.optBoolean("EnableDirectPlay",true)
                     val source=JSONObject().put("Id",playing)
                         .put("Container",if(playing==EPISODE2)"mkv" else "mp4")
-                        .put("SupportsDirectPlay",playing!=EPISODE)
+                        .put("SupportsDirectPlay",playing!=EPISODE && !unindexedFallback)
                         .put("RunTimeTicks",if(playing==MP4_EPISODE)1_200_000_000L else 600_000_000L).put("IsInfiniteStream",false)
-                    if(playing==EPISODE || playing==EPISODE2)
+                    if(playing==EPISODE || playing==EPISODE2 || unindexedFallback)
                         source.put("TranscodingUrl","/hls/stream.m3u8")
                     JSONObject().put("PlaySessionId","fixture-session").put("MediaSources",JSONArray().put(source))
                 }
@@ -584,6 +640,7 @@ class TvReleaseUiTest {
                 path.endsWith("/$EPISODE")->ep
                 path.endsWith("/$EPISODE2")->ep2
                 path.endsWith("/$MP4_EPISODE")->mp4Episode
+                path.endsWith("/$UNINDEXED_EPISODE")->unindexedEpisode
                 path.endsWith("/Similar")->page()
                 else->page(series)
             }

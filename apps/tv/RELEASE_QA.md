@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.2.3
+# Velaris TV – Release-Gate 6.2.4
 
-**Prüfstand: 6.2.3 (versionCode 32).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.4 (versionCode 33).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -18,6 +18,12 @@
 | UI | Feste Maße, abgeschnittene Buttons und Poster | Responsive Karten-/Suchbreiten, Zeilenlimits, scrollbare Formulare, skalierbare Texte, gesonderte Player-Zonen, begrenzte Aktionen. |
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
+
+## Spulbarkeit und Quellenwechsel (6.2.4)
+
+- Synthetische fragmentierte MP4 ohne Zeitindex (kein sidx/mfra): zunächst Direct Play, dann bei tatsächlich nicht spulbarer Timeline einmalig HLS an 18s. Anforderung auf dieselbe Medienquelle beschränkt; Stream-Copy erlaubt. Native ±15s ohne weitere Verhandlung und kein irrtümlicher Fortschritt bei null.
+- Diagnostik protokolliert erste Videoframe-Position, Ziel, Dauer, Playerzustand, Timeline-/Seek-Command-Fähigkeit und Grund des begrenzten Fallbacks ohne URL/Token. Kein Rückgriff auf Transcoding bei normalem Puffern.
+- Physische TV-Abnahme mit der konkret betroffenen MP4-Episode bleibt erforderlich.
 
 ## Player-Engine (6.2.3)
 
@@ -59,4 +65,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.3 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.4 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

@@ -68,10 +68,10 @@ internal object TvPreloadPolicy {
             .put("DirectPlayProfiles",direct).put("TranscodingProfiles",transcode)
             .put("SubtitleProfiles",JSONArray()).put("CodecProfiles",JSONArray()).put("ContainerProfiles",JSONArray())
     }
-    fun body(user:String,bitrate:Int,forceCompatible:Boolean,preview:Boolean):JSONObject =
+    fun body(user:String,bitrate:Int,forceCompatible:Boolean,preview:Boolean,forceSeekable:Boolean=false):JSONObject =
         JSONObject().put("UserId",user).put("StartTimeTicks",0L)
             .put("IsPlayback",!preview).put("AutoOpenLiveStream",!preview)
-            .put("EnableDirectPlay",!forceCompatible).put("EnableDirectStream",!preview && !forceCompatible)
+            .put("EnableDirectPlay",!forceCompatible && !forceSeekable).put("EnableDirectStream",!preview && !forceCompatible)
             .put("EnableTranscoding",!preview).put("AllowVideoStreamCopy",!forceCompatible)
             .put("AllowAudioStreamCopy",!forceCompatible).put("MaxStreamingBitrate",bitrate)
             .put("DeviceProfile",deviceProfile(bitrate))
