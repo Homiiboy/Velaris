@@ -23,6 +23,7 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -101,6 +102,8 @@ class PlayerActivity : Activity() {
     private var cinematicPlayerActions: LinearLayout? = null
     private var timeline: DefaultTimeBar? = null
     private var scrubPositionMs: Long? = null
+    private var timelineFocusRequested = false
+    private var manualSeekStartedAt: Long? = null
     private var releasedPositionMs = 0L
     private var releasedPlayWhenReady=true
     private var itemType=""
@@ -119,6 +122,7 @@ class PlayerActivity : Activity() {
     private val introUiTick = object : Runnable {
         override fun run() {
             observePlayback()
+            applyTimelineFocusRequest()
             updatePlaybackTime()
             updateEpisodeActions()
             introUiHandler.postDelayed(this, 250L)
@@ -158,6 +162,7 @@ class PlayerActivity : Activity() {
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                 val show = visibility == View.VISIBLE
                 transportControlsVisible = show
+                if (!show) timelineFocusRequested = false
                 titleText?.visibility = if (show) View.VISIBLE else View.GONE
                 playbackTimeText?.visibility = if (show) View.VISIBLE else View.GONE
                 cinematicPlayerActions?.visibility = if(show) View.VISIBLE else View.GONE
@@ -455,6 +460,14 @@ class PlayerActivity : Activity() {
             playPause.nextFocusDownId = bar.id
             bar.nextFocusUpId = playPause.id
         }
+        // Every native center transport button has the same route down. Do not
+        // require a click on rewind/forward to establish a focusable ancestor.
+        listOf(androidx.media3.ui.R.id.exo_rew,
+            androidx.media3.ui.R.id.exo_rew_with_amount, androidx.media3.ui.R.id.exo_ffwd,
+            androidx.media3.ui.R.id.exo_ffwd_with_amount, androidx.media3.ui.R.id.exo_prev,
+            androidx.media3.ui.R.id.exo_next).forEach { id ->
+            playerView.findViewById<View>(id)?.nextFocusDownId = bar.id
+        }
         // Keep D-pad focus on the timeline even at the beginning/end of the movie.
         // Delegate actual scrubbing, clamping, listener notifications and repeat
         // handling to DefaultTimeBar. The other directions still navigate normally.
@@ -481,7 +494,10 @@ class PlayerActivity : Activity() {
                 updatePlaybackTime()
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
-                if (!canceled) positionGuard.seek(position,elapsed())
+                if (!canceled) {
+                    manualSeekStartedAt = elapsed()
+                    positionGuard.seek(position,elapsed())
+                }
                 scrubPositionMs = null
                 updatePlaybackTime()
                 // If playback ended while selecting a time, only complete an
@@ -509,6 +525,7 @@ class PlayerActivity : Activity() {
             return
         }
         val target = if (exo.duration > 0L) targetMs.coerceIn(0L,exo.duration) else targetMs.coerceAtLeast(0L)
+        manualSeekStartedAt = elapsed()
         positionGuard.seek(target,elapsed())
         explicitSeekDispatch = true
         try { exo.seekTo(target) } finally { explicitSeekDispatch = false }
@@ -578,7 +595,17 @@ class PlayerActivity : Activity() {
         val http=DefaultHttpDataSource.Factory().setDefaultRequestProperties(
             mapOf("X-Emby-Token" to token,"Authorization" to authorizationHeader().trim())
         )
+        val lowRam = (getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+        // Keep recent samples and sufficient data ahead for the common ±15s
+        // jumps. Shorter rebuffer thresholds resume promptly after an uncached
+        // seek. Exact timebar positions still use Media3's exact seek semantics.
+        val buffering = TvTransportPolicy.buffering(lowRam)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(buffering.minMs,buffering.maxMs,buffering.startupMs,buffering.rebufferMs)
+            .setBackBuffer(buffering.backMs,true)
+            .build()
         return ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setSeekBackIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
             .setSeekForwardIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
@@ -640,6 +667,7 @@ class PlayerActivity : Activity() {
             return
         }
         triedCompatibleFallback = true
+        manualSeekStartedAt = null
         val ticks = TvPlaybackRecoveryPolicy.ticks(positionGuard.retryMs)
         android.widget.Toast.makeText(this,"Stelle Wiedergabeposition wieder her …",android.widget.Toast.LENGTH_SHORT).show()
         preparePlayback(exo,itemId,ticks,forceCompatible=true,playWhenReady=exo.playWhenReady)
@@ -655,6 +683,10 @@ class PlayerActivity : Activity() {
             TvPlaybackPositionGuard.Observation.WAIT -> return
             TvPlaybackPositionGuard.Observation.RECOVER -> { recoverPosition(exo); return }
             TvPlaybackPositionGuard.Observation.ACCEPT -> {
+                if (pending) manualSeekStartedAt?.let {
+                    Log.i("VelarisPerf","seek ready ${elapsed()-it}ms")
+                    manualSeekStartedAt = null
+                }
                 if (!sessionStarted) { sessionStarted = true; report("Playing") }
                 else if (pending || forceReport || elapsed()-lastReportAt >= TvPlaybackRecoveryPolicy.REPORT_INTERVAL_MS) report("Progress")
                 if (exo.playbackState == Player.STATE_ENDED) finishEndedPlayback(exo)
@@ -722,6 +754,7 @@ class PlayerActivity : Activity() {
         exo.stop()
         prepareStartedAt=android.os.SystemClock.elapsedRealtime()
         firstFrameLogged=false
+        manualSeekStartedAt = null
         preloadOfferedFor=""
         scrubPositionMs = null
         playbackReadyForActions = false
@@ -1182,7 +1215,7 @@ class PlayerActivity : Activity() {
                 mediaSourceId,playSessionId,"DirectPlay",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs)
             if (!forceCompatible && directAllowed && !source.optBoolean("RequiresOpening",false) &&
                 !source.optBoolean("IsInfiniteStream",false) && mediaSourceId.isNotBlank() &&
-                container.lowercase() in setOf("mp4","m4v","mov")) return direct()
+                TvPreloadPolicy.isPlaybackDirectContainer(container)) return direct()
             if(transcode.isNotBlank()){
                 val absolute=if(transcode.startsWith("http",ignoreCase=true))transcode else server.trimEnd('/')+"/"+transcode.trimStart('/')
                 val streamUri=java.net.URI(absolute)
@@ -1200,26 +1233,58 @@ class PlayerActivity : Activity() {
         }finally{c.disconnect()}
     }
 
+    /** A direction from the playback surface or any control above the
+     * scrubber can reach it without first activating a transport button.
+     * Media3 may enable the time bar only after the show/layout transition. */
+    private fun applyTimelineFocusRequest() {
+        if (!timelineFocusRequested || !transportControlsVisible || isFinishing || isDestroyed) return
+        val bar = timeline ?: return
+        if (bar.isShown && bar.isEnabled && canSeekCurrent() && bar.requestFocus())
+            timelineFocusRequested = false
+    }
+
+    private fun isAboveTimeline(focus: View?, bar: View): Boolean {
+        if (focus == null || focus === playerViewRef || focus === window.decorView) return true
+        // Preserve vertical movement between the two quick-action rows at
+        // compact widths before routing the last row to the timeline.
+        val rail = cinematicPlayerActions
+        if (rail != null && rail.hasFocus() && rail.childCount > 1 &&
+            rail.getChildAt(0).hasFocus()) return false
+        if (!bar.isShown || bar.height == 0) return false
+        val here = IntArray(2)
+        val there = IntArray(2)
+        focus.getLocationOnScreen(here)
+        bar.getLocationOnScreen(there)
+        return here[1] + focus.height / 2 < there[1] + bar.height / 2
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val view = playerViewRef
             val bar = timeline
-            if (event.repeatCount == 0 && view != null && bar != null && bar.isEnabled && canSeekCurrent()) {
+            if (event.repeatCount == 0 && view != null && bar != null) {
                 val direction = when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> TvTransportPolicy.Direction.DOWN
                     KeyEvent.KEYCODE_DPAD_LEFT -> TvTransportPolicy.Direction.LEFT
                     else -> TvTransportPolicy.Direction.OTHER
                 }
-                if (TvTransportPolicy.opensTimeline(direction, transportControlsVisible,
-                        currentFocus === view, endActions?.hasFocus() == true,
-                        currentFocus === dismissNextButton)) {
+                val focus = currentFocus
+                val seekRouteAvailable = !transportControlsVisible || canSeekCurrent() ||
+                    player?.playbackState != Player.STATE_READY
+                if (seekRouteAvailable && TvTransportPolicy.opensTimeline(direction, transportControlsVisible,
+                        isAboveTimeline(focus,bar), endActions?.hasFocus() == true,
+                        focus === dismissNextButton, bar.hasFocus())) {
+                    // Show first; requiring isEnabled/canSeek before opening
+                    // the controller deadlocks focus when the timeline is
+                    // temporarily disabled during initial buffering.
+                    timelineFocusRequested = true
                     view.showController()
-                    if (!bar.requestFocus()) bar.post {
-                        if (!isFinishing && !isDestroyed && canSeekCurrent() && transportControlsVisible)
-                            bar.requestFocus()
-                    }
+                    applyTimelineFocusRequest()
+                    bar.post { applyTimelineFocusRequest() }
                     return true
                 }
+                // A different deliberate navigation cancels a late focus request.
+                timelineFocusRequested = false
             }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player?.isPlaying == true) player?.pause() else player?.play(); return true }

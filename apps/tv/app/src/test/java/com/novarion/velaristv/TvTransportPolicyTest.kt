@@ -25,11 +25,28 @@ class TvTransportPolicyTest {
         assertFalse(TvTransportPolicy.opensTimeline(down, false, false, true, false))
     }
 
+    @Test fun timelineNavigationDoesNotStealFocusFromAnActiveScrubOrLowerControls() {
+        val down=TvTransportPolicy.Direction.DOWN
+        assertFalse(TvTransportPolicy.opensTimeline(down,true,true,false,false,true))
+        assertFalse(TvTransportPolicy.opensTimeline(down,true,false,false,false))
+        assertTrue(TvTransportPolicy.opensTimeline(down,true,true,false,false))
+    }
+
+    @Test fun seekBufferRetainsFifteenSecondsAndResumesWithoutLongRebufferThreshold() {
+        for(lowRam in listOf(false,true)) {
+            val plan=TvTransportPolicy.buffering(lowRam)
+            assertTrue(plan.backMs>=TvTransportPolicy.JUMP_STEP_MS)
+            assertTrue(plan.minMs>=TvTransportPolicy.JUMP_STEP_MS)
+            assertTrue(plan.maxMs>=plan.minMs)
+            assertTrue(plan.rebufferMs<=1500)
+        }
+    }
+
     @Test fun leftCanReturnFromEpisodeActionsWithoutBreakingDismissNavigation() {
         val left = TvTransportPolicy.Direction.LEFT
         assertTrue(TvTransportPolicy.opensTimeline(left, false, false, true, false))
         assertFalse(TvTransportPolicy.opensTimeline(left, false, false, true, true))
-        assertFalse(TvTransportPolicy.opensTimeline(left, true, false, true, false))
+        assertTrue(TvTransportPolicy.opensTimeline(left, true, false, true, false))
         assertFalse(TvTransportPolicy.opensTimeline(left, false, true, false, false))
         assertFalse(TvTransportPolicy.opensTimeline(TvTransportPolicy.Direction.OTHER,
             false, true, false, false))

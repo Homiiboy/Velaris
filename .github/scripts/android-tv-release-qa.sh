@@ -18,7 +18,7 @@ result=0
 gradle :app:connectedDebugAndroidTest --stacktrace || result=$?
 
 mkdir -p build/release-ui
-for screen in login home header series season player; do
+for screen in login home header series season player timeline; do
   output="build/release-ui/$screen.png"
   # Gradle removes the app after connected tests; screenshots were copied by
   # the instrumentation test to a location retained by the emulator.

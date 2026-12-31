@@ -4,7 +4,14 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.1**, versionCode 30.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.2**, versionCode 31.
+
+## 6.2.2 – Player-Fokus und Seek-Hotfix
+
+- Pfeil nach unten fokussiert die native Laufleiste direkt aus der Wiedergabe oder dem mittleren Transportbereich, auch wenn die Steuerung zuvor verborgen war. Pfeil nach oben führt zum Play/Pause-Button. Das Anwählen benötigt keinen ausgelösten 15-Sekunden-Sprung.
+- Media3 hält Vor-/Rücklaufpuffer für kurze Sprünge, mit kleinerem Profil auf Geräten mit wenig RAM; verkürzte Rebuffer-Schwelle. Exakte 1-Sekunden-Schritte und der geschützte Wiedergabefortschritt bleiben erhalten.
+- Für von Jellyfin bestätigte H.264/AAC-/MP3-Matroska-Dateien ist Direct Play möglich. Inkompatible Quellen behalten den Transcoding-Fallback. Der spekulative Start-Cache bleibt auf MP4/MOV begrenzt.
+- Native D-Pad-Regressionen mit MP4, Matroska und HLS-VOD: Fokus vor dem ersten Sprung, 1s-Schritte, ±15s ohne erneute PlaybackInfo-Aushandlung, lokale Seek-Zeit. Die tatsächliche Ladezeit auf dem Fernseher hängt weiterhin von Server, Netzwerk, Codec und Puffer ab.
 
 ## 6.2.1 – Header-Hotfix
 
@@ -83,7 +90,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.1-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.2-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -127,7 +134,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.2.1 / 30 |
+| Version / Code | 6.2.2 / 31 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

@@ -13,6 +13,9 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.TimeBar
+import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,7 +44,18 @@ class TvReleaseUiTest {
         val video=instrumentation.context.assets.open("silent-video.b64").bufferedReader().use{
             android.util.Base64.decode(it.readText(),android.util.Base64.DEFAULT)
         }
-        fixture=Fixture(video)
+        val mediaZip=instrumentation.context.assets.open("silent-seek-fixtures.zip.b64").bufferedReader().use{
+            android.util.Base64.decode(it.readText(),android.util.Base64.DEFAULT)
+        }
+        val seekMedia=mutableMapOf<String,ByteArray>()
+        java.util.zip.ZipInputStream(mediaZip.inputStream()).use{zip->
+            while(true){
+                val entry=zip.nextEntry ?: break
+                seekMedia[entry.name]=zip.readBytes()
+                zip.closeEntry()
+            }
+        }
+        fixture=Fixture(video,seekMedia)
         // The CI emulator is a phone profile. Exercise TV/D-pad focus, not
         // touchscreen mode (which makes a standard Button unfocusable).
         instrumentation.setInTouchMode(false)
@@ -306,8 +320,97 @@ class TvReleaseUiTest {
         }
     }
 
-    /** Tiny HTTP fixture with real byte-range MP4 responses. */
-    private class Fixture(private val video:ByteArray):AutoCloseable {
+    private fun playerView(a:Activity)=find(a.window.decorView){it is PlayerView} as PlayerView
+    private fun timeBar(a:Activity)=playerView(a).findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
+
+    @Test fun directPlayMovieTimelineIsReachableWithoutPressingJump() {
+        exerciseRemoteSeek(Fixture.MOVIE)
+    }
+
+    @Test fun hlsEpisodeTimelineAndJumpsKeepTheSamePlaybackSession() {
+        exerciseRemoteSeek(Fixture.EPISODE)
+        assertTrue("HLS chunks were never requested",fixture.paths.any{it.contains("/hls/chunk-")})
+    }
+
+    @Test fun compatibleMatroskaEpisodePlaysDirectlyEvenWithTranscodeAvailable() {
+        exerciseRemoteSeek(Fixture.EPISODE2)
+        assertTrue("Matroska source was not used",fixture.paths.any{it.contains("/stream.mkv")})
+        assertFalse("Unexpected transcode for confirmed compatible MKV",fixture.paths.any{it.contains("/hls/")})
+    }
+
+    /** Exercise real D-pad input, not a programmatic click on a jump button.
+     * Pause after confirmed resume so one-second and 15-second targets can
+     * be checked exactly, independent of how fast the CI emulator renders. */
+    private fun exerciseRemoteSeek(id:String) {
+        fixture.resumeId=id
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id).putExtra("startTicks",80_000_000L)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"No confirmed resume position reported"){fixture.reports.any{it.first.endsWith("/Playing") && it.second>=75_000_000L}}
+            dismissFullscreenTutorial()
+            waitFor(scenario,"Player window not focused"){it.window.decorView.hasWindowFocus()}
+            val scrubbed=CopyOnWriteArrayList<Long>()
+            scenario.onActivity{a->
+                playerView(a).player!!.pause()
+                timeBar(a).addListener(object:TimeBar.OnScrubListener{
+                    override fun onScrubStart(timeBar:TimeBar,position:Long){scrubbed.add(position)}
+                    override fun onScrubMove(timeBar:TimeBar,position:Long){scrubbed.add(position)}
+                    override fun onScrubStop(timeBar:TimeBar,position:Long,canceled:Boolean){}
+                })
+                playerView(a).hideController()
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            waitFor(scenario,"First Down did not focus the timeline without a jump"){timeBar(it).isShown && timeBar(it).hasFocus()}
+            // Up to the center transport, then directly back down without a click.
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            waitFor(scenario,"Up did not return to Play/Pause"){
+                playerView(it).findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.hasFocus()==true
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            waitFor(scenario,"Down from Play/Pause did not focus the timeline"){timeBar(it).hasFocus()}
+            if(id==Fixture.EPISODE)snapshot("timeline")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertTrue("D-pad did not produce two scrub positions",scrubbed.size>=2)
+            assertEquals("Timeline must advance by exactly one second",1000L,scrubbed[1]-scrubbed[0])
+            val desired=scrubbed.last()
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitFor(scenario,"Timeline seek never became ready"){
+                val exo=playerView(it).player!!
+                exo.playbackState==Player.STATE_READY && kotlin.math.abs(exo.currentPosition-desired)<=350L
+            }
+            waitFor(scenario,"Timeline seek was not confirmed by playback reporting"){
+                fixture.reports.any{(_,ticks)->kotlin.math.abs(ticks-desired*10_000L)<=3_500_000L}
+            }
+            // Hardware transport keys share the exact same guarded path as
+            // the two visible ±15s controls. Check both directions and ensure
+            // a routine seek never negotiates a new Jellyfin session.
+            fun jump(key:Int,expected:Long){
+                val started=SystemClock.elapsedRealtime()
+                instrumentation.sendKeyDownUpSync(key)
+                waitFor(scenario,"15s jump did not become ready"){
+                    val exo=playerView(it).player!!
+                    exo.playbackState==Player.STATE_READY && kotlin.math.abs(exo.currentPosition-expected)<=350L
+                }
+                waitFor(scenario,"15s jump was not reported"){
+                    fixture.reports.any{(_,ticks)->kotlin.math.abs(ticks-expected*10_000L)<=3_500_000L}
+                }
+                val duration=SystemClock.elapsedRealtime()-started
+                android.util.Log.i("VelarisReleaseQA","fixture seek ready in ${duration}ms")
+                assertTrue("Local fixture seek took too long: ${duration}ms",duration<10_000L)
+            }
+            jump(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,desired+15_000L)
+            jump(KeyEvent.KEYCODE_MEDIA_REWIND,desired)
+            assertEquals("Routine seeks renegotiated the playback URL",1,
+                fixture.paths.count{it.substringBefore('?')=="/Items/$id/PlaybackInfo"})
+            assertFalse("Resume/seek reported start at zero",fixture.reports.any{it.second<70_000_000L})
+        }
+    }
+
+    /** Tiny HTTP fixture with real byte-range MP4/MKV and VOD HLS responses. */
+
+    private class Fixture(private val video:ByteArray,private val seekMedia:Map<String,ByteArray>):AutoCloseable {
         companion object {
             val USER="1".repeat(32)
             val MOVIE="2".repeat(32)
@@ -322,6 +425,7 @@ class TvReleaseUiTest {
         val url="http://127.0.0.1:${server.localPort}"
         val paths=CopyOnWriteArrayList<String>()
         val reports=CopyOnWriteArrayList<Pair<String,Long>>()
+        @Volatile var resumeId=""
         init {
             worker.execute {
                 while(!server.isClosed) {
@@ -332,7 +436,7 @@ class TvReleaseUiTest {
         }
         private fun dto(id:String,type:String,name:String):JSONObject=JSONObject().put("Id",id).put("Type",type)
             .put("Name",name).put("SortName",name).put("RunTimeTicks",600_000_000L)
-            .put("UserData",JSONObject().put("PlaybackPositionTicks",if(id==MOVIE)80_000_000L else 0L)
+            .put("UserData",JSONObject().put("PlaybackPositionTicks",if(id==MOVIE || id==resumeId)80_000_000L else 0L)
                 .put("Played",false).put("LastPlayedDate","2026-01-01T10:00:00Z"))
         private fun page(vararg items:JSONObject)=JSONObject().put("Items",JSONArray(items.toList())).put("TotalRecordCount",items.size)
         private fun serve(socket:Socket) {
@@ -350,14 +454,20 @@ class TvReleaseUiTest {
             var offset=0
             while(offset<length){val n=input.read(chars,offset,length-offset);if(n<0)break;offset+=n}
             val body=String(chars,0,offset)
+            if(path.startsWith("/hls/")){
+                val data=seekMedia[path.removePrefix("/")]
+                if(data==null){write(socket,404,byteArrayOf(),"application/octet-stream");return}
+                write(socket,200,data,if(path.endsWith(".m3u8"))"application/vnd.apple.mpegurl" else "video/mp2t");return
+            }
             if(path.startsWith("/Videos/") && path.contains("/stream.")){
+                val bytes=if(path.endsWith(".mkv"))seekMedia.getValue("silent.mkv") else video
                 val range=headers["range"]
                 val start=range?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull() ?: 0
-                val end=(range?.substringAfter('-')?.toIntOrNull() ?: (video.size-1)).coerceAtMost(video.size-1)
+                val end=(range?.substringAfter('-')?.toIntOrNull() ?: (bytes.size-1)).coerceAtMost(bytes.size-1)
                 if(start !in 0..end){write(socket,416,byteArrayOf(),"application/octet-stream");return}
-                val slice=video.copyOfRange(start,end+1)
-                val extra=if(range!=null)"Content-Range: bytes $start-$end/${video.size}\r\n" else ""
-                write(socket,if(range!=null)206 else 200,slice,"video/mp4","Accept-Ranges: bytes\r\n"+extra)
+                val slice=bytes.copyOfRange(start,end+1)
+                val extra=if(range!=null)"Content-Range: bytes $start-$end/${bytes.size}\r\n" else ""
+                write(socket,if(range!=null)206 else 200,slice,if(path.endsWith(".mkv"))"video/x-matroska" else "video/mp4","Accept-Ranges: bytes\r\n"+extra)
                 return
             }
             if(path.startsWith("/Sessions/Playing")){
@@ -379,9 +489,16 @@ class TvReleaseUiTest {
                     optJSONObject("UserData")?.put("Played",true)?.put("LastPlayedDate","2026-12-30T16:00:00Z")
                 }
             val response=when {
-                path.endsWith("/PlaybackInfo") -> JSONObject().put("PlaySessionId","fixture-session")
-                    .put("MediaSources",JSONArray().put(JSONObject().put("Id",MOVIE).put("Container","mp4")
-                        .put("SupportsDirectPlay",true).put("RunTimeTicks",600_000_000L).put("IsInfiniteStream",false)))
+                path.endsWith("/PlaybackInfo") -> {
+                    val playing=path.removeSuffix("/PlaybackInfo").substringAfterLast('/')
+                    val source=JSONObject().put("Id",playing)
+                        .put("Container",if(playing==EPISODE2)"mkv" else "mp4")
+                        .put("SupportsDirectPlay",playing!=EPISODE)
+                        .put("RunTimeTicks",600_000_000L).put("IsInfiniteStream",false)
+                    if(playing==EPISODE || playing==EPISODE2)
+                        source.put("TranscodingUrl","/hls/stream.m3u8")
+                    JSONObject().put("PlaySessionId","fixture-session").put("MediaSources",JSONArray().put(source))
+                }
                 path.endsWith("/Seasons")->page(season,season2)
                 path.endsWith("/Episodes")->page(ep,ep2)
                 path.endsWith("/Resume")->page()
@@ -392,6 +509,7 @@ class TvReleaseUiTest {
                 path.endsWith("/$MOVIE")->movie
                 path.endsWith("/$SERIES")->series
                 path.endsWith("/$EPISODE")->ep
+                path.endsWith("/$EPISODE2")->ep2
                 path.endsWith("/Similar")->page()
                 else->page(series)
             }

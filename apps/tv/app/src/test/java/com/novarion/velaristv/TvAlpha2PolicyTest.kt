@@ -49,6 +49,14 @@ class TvAlpha2PolicyTest {
         assertNull(TvPreloadPolicy.directContainer(source().put("IsInfiniteStream",true)))
         assertNull(TvPreloadPolicy.directContainer(source().put("Container","mkv")))
     }
+    @Test fun matroskaDirectPlayIsNegotiatedWithoutExpandingPreload() {
+        val profile=TvPreloadPolicy.deviceProfile(8_000_000).getJSONArray("DirectPlayProfiles")
+        val mkv=(0 until profile.length()).map{profile.getJSONObject(it)}.single{it.optString("Container")=="mkv"}
+        assertEquals("h264",mkv.getString("VideoCodec"))
+        assertEquals("aac,mp3",mkv.getString("AudioCodec"))
+        assertTrue(TvPreloadPolicy.isPlaybackDirectContainer("mkv"))
+        assertFalse(TvPreloadPolicy.isPlaybackDirectContainer("m3u8"))
+    }
     @Test fun ticketRequiresSameSourceUrlAccountPositionAndQuality() {
         val req=TvPreloadPolicy.Candidate("scope-a","id",8_000_000,0L)
         val ticket=TvPreloadPolicy.Ticket(req,"http://example/video","source-a","key",100L)

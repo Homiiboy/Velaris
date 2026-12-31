@@ -37,6 +37,11 @@ internal object TvPreloadPolicy {
         ready && eligible && remainingMs in 1_500L..(if(offerVisible)180_000L else 60_000L) &&
             (autoNext || offerVisible) && bufferedAheadMs>=minOf(10_000L,remainingMs)
 
+    /** Media3 can extract Matroska directly. Jellyfin still decides whether
+     * the declared codecs, bitrate, and selected tracks can direct-play. Do
+     * not expand speculative preloading beyond its existing MP4 allowlist. */
+    fun isPlaybackDirectContainer(container:String)=container.lowercase() in setOf("mp4","m4v","mov","mkv")
+
     /** No speculative transcodes, live streams, or uncertain media versions. */
     fun directContainer(source:JSONObject):String? {
         if(!source.optBoolean("SupportsDirectPlay",false) || source.optBoolean("RequiresOpening",false) ||
@@ -52,6 +57,8 @@ internal object TvPreloadPolicy {
     fun deviceProfile(bitrate:Int):JSONObject {
         val direct=JSONArray().put(JSONObject()
             .put("Type","Video").put("Container","mp4,m4v,mov")
+            .put("VideoCodec","h264").put("AudioCodec","aac,mp3"))
+        direct.put(JSONObject().put("Type","Video").put("Container","mkv")
             .put("VideoCodec","h264").put("AudioCodec","aac,mp3"))
         val transcode=JSONArray().put(JSONObject().put("Type","Video").put("Context","Streaming")
             .put("Protocol","hls").put("Container","ts").put("VideoCodec","h264")
