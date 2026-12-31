@@ -6,6 +6,11 @@ set -euo pipefail
 adb shell wm size "${1:?display size required}"
 adb shell wm density 160
 adb shell settings put system font_scale "${2:?font scale required}"
+# Suppress only the phone emulator's one-time Android full-screen tutorial.
+# Its system window intercepted D-pad input and overlaid the TV screenshots.
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put system screen_off_timeout 1800000
+test "$(adb shell settings get secure immersive_mode_confirmations | tr -d '\r')" = confirmed
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../apps/tv"
 adb shell rm -f /data/local/tmp/velaris-release-ui-*.png

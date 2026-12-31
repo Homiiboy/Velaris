@@ -25,7 +25,7 @@
 
 ## Automatisierte Freigabekriterien
 
-Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide nativen Emulator-Matrizen (kompakt und große Schrift), Projekt-/Designprüfungen, Unit-Tests, Lint und der Build erfolgreich waren. Der wiederverwendbare QA-Workflow kann zusätzlich manuell ausgeführt werden. Die UI-Evidenz muss echte PNG-Dateien enthalten; die Test-App kopiert sie vor dem Deinstallieren durch Gradle in einen temporären Emulatorpfad. Die physische Geräteabnahme bleibt ein eigener Freigabeschritt.
+Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide nativen Emulator-Matrizen (kompakt und große Schrift), Projekt-/Designprüfungen, Unit-Tests, Lint und der Build erfolgreich waren. Der wiederverwendbare QA-Workflow kann zusätzlich manuell ausgeführt werden. Die UI-Evidenz muss echte PNG-Dateien enthalten; die Test-App kopiert sie vor dem Deinstallieren durch Gradle in einen temporären Emulatorpfad. Die physische Geräteabnahme bleibt ein eigener Freigabeschritt. Der einmalige Vollbild-Systemhinweis des frischen Telefon-Emulators wird vor der QA bestätigt, damit die Systemoberfläche weder Screenshots überlagert noch D-Pad-Ereignisse abfängt; die App selbst bleibt unverändert.
 
 - `node scripts/check-unified.cjs` und `node scripts/check-palettes.cjs`: gemeinsamer Brand-/Designvertrag (keine Messung eines TV-Screenshots).
 - `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (Android TV CI).

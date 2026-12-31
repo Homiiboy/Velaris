@@ -95,7 +95,22 @@ class TvReleaseUiTest {
             assertFalse("Overlapping controls: ${rects[i]} and ${rects[j]}",Rect.intersects(rects[i],rects[j]))
     }
 
+    /** A fresh phone emulator can show Android's own full-screen onboarding
+     * even if its secure setting was just changed. Acknowledge only that
+     * SystemUI tutorial; never click an app dialog or bypass app controls. */
+    private fun dismissFullscreenTutorial() {
+        val automation=instrumentation.uiAutomation
+        val root=automation.rootInActiveWindow ?: return
+        val tutorial=root.findAccessibilityNodeInfosByText("Got it").firstOrNull {
+            it.packageName?.toString()=="com.android.systemui" &&
+                it.text?.toString()=="Got it"
+        } ?: return
+        if(tutorial.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            SystemClock.sleep(350)
+    }
+
     private fun snapshot(name:String) {
+        dismissFullscreenTutorial()
         val shot=checkNotNull(instrumentation.uiAutomation.takeScreenshot()){"Screenshot unavailable: $name"}
         try {
             // The test app is uninstalled by AGP before artifact collection.
@@ -165,16 +180,17 @@ class TvReleaseUiTest {
                 assertTrue("Season selector is not marked selected",selector.isSelected)
                 assertTrue("Season selector was not focusable",selector.requestFocus())
                 assertSame("Selector is not the current focus",selector,a.currentFocus)
-                assertTrue("Season selector click was not handled",selector.performClick())
             }
+            dismissFullscreenTutorial()
+            waitFor(scenario,"Velaris window is not receiving D-pad input"){it.window.decorView.hasWindowFocus()}
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             waitFor(scenario,"Season menu did not open"){a->
                 a.window.decorView.findViewWithTag<View>("season_option_1")?.isShown==true
             }
-            var focusDebug=""
             waitFor(scenario,"Selected season did not receive menu focus"){a->
                 val second=a.window.decorView.findViewWithTag<View>("season_option_1")
                 val focus=a.currentFocus
-                focusDebug="focus=${focus?.tag} visible=${second?.isShown} size=${second?.width}x${second?.height} focusable=${second?.isFocusable} selected=${second?.isSelected}"
+                val focusDebug="focus=${focus?.tag} visible=${second?.isShown} size=${second?.width}x${second?.height} focusable=${second?.isFocusable} selected=${second?.isSelected}"
                 android.util.Log.d("VelarisReleaseQA",focusDebug)
                 second?.hasFocus()==true
             }
@@ -185,6 +201,7 @@ class TvReleaseUiTest {
                 assertTrue(second.isSelected)
                 assertSeparated(a,listOf(first,second))
             }
+            waitFor(scenario,"Velaris lost window focus while season menu is open"){it.window.decorView.hasWindowFocus()}
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             waitFor(scenario,"D-pad did not move to the first season"){a->
                 a.window.decorView.findViewWithTag<View>("season_option_0")?.hasFocus()==true
@@ -199,8 +216,8 @@ class TvReleaseUiTest {
             scenario.onActivity{a->
                 val first=a.window.decorView.findViewWithTag<View>("season_option_0")
                 assertTrue("First season must be focused before selecting",first.hasFocus())
-                assertTrue("First season click was not handled",first.performClick())
             }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             waitFor(scenario,"Manual season selection was not applied"){a->
                 val selector=a.window.decorView.findViewWithTag<TextView>("season_selector")
                 selector?.text.toString().contains("Staffel 1") && selector?.hasFocus()==true
