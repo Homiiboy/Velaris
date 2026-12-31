@@ -62,113 +62,99 @@ internal object TvPlaybackRecoveryPolicy {
     }
 }
 
-/** Native Media3 owns playback and every seek. This observer is deliberately
- * not a stream restart engine: it keeps unconfirmed positions out of Jellyfin
- * reports, tolerates decoder/keyframe adjustments, and can request at most one
- * in-place correction for a sustained, proven position mismatch. */
-internal class TvPlaybackPositionGuard {
-    enum class Observation { WAIT, ACCEPT, CORRECT, UNCONFIRMED }
+/**
+ * Passive checkpoint filter, used only for progress persistence and for
+ * retaining an explicit resume/seek intent when a source has to be opened
+ * for independent reasons (lifecycle, user action or actual source error).
+ *
+ * A rejected sample means "do not write this position to Jellyfin", never
+ * "pause", "correct", "restart" or "hide controls". Media3 owns playback.
+ */
+internal class TvPlaybackCheckpoint {
     var itemId: String = ""
         private set
     var confirmedMs: Long? = null
         private set
-    var targetMs: Long? = null
+    var pendingMs: Long? = null
         private set
-    private var targetSince = 0L
-    private var firstMismatchAt: Long? = null
+    private var requestedAt = 0L
+    private var nearbySince: Long? = null
     private var adjustedMs: Long? = null
     private var zeroResetSeen = false
-    var correctionAttempted = false
-        private set
-    val retryMs: Long get() = targetMs ?: confirmedMs ?: 0L
 
-    private fun setTarget(positionMs: Long, now: Long) {
-        targetMs = positionMs.coerceAtLeast(0L)
-        targetSince = now
-        firstMismatchAt = null
-        adjustedMs = null
-        zeroResetSeen = false
-    }
+    /** For an explicitly requested reopen/retry; not a playback position. */
+    val resumeMs: Long get() = pendingMs ?: confirmedMs ?: 0L
 
     fun prepare(id: String, startMs: Long, now: Long) {
         if (itemId != id) {
             itemId = id
             confirmedMs = null
         }
-        correctionAttempted = false
-        setTarget(startMs,now)
+        request(startMs,now)
     }
 
-    fun seek(positionMs: Long, now: Long) {
-        correctionAttempted = false
-        setTarget(positionMs,now)
+    /** Record what the user/player was asked to do, without issuing a seek. */
+    fun request(positionMs: Long, now: Long) {
+        pendingMs = positionMs.coerceAtLeast(0L)
+        requestedAt = now
+        nearbySince = null
+        adjustedMs = null
+        zeroResetSeen = false
     }
 
-    /** From Media3's explicit SEEK_ADJUSTMENT event, not an arbitrary time
-     * reported while loading. Never bless a reset to zero for a real resume. */
+    /** Accept normal Media3 keyframe adjustments; never bless a reset to zero
+     * for a real nonzero resume or jump. */
     fun noteAdjustment(positionMs:Long) {
-        val expected = targetMs ?: return
+        val expected = pendingMs ?: return
         if(positionMs >= 0L && abs(positionMs-expected)<=8_000L &&
             !(expected>=1_000L && positionMs<=250L))
             adjustedMs=positionMs
     }
 
-    /** Same media item, URL, player, and Jellyfin session. Do not clear the
-     * previous confirmed progress or the single correction budget. */
-    fun markCorrection(now:Long): Boolean {
-        val target=targetMs ?: return false
-        if (correctionAttempted) return false
-        correctionAttempted = true
-        setTarget(target,now)
-        return true
-    }
-
-    fun observe(actualMs: Long, readyAndRendered: Boolean, now: Long,
-                playing: Boolean = false): Observation {
-        val expected = targetMs
+    /** True means the observed position can be used in a progress report.
+     * False only withholds that report; no timeout changes playback behavior. */
+    fun acceptSample(actualMs: Long, readyAndRendered: Boolean, now: Long,
+                     playing: Boolean = false): Boolean {
         if (!readyAndRendered || actualMs < 0L) {
-            // Network/decoder buffering is Media3's responsibility. The old
-            // 30s watchdog used to forcibly renegotiate even a valid stream.
-            firstMismatchAt = null
-            return Observation.WAIT
+            nearbySince = null
+            return false
         }
+        val expected = pendingMs
         if (expected != null) {
             val reset = expected >= 1_000L && actualMs <= 250L
             if (reset) zeroResetSeen=true
             val goal = adjustedMs ?: expected
             val nearTarget = abs(actualMs-goal)<=1_500L
             val advancing = playing && actualMs >= goal &&
-                actualMs-goal <= (now-targetSince).coerceIn(0L,12_000L)+1_500L
-            val mismatchAt = firstMismatchAt ?: now.also { firstMismatchAt = it }
-            // Some files settle at a nearby timestamp without delivering a
-            // separate adjustment event. Report the actual settled position;
-            // this is not a request for another seek or another stream.
-            val safeNearby = !zeroResetSeen && now-mismatchAt>=750L &&
-                abs(actualMs-expected)<=4_000L
-            if (!reset && (nearTarget || advancing && !zeroResetSeen || safeNearby)) {
-                targetMs = null
-                firstMismatchAt = null
-                adjustedMs = null
-                zeroResetSeen = false
-                correctionAttempted = false
-                confirmedMs = actualMs
-                return Observation.ACCEPT
+                actualMs-goal <= (now-requestedAt).coerceIn(0L,12_000L)+1_500L
+            // A nearby landing can be valid even without a separate
+            // adjustment event; require sustained ready-state proximity.
+            val withinNearby = !zeroResetSeen && abs(actualMs-expected)<=4_000L
+            val safeNearby=if(withinNearby) {
+                val since=nearbySince ?: now.also{nearbySince=it}
+                now-since>=750L
+            } else {
+                nearbySince=null
+                false
             }
-            // Require uninterrupted ready-state evidence. A genuine reset or
-            // a persistent, far-away landing may need ONE native correction.
-            val settledMismatchMs=if(zeroResetSeen)2_000L else 8_000L
-            if(now-mismatchAt>=settledMismatchMs)
-                return if(correctionAttempted) Observation.UNCONFIRMED else Observation.CORRECT
-            return Observation.WAIT
+            if (!reset && (nearTarget || advancing && !zeroResetSeen || safeNearby)) {
+                pendingMs=null
+                nearbySince=null
+                adjustedMs=null
+                zeroResetSeen=false
+                confirmedMs=actualMs
+                return true
+            }
+            return false
         }
         val prior = confirmedMs
         if (prior != null && prior-actualMs>2_000L) {
-            setTarget(prior,now)
-            firstMismatchAt=now
+            // An unrequested timeline reset cannot erase a stored checkpoint.
+            request(prior,now)
             zeroResetSeen=actualMs<=250L
-            return Observation.WAIT
+            return false
         }
-        confirmedMs = actualMs
-        return Observation.ACCEPT
+        confirmedMs=actualMs
+        return true
     }
 }

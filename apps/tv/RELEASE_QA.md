@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.2.4
+# Velaris TV – Release-Gate 6.2.5
 
-**Prüfstand: 6.2.4 (versionCode 33).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.5 (versionCode 34).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -19,7 +19,13 @@
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
 
-## Spulbarkeit und Quellenwechsel (6.2.4)
+## Passive Fortschrittsmeldung (6.2.5)
+
+- Die Wiedergabe und die sichtbare Zeit folgen ausschließlich Media3. Bei unbestätigter Position werden nur Fortschrittsmeldungen zurückgehalten; keine Korrektur-Seeks, Fehlerdialoge, Pausen oder erzwungenen Streamwechsel wegen einer Positionsabweichung.
+- Zusätzliche Instrumentation: echte native MP4-Wiedergabe, testweise unbestätigter Checkpoint für mindestens zehn Sekunden realer Wiedergabe, danach Live-Zeitangabe und normaler Fernbedienungssprung. Der Test injiziert ausschließlich den Checkpoint, nicht den Playerzustand. Ein PlaybackInfo-Aufruf, keine falsche Fortschrittsmeldung.
+- Fallback mit erlaubtem Stream-Copy bleibt bei tatsächlicher fehlender Spulbarkeit aktiv. Die bisherigen Resume-/MP4-/MKV-/HLS-/Timeline- und UI-Regressionen bleiben erhalten. Reale Geräteabnahme bleibt erforderlich.
+
+## Spulbarkeit und Quellenwechsel (6.2.4, historisch)
 
 - Synthetische fragmentierte MP4 ohne Zeitindex (kein sidx/mfra): zunächst Direct Play, dann bei tatsächlich nicht spulbarer Timeline einmalig HLS an 18s. Anforderung auf dieselbe Medienquelle beschränkt; Stream-Copy erlaubt. Native ±15s ohne weitere Verhandlung und kein irrtümlicher Fortschritt bei null.
 - Diagnostik protokolliert erste Videoframe-Position, Ziel, Dauer, Playerzustand, Timeline-/Seek-Command-Fähigkeit und Grund des begrenzten Fallbacks ohne URL/Token. Kein Rückgriff auf Transcoding bei normalem Puffern.
@@ -65,4 +71,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.4 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.5 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

@@ -73,3 +73,7 @@ Vergleich mit Git-Stand `8abc5e1`: Standard-LoadControl und Startreihenfolge sin
 ## 6.2.4 – Spulbarer Server-Stream als gezielte Ausweichlösung
 
 Native MP4/MKV-Seeks bleiben unverändert. Nur bei einer stabil nicht spulbaren endlichen Direct-Play-Timeline oder einem nach nativer Korrektur belegten Positionsfehler wird einmal ein HLS-Stream derselben Medienquelle mit erlaubtem Stream-Copy angefordert. Das kann einmalig zusätzliche Ladezeit verursachen; nach dem Wechsel nutzt die Laufleiste wieder native Media3-Seeks. Die tatsächliche Server- und TV-Latenz muss am Gerät gemessen werden.
+
+## 6.2.5 – Passive Checkpoints statt erzwungener Positionskorrekturen
+
+Media3 übernimmt alle normalen Seek-/Resume-Operationen und die UI verwendet die tatsächliche native Position. Der passive Checkpoint-Filter schützt ausschließlich Fortschrittsmeldungen. Auch bei einer dauerhaft unbestätigten Position besitzt er keinen Pfad zur Pause, zum erneuten Seek, zum Streamwechsel oder zur Fehlermeldung. Der unabhängige Fallback für tatsächlich nicht spulbare endliche Quellen bleibt bestehen; reale Decoder-/HTTP-Fehler werden wie bisher behandelt. Die neue Instrumentation prüft eine unbestätigte Fortschrittsposition während echter MP4-Wiedergabe sowie einen nachfolgenden nativen Sprung.

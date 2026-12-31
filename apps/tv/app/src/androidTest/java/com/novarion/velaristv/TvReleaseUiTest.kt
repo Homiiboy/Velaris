@@ -398,6 +398,69 @@ class TvReleaseUiTest {
         assertFalse("Episode progress reset to zero",fixture.reports.any{it.second<420_000_000L})
     }
 
+    /** Isolate the persistence filter from real native media playback.
+     * Inject only an unresolved checkpoint (not a fake player state or seek)
+     * and play longer than the old corrective watchdog. Neither the source,
+     * timeline/time label, transport nor real playback may follow that
+     * rejected checkpoint. The next genuine remote jump must still work. */
+    @Test fun unresolvedCheckpointNeverInterruptsNativePlaybackOrTransport() {
+        val id=Fixture.MOVIE
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id).putExtra("startTicks",80_000_000L).putExtra("resumeFromLibrary",true)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"Movie did not resume and report progress"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.isCurrentMediaItemSeekable && exo.currentPosition in 7_000L..14_000L &&
+                    fixture.reports.any{(path,ticks)->path.endsWith("/Playing") && ticks>=75_000_000L}
+            }
+            dismissFullscreenTutorial()
+            waitFor(scenario,"Player window not focused"){it.window.decorView.hasWindowFocus()}
+            var before=0L
+            scenario.onActivity{a->
+                val exo=playerView(a).player!!
+                before=exo.currentPosition
+                // Test-only injection into the passive reporting object.
+                // ExoPlayer still reads the real, seekable synthetic movie.
+                val field=PlayerActivity::class.java.getDeclaredField("playbackCheckpoint").apply{isAccessible=true}
+                val checkpoint=field.get(a) as TvPlaybackCheckpoint
+                checkpoint.request(55_000L,SystemClock.elapsedRealtime())
+            }
+            waitFor(scenario,"Playback stalled or jumped to the unconfirmed checkpoint"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition in (before+10_000L)..(before+15_000L)
+            }
+            assertEquals("Unconfirmed checkpoint initiated a new source",1,fixture.negotiations.count{it.first==id})
+            assertFalse("Unconfirmed playback position was sent to Jellyfin",
+                fixture.reports.any{(_,ticks)->ticks in ((before+4_000L)*10_000L)..((before+16_000L)*10_000L)})
+            scenario.onActivity{a->playerView(a).showController()}
+            waitFor(scenario,"Time label did not reflect the live native timeline"){
+                val exo=playerView(it).player!!
+                val time=it.window.decorView.findViewWithTag<TextView>("player_playback_time")
+                val seconds=exo.currentPosition/1000L
+                time!=null && time.isShown && (seconds-1L..seconds+1L).any{second->
+                    time.text.toString().startsWith("%02d:%02d /".format(second/60L,second%60L))
+                }
+            }
+            var actual=0L
+            scenario.onActivity{a->
+                assertTrue("Unexpected dialog took the playback focus",a.window.decorView.hasWindowFocus())
+                actual=playerView(a).player!!.currentPosition
+            }
+            val expected=actual+15_000L
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+            waitFor(scenario,"Native forward jump followed stale checkpoint instead of actual position"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition in (expected-1_000L)..(expected+4_000L)
+            }
+            waitFor(scenario,"Real seek did not reestablish a confirmed checkpoint"){
+                fixture.reports.any{(path,ticks)->path.endsWith("/Progress") &&
+                    ticks in ((expected-1_000L)*10_000L)..((expected+4_000L)*10_000L)}
+            }
+            assertEquals("Native jump renegotiated the playback session",1,fixture.negotiations.count{it.first==id})
+        }
+    }
+
     /** A finite fragmented MP4 with no sidx/mfra seek index can render a
      * frame yet ignore resume. Recover once with a VOD HLS stream allowing
      * stream copy; subsequent native seeks must never renegotiate. */
