@@ -360,8 +360,15 @@ class TvReleaseUiTest {
                 })
                 playerView(a).hideController()
             }
+            waitFor(scenario,"Controller did not reach hidden state"){!playerView(it).isControllerFullyVisible}
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            waitFor(scenario,"First Down did not focus the timeline without a jump"){timeBar(it).isShown && timeBar(it).hasFocus()}
+            var focusState=""
+            waitFor(scenario,"First Down did not focus the timeline without a jump"){
+                val bar=timeBar(it)
+                val state="controller=${playerView(it).isControllerFullyVisible} barShown=${bar.isShown} barEnabled=${bar.isEnabled} barFocusable=${bar.isFocusable} barFocused=${bar.hasFocus()} focus=${it.currentFocus?.javaClass?.simpleName} playerSeekable=${playerView(it).player?.isCurrentMediaItemSeekable}"
+                if(state!=focusState){focusState=state;android.util.Log.d("VelarisReleaseQA",state)}
+                bar.isShown && bar.hasFocus()
+            }
             // Up to the center transport, then directly back down without a click.
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             waitFor(scenario,"Up did not return to Play/Pause"){

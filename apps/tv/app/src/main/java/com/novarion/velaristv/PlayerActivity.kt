@@ -156,6 +156,9 @@ class PlayerActivity : Activity() {
         val playerView = PlayerView(this).apply {
             useController = true
             controllerShowTimeoutMs = 4000
+            // TV remote navigation must not race the native controller's
+            // multi-stage hide/show animation (which can interrupt focus).
+            setControllerAnimationEnabled(false)
             controllerHideOnTouch = true
             setShowRewindButton(true)
             setShowFastForwardButton(true)
@@ -1237,10 +1240,19 @@ class PlayerActivity : Activity() {
      * scrubber can reach it without first activating a transport button.
      * Media3 may enable the time bar only after the show/layout transition. */
     private fun applyTimelineFocusRequest() {
-        if (!timelineFocusRequested || !transportControlsVisible || isFinishing || isDestroyed) return
+        if (!timelineFocusRequested || isFinishing || isDestroyed) return
+        val view = playerViewRef ?: return
         val bar = timeline ?: return
-        if (bar.isShown && bar.isEnabled && canSeekCurrent() && bar.requestFocus())
-            timelineFocusRequested = false
+        if (!view.isControllerFullyVisible || !bar.isShown || !canSeekCurrent()) return
+        // Native navigation normally sets this when it observes the timeline.
+        // On TV opening/closing controls can leave an outdated enabled flag.
+        // Only enable once the actual Media3 seek command is available.
+        bar.isEnabled = true
+        bar.isFocusable = true
+        bar.isFocusableInTouchMode = true
+        val focused = bar.requestFocus()
+        Log.d("VelarisPlayback","timeline focus requested: focused=$focused shown=${bar.isShown} enabled=${bar.isEnabled}")
+        if (focused) timelineFocusRequested = false
     }
 
     private fun isAboveTimeline(focus: View?, bar: View): Boolean {
@@ -1269,16 +1281,19 @@ class PlayerActivity : Activity() {
                     else -> TvTransportPolicy.Direction.OTHER
                 }
                 val focus = currentFocus
-                val seekRouteAvailable = !transportControlsVisible || canSeekCurrent() ||
+                val controllerVisible = view.isControllerFullyVisible
+                val seekRouteAvailable = !controllerVisible || canSeekCurrent() ||
                     player?.playbackState != Player.STATE_READY
-                if (seekRouteAvailable && TvTransportPolicy.opensTimeline(direction, transportControlsVisible,
+                if (direction == TvTransportPolicy.Direction.DOWN)
+                    Log.d("VelarisPlayback","D-pad down: controller=$controllerVisible focus=${focus?.javaClass?.simpleName} barShown=${bar.isShown} barFocused=${bar.hasFocus()} seek=${canSeekCurrent()}")
+                if (seekRouteAvailable && TvTransportPolicy.opensTimeline(direction, controllerVisible,
                         isAboveTimeline(focus,bar), endActions?.hasFocus() == true,
-                        focus === dismissNextButton, bar.hasFocus())) {
+                        focus === dismissNextButton, controllerVisible && bar.hasFocus())) {
                     // Show first; requiring isEnabled/canSeek before opening
                     // the controller deadlocks focus when the timeline is
                     // temporarily disabled during initial buffering.
-                    timelineFocusRequested = true
                     view.showController()
+                    timelineFocusRequested = true
                     applyTimelineFocusRequest()
                     bar.post { applyTimelineFocusRequest() }
                     return true
