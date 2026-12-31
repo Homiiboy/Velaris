@@ -22,7 +22,24 @@ android {
         }
     }
 
+    // Fester Schlüssel aus der Umgebung (CI-Secrets). Ohne ihn gilt der lokale Debug-Schlüssel.
+    val velarisKeystore = System.getenv("VELARIS_TV_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    if (velarisKeystore != null) {
+        signingConfigs {
+            create("velaris") {
+                storeFile = file(velarisKeystore)
+                storeType = "PKCS12"
+                storePassword = System.getenv("VELARIS_TV_KEYSTORE_PASSWORD")
+                keyAlias = "velaris-tv"
+                keyPassword = System.getenv("VELARIS_TV_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        if (velarisKeystore != null) {
+            configureEach { signingConfig = signingConfigs.getByName("velaris") }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

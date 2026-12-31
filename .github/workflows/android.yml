@@ -52,18 +52,56 @@ jobs:
         working-directory: .
         run: node scripts/check-unified.cjs && node scripts/check-palettes.cjs
 
+      - name: Prepare fixed signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VELARIS_TV_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.VELARIS_TV_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Signing secrets are not available. This APK gets a throwaway key and cannot update an installed Velaris TV."
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Only one of the two signing secrets is set."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/velaris-tv.p12"
+          echo "keystore=$RUNNER_TEMP/velaris-tv.p12" >> "$GITHUB_OUTPUT"
+
       - name: Build and lint debug APK
+        env:
+          VELARIS_TV_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore }}
+          VELARIS_TV_KEYSTORE_PASSWORD: ${{ secrets.VELARIS_TV_KEYSTORE_PASSWORD }}
         run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+
+      - name: Verify APK signature
+        if: steps.signing.outputs.keystore != ''
+        env:
+          # Public certificate fingerprint. Changing it forces every user to reinstall.
+          EXPECTED_SHA256: 2aa1b5800786b5a6f303628760fa84ea6119cfe842067bc38ce6faf804610c85
+        run: |
+          rm -f "$RUNNER_TEMP/velaris-tv.p12"
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          ACTUAL=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
+          if [ "$ACTUAL" != "$EXPECTED_SHA256" ]; then
+            echo "::error::APK is signed with '$ACTUAL', expected '$EXPECTED_SHA256'."
+            exit 1
+          fi
+          echo "::notice::APK is signed with the fixed Velaris TV key ($ACTUAL)."
 
       - name: Prepare versioned debug APK
         id: apk
         shell: bash
+        env:
+          SIGNING_SUFFIX: ${{ steps.signing.outputs.keystore == '' && '-throwaway-key' || '' }}
         run: |
           VERSION=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
           test -n "$VERSION"
           mkdir -p app/build/outputs/versioned
-          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/versioned/velaris-tv-${VERSION}-debug.apk"
-          echo "filename=velaris-tv-${VERSION}-debug.apk" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/versioned/velaris-tv-${VERSION}-debug${SIGNING_SUFFIX}.apk"
+          echo "filename=velaris-tv-${VERSION}-debug${SIGNING_SUFFIX}.apk" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload debug APK
