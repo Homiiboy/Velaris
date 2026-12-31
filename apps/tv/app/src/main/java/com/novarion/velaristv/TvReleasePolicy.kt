@@ -104,6 +104,10 @@ internal object TvLayoutPolicy {
     // Measured text is still free to expand and the focus scroll reveals actions.
     fun detailHeroMinHeight(height:Int, preferred:Int):Int =
         minOf(preferred, (height-82).coerceAtLeast(1))
+    /** The caller measures scaled text in pixels. Never round down glyph
+     * widths or reserve less than both text and padding require. */
+    fun headerChipWidthPx(textWidthPx:Float,minimumPx:Int,paddingPx:Int):Int =
+        maxOf(minimumPx,kotlin.math.ceil(textWidthPx.coerceAtLeast(0f)).toInt()+paddingPx.coerceAtLeast(0))
     fun heroCopyWidth(width:Int, inset:Int=52, preferred:Int=750):Int =
         minOf(preferred, (width-2*inset).coerceAtLeast(1))
     fun searchLeftWidth(width:Int):Int = (width*.44f).toInt().coerceIn(250,500)

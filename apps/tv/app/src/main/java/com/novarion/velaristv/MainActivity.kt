@@ -465,6 +465,7 @@ class MainActivity : Activity() {
     /** Shared TV header. Only complete tabs are rendered on each page. */
     private fun appHeader(home:Boolean):View {
         val top=LinearLayout(this).apply {
+            tag="tv_header"
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
             setPadding(dp(40),dp(10),dp(40),dp(10))
             clipChildren=false;clipToPadding=false
@@ -493,6 +494,7 @@ class MainActivity : Activity() {
             clipChildren=false;clipToPadding=false
         }
         val tabs=LinearLayout(this).apply {
+            tag="tv_header_tabs"
             orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
             setPadding(dp(6),dp(5),dp(6),dp(5));clipChildren=false;clipToPadding=false
         }
@@ -507,11 +509,12 @@ class MainActivity : Activity() {
             tabs.removeAllViews()
             pages[page].forEach { index ->
                 val (label,action)=destinations[index]
-                val button=navButton(label,action).apply {
+                val button=headerNavButton(label,action).apply {
                     isSelected=label==activeSection;styleNavButton(this,false)
                 }
-                val width=(button.paint.measureText(label)/resources.displayMetrics.density).toInt()+32
-                tabs.addView(button,LinearLayout.LayoutParams(dp(width.coerceAtLeast(72)).coerceAtMost((tabCapacityPx-dp(8)).coerceAtLeast(1)),dp(42)).apply{marginEnd=dp(8)})
+                // Use the same bold, scaled-text reservation for paging and rendering.
+                val width=headerNavWidthPx(label,72).coerceAtMost((tabCapacityPx-dp(20)).coerceAtLeast(1))
+                tabs.addView(button,LinearLayout.LayoutParams(width,dp(42)).apply{marginEnd=dp(8)})
             }
             left.alpha=if(page>0)1f else .3f;left.isFocusable=page>0;left.isClickable=page>0
             right.alpha=if(page<pages.lastIndex)1f else .3f;right.isFocusable=page<pages.lastIndex;right.isClickable=page<pages.lastIndex
@@ -523,9 +526,14 @@ class MainActivity : Activity() {
         box.addView(tabs,LinearLayout.LayoutParams(0,dp(54),1f))
         box.addView(right,LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginStart=dp(4)})
         top.addView(box,LinearLayout.LayoutParams(0,dp(54),1f).apply{marginEnd=dp(10)})
-        top.addView(navButton("⌕"){showSearch()},LinearLayout.LayoutParams(dp(46),dp(44)).apply{marginEnd=dp(6)})
-        top.addView(navButton("Profil"){showProfiles()},LinearLayout.LayoutParams(dp(70),dp(44)).apply{marginEnd=dp(6)})
-        top.addView(navButton("⚙"){showSettingsDialog()},LinearLayout.LayoutParams(dp(46),dp(44)))
+        top.addView(headerNavButton("⌕"){showSearch()}.apply{
+            tag="tv_header_search";setPadding(dp(6),0,dp(6),0)
+        },LinearLayout.LayoutParams(dp(46),dp(44)).apply{marginEnd=dp(6)})
+        top.addView(headerNavButton("Profil"){showProfiles()}.apply{tag="tv_header_profile"},
+            LinearLayout.LayoutParams(headerNavWidthPx("Profil",82),dp(44)).apply{marginEnd=dp(6)})
+        top.addView(headerNavButton("⚙"){showSettingsDialog()}.apply{
+            tag="tv_header_settings";setPadding(dp(6),0,dp(6),0)
+        },LinearLayout.LayoutParams(dp(46),dp(44)))
         var lastWidth=0
         box.addOnLayoutChangeListener { _,l,_,r,_,ol,_,or_,_ ->
             val width=r-l
@@ -537,11 +545,7 @@ class MainActivity : Activity() {
                     val result=mutableListOf<MutableList<Int>>()
                     var used=dp(12)
                     destinations.forEachIndexed { index,entry ->
-                        val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                            textSize=15f*resources.displayMetrics.scaledDensity
-                            typeface=Typeface.DEFAULT_BOLD
-                        }
-                        val size=dp(((paint.measureText(entry.first)/resources.displayMetrics.density).toInt()+32).coerceAtLeast(72))+dp(8)
+                        val size=headerNavWidthPx(entry.first,72).coerceAtMost((available-dp(20)).coerceAtLeast(1))+dp(8)
                         if(result.isEmpty() || (used+size>available && result.last().isNotEmpty())) {
                             result.add(mutableListOf());used=dp(12)
                         }
@@ -3805,6 +3809,28 @@ class MainActivity : Activity() {
         button.setTextColor(if(focused) Color.WHITE else if(selected) VelarisDesign.color("accent",0xFF7C5CFC.toInt()) else 0xCCDCDCE4.toInt())
         button.paint.isUnderlineText=false
         button.typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
+
+    /** Reserve the full label at the maximum header text size, including
+     * the selected bold state, Android's actual SP conversion and padding. */
+    private fun headerNavWidthPx(label:String,minimumDp:Int):Int {
+        val paint=android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,15f,resources.displayMetrics)
+            typeface=Typeface.DEFAULT_BOLD
+        }
+        return TvLayoutPolicy.headerChipWidthPx(paint.measureText(label),dp(minimumDp),dp(36))
+    }
+
+    private fun headerNavButton(label:String,click:()->Unit)=navButton(label,click).apply {
+        // setSingleLine(true) also enables horizontal text scrolling on
+        // TextView. A bounded one-line layout allows auto-size to fit instead.
+        setSingleLine(false)
+        maxLines=1
+        setHorizontallyScrolling(false)
+        ellipsize=android.text.TextUtils.TruncateAt.END
+        gravity=Gravity.CENTER
+        // The themed white focus border is the only focus highlight.
+        defaultFocusHighlightEnabled=false
     }
 
     private fun navButton(label:String, click:()->Unit)=Button(this).apply {

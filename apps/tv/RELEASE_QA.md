@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.2.0
+# Velaris TV – Release-Gate 6.2.1
 
-**Prüfstand: 6.2.0 (versionCode 29).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.1 (versionCode 30).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -29,7 +29,7 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 
 - `node scripts/check-unified.cjs` und `node scripts/check-palettes.cjs`: gemeinsamer Brand-/Designvertrag (keine Messung eines TV-Screenshots).
 - `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (Android TV CI).
-- `gradle :app:connectedDebugAndroidTest` auf dem Android-Emulator. Zwei Viewports und Schriftgrößen im Workflow **Android TV Release QA**. Testserver und Testvideo sind vollständig synthetisch; der Test verändert weder die echte Jellyfin-Bibliothek noch Benutzerprofile. Geprüft werden Login-Buttons, Home-Hero, Serienaktionen, Direct-Play-Resume, +15s-Sprung, sichtbare Grenzen und Überschneidungen der geprüften Buttonreihen. PNG-Screenshots und native Testberichte werden als CI-Artefakte bereitgestellt.
+- `gradle :app:connectedDebugAndroidTest` auf dem Android-Emulator. Zwei Viewports und Schriftgrößen im Workflow **Android TV Release QA**. Testserver und Testvideo sind vollständig synthetisch; der Test verändert weder die echte Jellyfin-Bibliothek noch Benutzerprofile. Geprüft werden vollständige Header-Beschriftungen (auch bei Profil-Fokus), Login-Buttons, Home-Hero, Serienaktionen, Direct-Play-Resume, +15s-Sprung, sichtbare Grenzen und Überschneidungen der geprüften Buttonreihen. PNG-Screenshots und native Testberichte werden als CI-Artefakte bereitgestellt.
 - `TvReleasePolicyTest`: 1300 Folgen, wiederholte Seiten, Staffelzuordnung, geschützte Session/Route, responsive Geometrie, Resume-Precedence.
 - Weiterhin alle bisherigen Kapitel-, Transport-, Performance-, Bibliotheks- und Recovery-Tests.
 
@@ -47,4 +47,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.0 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.1 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

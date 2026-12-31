@@ -10,8 +10,8 @@ android {
         applicationId = "com.novarion.velaristv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 29
-        versionName = "6.2.0"
+        versionCode = 30
+        versionName = "6.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

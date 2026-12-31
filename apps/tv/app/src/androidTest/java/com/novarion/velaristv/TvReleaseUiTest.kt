@@ -95,6 +95,27 @@ class TvReleaseUiTest {
             assertFalse("Overlapping controls: ${rects[i]} and ${rects[j]}",Rect.intersects(rects[i],rects[j]))
     }
 
+    private fun assertHeaderLabelsFit(activity:Activity) {
+        val decor=activity.window.decorView
+        val tabs=decor.findViewWithTag<ViewGroup>("tv_header_tabs")
+        val profile=decor.findViewWithTag<TextView>("tv_header_profile")
+        val search=decor.findViewWithTag<TextView>("tv_header_search")
+        val settings=decor.findViewWithTag<TextView>("tv_header_settings")
+        assertTrue("Header category buttons not loaded",tabs.childCount>0)
+        assertEquals("Profil",profile.text.toString())
+        val labels=(0 until tabs.childCount).map{tabs.getChildAt(it) as TextView}+listOf(profile,search,settings)
+        assertSeparated(activity,labels)
+        for(view in labels) {
+            val layout=checkNotNull(view.layout){"Missing text layout: ${view.text}"}
+            val available=view.width-view.compoundPaddingLeft-view.compoundPaddingRight
+            val required=android.text.Layout.getDesiredWidth(view.text,view.paint)
+            assertTrue("Header text clipped: ${view.text}, width=$required vs $available",required<=available+0.5f)
+            assertEquals("Multiple lines: ${view.text}",1,layout.lineCount)
+            assertEquals("Ellipsized header label: ${view.text}",0,layout.getEllipsisCount(0))
+            assertEquals("Missing label characters: ${view.text}",view.text.length,layout.getLineEnd(0))
+        }
+    }
+
     /** A fresh phone emulator can show Android's own full-screen onboarding
      * even if its secure setting was just changed. Acknowledge only that
      * SystemUI tutorial; never click an app dialog or bypass app controls. */
@@ -141,6 +162,37 @@ class TvReleaseUiTest {
                 assertSeparated(a,listOf(login,back))
             }
             snapshot("login")
+        }
+    }
+
+    @Test fun headerLabelsRemainFullyVisibleAtConfiguredFontScale() {
+        context.getSharedPreferences("velaris_tv",Context.MODE_PRIVATE).edit()
+            .putString("user_id",Fixture.USER).putString("access_token","test-token")
+            .putString("active_profile_name","Testprofil").commit()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor(scenario,"Profile did not load"){label(it,"Testprofil")!=null}
+            scenario.onActivity { a ->
+                var view:View?=label(a,"Testprofil")
+                while(view!=null && !view.isClickable)view=view.parent as? View
+                assertTrue(view?.performClick()==true)
+            }
+            waitFor(scenario,"Home hero not ready"){label(it,"Folgen ansehen")!=null}
+            waitFor(scenario,"Header not laid out"){a->
+                val profile=a.window.decorView.findViewWithTag<TextView>("tv_header_profile")
+                val tabs=a.window.decorView.findViewWithTag<ViewGroup>("tv_header_tabs")
+                profile?.layout!=null && tabs!=null && tabs.childCount>0 &&
+                    (0 until tabs.childCount).all{(tabs.getChildAt(it) as? TextView)?.layout!=null}
+            }
+            scenario.onActivity{a->
+                assertHeaderLabelsFit(a)
+                assertTrue("Profile button is not focusable",a.window.decorView.findViewWithTag<View>("tv_header_profile").requestFocus())
+            }
+            waitFor(scenario,"Profile button lost D-pad focus"){a->
+                a.window.decorView.findViewWithTag<View>("tv_header_profile")?.hasFocus()==true
+            }
+            SystemClock.sleep(250)
+            scenario.onActivity{a->assertHeaderLabelsFit(a)}
+            snapshot("header")
         }
     }
 

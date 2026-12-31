@@ -96,6 +96,13 @@ class TvReleasePolicyTest {
         assertEquals(1,TvLayoutPolicy.detailHeroMinHeight(82,440))
     }
 
+    @Test fun headerChipReservesFullScaledLabelAndPadding() {
+        assertEquals(82,TvLayoutPolicy.headerChipWidthPx(39.1f,82,36))
+        assertEquals(83,TvLayoutPolicy.headerChipWidthPx(46.1f,82,36))
+        assertEquals(112,TvLayoutPolicy.headerChipWidthPx(75.2f,82,36))
+        assertEquals(185,TvLayoutPolicy.headerChipWidthPx(112.5f,144,72))
+    }
+
     @Test fun oldServerPositionCannotOverwriteMoreRecentCard() {
         val p=TvPlaybackRecoveryPolicy
         val recent=p.ticks(600_000)
