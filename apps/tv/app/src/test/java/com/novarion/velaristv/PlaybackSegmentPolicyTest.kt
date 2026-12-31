@@ -70,4 +70,26 @@ class PlaybackSegmentPolicyTest {
         assertEquals(setOf(Kind.RECAP, Kind.INTRO), actions.keys)
         assertEquals(longerIntro, actions[Kind.INTRO])
     }
+
+    @Test fun rewindingIntoAnIntroIsNotSkippedAgain() {
+        val intro = Segment(Kind.INTRO, 60_000, 90_000)
+        val recap = Segment(Kind.RECAP, 0, 30_000)
+        val gate = PlaybackSegmentPolicy.AutoSkipGate()
+        gate.onPosition(listOf(intro))
+        assertTrue("Normal playback skips", gate.allows(intro))
+        gate.onPosition(emptyList())
+        gate.onBackwardSeek()
+        gate.onPosition(listOf(intro))
+        assertFalse(gate.allows(intro))
+        assertTrue(gate.allows(recap))
+        gate.onPosition(listOf(intro))
+        assertFalse("Stays exempt while inside", gate.allows(intro))
+        gate.onPosition(emptyList())
+        gate.onPosition(listOf(intro))
+        assertTrue("Exemption ends after leaving", gate.allows(intro))
+        gate.onBackwardSeek()
+        gate.onPosition(listOf(intro))
+        gate.reset()
+        assertTrue("A new title starts without exemptions", gate.allows(intro))
+    }
 }

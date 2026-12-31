@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.2.5
+# Velaris TV – Release-Gate 6.2.6
 
-**Prüfstand: 6.2.5 (versionCode 34).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.6 (versionCode 35).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -19,7 +19,13 @@
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
 
-## Passive Fortschrittsmeldung (6.2.5)
+## Begrenzter Fortschrittsschutz (6.2.6)
+
+- Unit-Tests: Freigabe nach 30 Sekunden echter Wiedergabe (Pausen zählen nicht), neues Schutzfenster nach einem Seek, Zurückspulen in ein Intro.
+- Instrumentation: abgelehnter Server-Stream lässt Direct Play weiterlaufen; nativer Neustart wird als neuer Fortschritt gemeldet; Bildschirm bleibt an.
+- Am TV prüfen: nicht spulbare Datei mit und ohne Transcoding-Berechtigung, Intro mit aktivem Auto-Skip zurückspulen, 20 Minuten ohne Eingabe abspielen, Bluetooth-Fernbedienung während der Wiedergabe verbinden, Poster lange drücken.
+
+## Passive Fortschrittsmeldung (6.2.5, historisch)
 
 - Die Wiedergabe und die sichtbare Zeit folgen ausschließlich Media3. Bei unbestätigter Position werden nur Fortschrittsmeldungen zurückgehalten; keine Korrektur-Seeks, Fehlerdialoge, Pausen oder erzwungenen Streamwechsel wegen einer Positionsabweichung.
 - Zusätzliche Instrumentation: echte native MP4-Wiedergabe, testweise unbestätigter Checkpoint für mindestens zehn Sekunden realer Wiedergabe, danach Live-Zeitangabe und normaler Fernbedienungssprung. Der Test injiziert ausschließlich den Checkpoint, nicht den Playerzustand. Ein PlaybackInfo-Aufruf, keine falsche Fortschrittsmeldung.
@@ -71,4 +77,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.5 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.6 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

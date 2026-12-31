@@ -4,7 +4,16 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.5**, versionCode 34.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.6**, versionCode 35.
+
+## 6.2.6 – Widersprüche nach dem PositionGuard bereinigt
+
+- Der Fortschrittsschutz ist zeitlich begrenzt: Nach 30 Sekunden tatsächlicher Wiedergabe gilt die reale Position. Zuvor konnte ein unerreichbares Ziel oder die native Neustart-Taste alle weiteren Fortschrittsmeldungen des Titels blockieren.
+- Bei nicht spulbaren Quellen läuft Direct Play weiter, bis der Server den spulbaren Stream angeboten hat. Lehnt er ab oder startet der Stream nicht, bleibt es bei Direct Play; kein Fehlerdialog und kein Wechsel im Kreis.
+- Automatisches Überspringen hebt bewusstes Zurückspulen in ein Intro nicht mehr auf. Der Button bleibt verfügbar.
+- Pause wirkt auch während des Ladens. Der Bildschirm bleibt während der Wiedergabe an. Verbinden einer Fernbedienung oder Tastatur startet den Player nicht mehr neu.
+- Ist die Videospur auf dem Gerät nicht decodierbar, wird einmal der kompatible Stream angefordert statt nur Ton abzuspielen.
+- Menüs: Aktionen beim langen Drücken auf ein Poster sind sichtbar; Zurück führt aus Unterseiten direkt in die Einstellungen.
 
 ## 6.2.5 – Native Wiedergabe ohne aktiven PositionGuard
 
@@ -111,7 +120,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.5-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.6-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -155,7 +164,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.2.5 / 34 |
+| Version / Code | 6.2.6 / 35 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

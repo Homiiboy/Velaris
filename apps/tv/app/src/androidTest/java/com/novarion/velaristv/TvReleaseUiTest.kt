@@ -506,6 +506,50 @@ class TvReleaseUiTest {
         }
     }
 
+    /** The server may refuse a transcode. The unindexed file still plays, so
+     * neither its position nor its source may be lost over the attempt. */
+    @Test fun refusedSeekableStreamKeepsDirectPlaybackRunning() {
+        val id=Fixture.UNINDEXED_EPISODE
+        fixture.refuseSeekable=true
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"No seekable stream was requested"){fixture.negotiations.count{it.first==id}==2}
+            var before=0L
+            scenario.onActivity{before=playerView(it).player!!.currentPosition}
+            waitFor(scenario,"Direct playback stopped after the refused fallback"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition>=before+3_000L
+            }
+            dismissFullscreenTutorial()
+            waitFor(scenario,"An error dialog covers working playback"){it.window.decorView.hasWindowFocus()}
+            scenario.onActivity{assertTrue("Screen may sleep during playback",playerView(it).keepScreenOn)}
+            assertEquals("Fallback was requested repeatedly",2,fixture.negotiations.count{it.first==id})
+            assertFalse("Unexpected stopped session",fixture.reports.any{it.first.endsWith("/Stopped")})
+        }
+    }
+
+    /** Media3's previous button restarts the title. Progress reporting must
+     * follow it instead of holding on to the earlier position. */
+    @Test fun nativeRestartIsReportedAsNewProgress() {
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",Fixture.MOVIE).putExtra("startTicks",300_000_000L)
+        fixture.resumeId=Fixture.MOVIE
+        fixture.resumeMs=30_000L
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"No confirmed resume position reported"){fixture.reports.any{it.first.endsWith("/Playing") && it.second>=290_000_000L}}
+            scenario.onActivity{a->
+                playerView(a).showController()
+                assertTrue(playerView(a).findViewById<View>(androidx.media3.ui.R.id.exo_prev).performClick())
+            }
+            waitFor(scenario,"Restart was not reported to Jellyfin"){
+                fixture.reports.any{(path,ticks)->path.endsWith("/Progress") && ticks in 0L..50_000_000L}
+            }
+        }
+    }
+
     /** Exercise real D-pad input, not a programmatic click on a jump button.
      * Pause after confirmed resume so one-second and 15-second targets can
      * be checked exactly, independent of how fast the CI emulator renders. */
@@ -605,6 +649,7 @@ class TvReleaseUiTest {
         val negotiations=CopyOnWriteArrayList<Pair<String,String>>()
         @Volatile var resumeId=""
         @Volatile var resumeMs=8_000L
+        @Volatile var refuseSeekable=false
         init {
             worker.execute {
                 while(!server.isClosed) {
@@ -682,7 +727,7 @@ class TvReleaseUiTest {
                     val playing=path.removeSuffix("/PlaybackInfo").substringAfterLast('/')
                     negotiations.add(playing to body)
                     val request=JSONObject(body)
-                    val unindexedFallback=playing==UNINDEXED_EPISODE && !request.optBoolean("EnableDirectPlay",true)
+                    val unindexedFallback=playing==UNINDEXED_EPISODE && !request.optBoolean("EnableDirectPlay",true) && !refuseSeekable
                     val source=JSONObject().put("Id",playing)
                         .put("Container",if(playing==EPISODE2)"mkv" else "mp4")
                         .put("SupportsDirectPlay",playing!=EPISODE && !unindexedFallback)

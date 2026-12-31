@@ -1415,8 +1415,8 @@ class MainActivity : Activity() {
         return saved+available.filterNot { it in saved }
     }
 
-    private fun showHomeRowSettings() {
-        rememberBack { showSettingsDialog() }
+    private fun showHomeRowSettings(refresh:Boolean=false) {
+        if(!refresh)rememberBack { showSettingsDialog() }
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(52),dp(30),dp(52),dp(65))
@@ -1439,7 +1439,7 @@ class MainActivity : Activity() {
                 val latest=prefs.getStringSet("hidden_home_rows_$userId",emptySet<String>()).orEmpty()
                 prefs.edit().putStringSet("hidden_home_rows_$userId",
                     if(key in latest)latest-key else latest+key).apply()
-                showHomeRowSettings()
+                showHomeRowSettings(true)
             },LinearLayout.LayoutParams(0,dp(76),1f))
             fun reorder(direction:Int) {
                 val order=savedHomeOrder().toMutableList()
@@ -1448,7 +1448,7 @@ class MainActivity : Activity() {
                     java.util.Collections.swap(order,old,new)
                     prefs.edit().putString("home_row_order_$userId",order.joinToString(",")).apply()
                 }
-                showHomeRowSettings()
+                showHomeRowSettings(true)
             }
             row.addView(glassArrow("up","Nach oben verschieben"){reorder(-1)},
                 LinearLayout.LayoutParams(dp(65),dp(64)).apply { marginStart=dp(10) })
@@ -1458,7 +1458,7 @@ class MainActivity : Activity() {
         }
         root.addView(actionButton("Standard wiederherstellen",false) {
             prefs.edit().remove("home_row_order_$userId").remove("hidden_home_rows_$userId").apply()
-            showHomeRowSettings()
+            showHomeRowSettings(true)
         },params(320,56,16))
         root.addView(actionButton("Zurück",false){showSettingsDialog()},params(160,55,12))
         showAppPage(ScrollView(this).apply {
@@ -1483,20 +1483,22 @@ class MainActivity : Activity() {
             item.optDouble("CommunityRating",0.0).takeIf{it>0}?.let{"★ %.1f".format(it)}
         ).joinToString(" · ")
         val favorite=item.optJSONObject("UserData")?.optBoolean("IsFavorite",false)==true
-        val options=if(item.optString("Type")=="BoxSet") arrayOf("Details","Abbrechen")
-            else arrayOf("▶ Abspielen","ⓘ Mehr Infos",if(favorite)"Aus Meine Liste entfernen" else "Zu Meine Liste","Abbrechen")
+        val user=item.optJSONObject("UserData")
+        val options=mutableListOf<Pair<String,()->Unit>>()
+        // A series or collection is not a playable media source.
+        if(TvCatalogPaging.playable(item.optString("Type")))options.add("▶ Abspielen" to {
+            playNative(id,user?.optLong("PlaybackPositionTicks",0L)?:0L,resumeFromLibrary=true,
+                resumeAt=user?.optString("LastPlayedDate").orEmpty())
+        })
+        options.add((if(item.optString("Type")=="Series")"Folgen ansehen" else "ⓘ Mehr Infos") to {openMediaItem(item)})
+        if(item.optString("Type")!="BoxSet")options.add((if(favorite)"Aus Meine Liste entfernen" else "Zu Meine Liste") to {
+            setFavorite(id,!favorite){if(homeVisible)showHome()}
+        })
+        // AlertDialog shows either a message or a list, never both: a message
+        // here hides every action. The details belong in the title.
         android.app.AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(details.ifBlank{"Weitere Informationen anzeigen"})
-            .setItems(options){ _,which ->
-                if(item.optString("Type")=="BoxSet"){
-                    if(which==0)showCollection(id)
-                }else when(which){
-                    0->playNative(id,item.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L)
-                    1->openMediaItem(item)
-                    2->setFavorite(id,!favorite){showHome()}
-                }
-            }
+            .setTitle(if(details.isBlank())title else "$title\n$details")
+            .setItems(options.map{it.first}.toTypedArray()){ _,which -> options[which].second() }
             .setNegativeButton("Schließen",null)
             .show()
     }
@@ -3623,8 +3625,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showAppearanceSettings() {
-        rememberBack { showSettingsDialog() }
+    private fun showAppearanceSettings(refresh:Boolean=false) {
+        if(!refresh)rememberBack { showSettingsDialog() }
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(52),dp(28),dp(52),dp(60))
@@ -3671,7 +3673,7 @@ class MainActivity : Activity() {
                 if(key=="polar")addView(TextView(this@MainActivity).apply{text="Standard";textSize=12f;setTextColor(VelarisDesign.paletteColor(key,"muted",Color.LTGRAY))})
                 style(false)
                 setOnFocusChangeListener { _,focused -> style(focused) }
-                setOnClickListener { VelarisDesign.setPalette(this@MainActivity,key);showAppearanceSettings() }
+                setOnClickListener { VelarisDesign.setPalette(this@MainActivity,key);showAppearanceSettings(true) }
             }
             choices.addView(card,LinearLayout.LayoutParams(0,dp(118),1f).apply{marginEnd=dp(8)})
         }
@@ -3680,11 +3682,11 @@ class MainActivity : Activity() {
             val options=VelarisDesign.accents.toList()
             val current=options.indexOfFirst { it.first==VelarisDesign.selectedAccent(this) }
             AlertDialog.Builder(this).setTitle("Akzentfarbe").setSingleChoiceItems(options.map{it.second.first}.toTypedArray(),current){dialog,index->
-                VelarisDesign.setAccent(this,options[index].first);dialog.dismiss();showAppearanceSettings()
+                VelarisDesign.setAccent(this,options[index].first);dialog.dismiss();showAppearanceSettings(true)
             }.setNegativeButton("Abbrechen",null).show()
         },LinearLayout.LayoutParams(-1,dp(73)).apply { bottomMargin=dp(9) })
         root.addView(settingsCard(if(VelarisDesign.isOled())"●" else "○","OLED-Modus","Reines Schwarz als Hintergrund") {
-            VelarisDesign.setOled(this,!VelarisDesign.isOled());showAppearanceSettings()
+            VelarisDesign.setOled(this,!VelarisDesign.isOled());showAppearanceSettings(true)
         },LinearLayout.LayoutParams(-1,dp(73)).apply { bottomMargin=dp(9) })
         val switches=listOf(
             Triple("Highlights automatisch wechseln","auto_hero",true),
@@ -3695,13 +3697,13 @@ class MainActivity : Activity() {
             val checked=prefs.getBoolean(key,default)
             root.addView(settingsCard(if(checked)"●" else "○",label,if(checked)"Ein" else "Aus") {
                 prefs.edit().putBoolean(key,!checked).apply()
-                showAppearanceSettings()
+                showAppearanceSettings(true)
             },LinearLayout.LayoutParams(-1,dp(73)).apply { bottomMargin=dp(9) })
         }
         root.addView(settingsCard("↺","Weiterschauen wiederherstellen","Ausgeblendete Titel wieder einblenden") {
             prefs.edit().remove("hidden_resume_$userId").apply()
             toast("Ausgeblendete Titel werden wieder angezeigt.")
-            showAppearanceSettings()
+            showAppearanceSettings(true)
         },LinearLayout.LayoutParams(-1,dp(75)).apply{bottomMargin=dp(12)})
         root.addView(settingsCard("Aa","Untertitelgröße","Klein, Standard oder Groß"){showSubtitleSizeSettings()},
             LinearLayout.LayoutParams(-1,dp(75)).apply{bottomMargin=dp(12)})
@@ -3715,7 +3717,8 @@ class MainActivity : Activity() {
         root.post { choices.getChildAt(0)?.requestFocus() }
     }
 
-    private fun showSubtitleSizeSettings() {
+    private fun showSubtitleSizeSettings(refresh:Boolean=false) {
+        if(!refresh)rememberBack { showAppearanceSettings(true) }
         val options=listOf(
             "Klein" to 0.038f,
             "Standard" to 0.0533f,
@@ -3735,14 +3738,15 @@ class MainActivity : Activity() {
             root.addView(settingsCard(if(kotlin.math.abs(scale-current)<0.001f)"✓" else "Aa",label,
                 if(kotlin.math.abs(scale-current)<0.001f)"Ausgewählt" else "Untertitelgröße einstellen") {
                 prefs.edit().putFloat("subtitle_scale",scale).apply()
-                showSubtitleSizeSettings()
+                showSubtitleSizeSettings(true)
             },LinearLayout.LayoutParams(-1,dp(82)).apply {bottomMargin=dp(10)})
         }
-        root.addView(actionButton("Zurück",false){showAppearanceSettings()},params(180,54,16))
+        root.addView(actionButton("Zurück",false){onBackPressed()},params(180,54,16))
         showAppPage(ScrollView(this).apply { addView(root) })
     }
 
-    private fun showPlaybackSettings() {
+    private fun showPlaybackSettings(refresh:Boolean=false) {
+        if(!refresh)rememberBack { showSettingsDialog() }
         val root=LinearLayout(this).apply{
             orientation=LinearLayout.VERTICAL
             setPadding(dp(52),dp(38),dp(52),dp(82))
@@ -3753,7 +3757,7 @@ class MainActivity : Activity() {
         val options=listOf("Automatisch nächste Folge" to "auto_next","Intro automatisch überspringen" to "auto_skip_intro","Rückblick automatisch überspringen" to "auto_skip_recap","Abspann automatisch überspringen" to "auto_skip_credits")
         options.forEachIndexed{i,(label,key)->
             val row=settingsCard(if(prefs.getBoolean(key,i==0))"●" else "○",label,if(prefs.getBoolean(key,i==0))"Ein" else "Aus"){
-                val value=!prefs.getBoolean(key,i==0);prefs.edit().putBoolean(key,value).apply();showPlaybackSettings()
+                val value=!prefs.getBoolean(key,i==0);prefs.edit().putBoolean(key,value).apply();showPlaybackSettings(true)
             }
             root.addView(row,LinearLayout.LayoutParams(-1,dp(82)).apply{topMargin=dp(10)})
         }
@@ -3762,7 +3766,7 @@ class MainActivity : Activity() {
             if(preload)"Ein · Direct Play im nicht getakteten Netz" else "Aus"){
             prefs.edit().putBoolean("player_preload",!preload).apply()
             preloadFocus?.let{TvPlaybackPreloader.invalidate(it)}
-            showPlaybackSettings()
+            showPlaybackSettings(true)
         },LinearLayout.LayoutParams(-1,dp(82)).apply{topMargin=dp(10)})
         val rates=listOf(4_000_000,8_000_000,12_000_000,20_000_000)
         val selected=prefs.getInt("max_video_bitrate",8_000_000)
@@ -3770,7 +3774,7 @@ class MainActivity : Activity() {
             "Maximal ${selected/1_000_000} Mbit/s · Jellyfin bestimmt das Format") {
             val index=rates.indexOf(selected).takeIf{it>=0}?:1
             prefs.edit().putInt("max_video_bitrate",rates[(index+1)%rates.size]).apply()
-            showPlaybackSettings()
+            showPlaybackSettings(true)
         },LinearLayout.LayoutParams(-1,dp(82)).apply{topMargin=dp(10)})
         root.addView(actionButton("Zurück",false){showSettingsDialog()},params(180,56,22))
         showAppPage(ScrollView(this).apply{
