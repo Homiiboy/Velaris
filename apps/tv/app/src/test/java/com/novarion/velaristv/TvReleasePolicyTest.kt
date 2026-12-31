@@ -95,6 +95,6 @@ class TvReleasePolicyTest {
     @Test fun oldServerPositionCannotOverwriteMoreRecentCard() {
         val p=TvPlaybackRecoveryPolicy
         val recent=p.ticks(600_000)
-        assertEquals(recent,p.resumeTicks(recent,200,p.Resume(p.ticks(200_000),100),null,250))
+        assertEquals(recent,p.resumeTicks(recent,200,TvPlaybackRecoveryPolicy.Resume(p.ticks(200_000),100),null,250))
     }
 }

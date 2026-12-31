@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/tv/**"
       - ".github/workflows/android-tv-release-qa.yml"
+      - ".github/scripts/android-tv-release-qa.sh"
   workflow_dispatch:
 
 permissions:
@@ -48,18 +49,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            adb shell wm size ${{ matrix.size }}
-            adb shell wm density 160
-            adb shell settings put system font_scale ${{ matrix.font }}
-            cd apps/tv
-            RESULT=0
-            gradle :app:connectedDebugAndroidTest --stacktrace || RESULT=$?
-            mkdir -p build/release-ui
-            for screen in login home series season player; do
-              adb exec-out run-as com.novarion.velaristv cat files/release-ui-$screen.png > build/release-ui/$screen.png || rm -f build/release-ui/$screen.png
-            done
-            exit "$RESULT"
+          script: bash .github/scripts/android-tv-release-qa.sh "${{ matrix.size }}" "${{ matrix.font }}"
       - name: Upload UI evidence
         if: always()
         uses: actions/upload-artifact@v4

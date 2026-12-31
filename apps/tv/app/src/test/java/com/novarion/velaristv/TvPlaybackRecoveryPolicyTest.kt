@@ -9,20 +9,20 @@ class TvPlaybackRecoveryPolicyTest {
 
     @Test fun resumeNeverAcceptsDefaultZeroWithoutNewerEvidence() {
         val saved = policy.ticks(300_000)
-        assertEquals(saved,policy.resumeTicks(saved,100,policy.Resume(0,100),null,200))
-        assertEquals(0L,policy.resumeTicks(saved,100,policy.Resume(0,150),null,200))
-        assertEquals(0L,policy.resumeTicks(saved,100,policy.Resume(0,100,true),null,200))
+        assertEquals(saved,policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(0,100),null,200))
+        assertEquals(0L,policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(0,150),null,200))
+        assertEquals(0L,policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(0,100,true),null,200))
         assertEquals(saved,policy.resumeTicks(saved,100,null,null,200))
-        assertEquals(policy.ticks(400_000),policy.resumeTicks(saved,100,policy.Resume(policy.ticks(400_000),150),null,200))
+        assertEquals(policy.ticks(400_000),policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(policy.ticks(400_000),150),null,200))
     }
 
     @Test fun pendingProgressMustBeNewerAndNotExpired() {
         val saved = policy.ticks(60_000)
-        val pending = policy.Checkpoint(policy.ticks(95_000),200)
-        assertEquals(pending.ticks,policy.resumeTicks(saved,100,policy.Resume(saved,100),pending,250))
-        assertEquals(saved,policy.resumeTicks(saved,100,policy.Resume(saved,220),pending,250))
+        val pending = TvPlaybackRecoveryPolicy.Checkpoint(policy.ticks(95_000),200)
+        assertEquals(pending.ticks,policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(saved,100),pending,250))
+        assertEquals(saved,policy.resumeTicks(saved,100,TvPlaybackRecoveryPolicy.Resume(saved,220),pending,250))
         assertEquals(saved,policy.resumeTicks(saved,100,null,pending,201+policy.CHECKPOINT_TTL_MS))
-        assertEquals(0L,policy.resumeTicks(saved,100,null,policy.Checkpoint(0,200),250))
+        assertEquals(0L,policy.resumeTicks(saved,100,null,TvPlaybackRecoveryPolicy.Checkpoint(0,200),250))
     }
 
     @Test fun initialResumeMustBeConfirmedBeforeReporting() {
