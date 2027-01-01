@@ -132,6 +132,17 @@ adb -s TV_IP:5555 install -r app/build/outputs/apk/debug/app-debug.apk
 
 Bei abweichender Signatur ist ein direktes Update nicht möglich. Eine Deinstallation löscht lokale Anmeldung und Einstellungen.
 
+### Fester Signaturschlüssel
+
+Die Android TV CI signiert jede APK mit demselben Schlüssel, damit Updates die Anmeldung behalten. Der Schlüssel liegt nicht im Repository, sondern in zwei Repository-Secrets:
+
+- `VELARIS_TV_KEYSTORE_BASE64`: PKCS12-Keystore (Alias `velaris-tv`), Base64-kodiert
+- `VELARIS_TV_KEYSTORE_PASSWORD`: Passwort für Keystore und Schlüssel
+
+Die CI vergleicht den Zertifikat-Fingerabdruck jeder APK mit dem erwarteten Wert. Fehlen beide Secrets, etwa bei Pull Requests aus Forks, endet der Dateiname auf `-throwaway-key.apk`; eine solche APK kann eine installierte App nicht aktualisieren. Geht der Schlüssel verloren, ist eine Neuinstallation auf allen Geräten nötig.
+
+Für lokale Builds mit demselben Schlüssel `VELARIS_TV_KEYSTORE_FILE` (absoluter Pfad) und `VELARIS_TV_KEYSTORE_PASSWORD` als Umgebungsvariablen setzen. Ohne sie gilt der lokale Debug-Schlüssel.
+
 ## Jellyfin
 
 Beim ersten Start ist `http://192.168.254.74:8097` als Jellyfin-Adresse vorausgefüllt. Bei Bedarf kann sie geändert werden. Nach dem Verbinden speichert die App die Adresse lokal. Ein Velaris-Web-Server ist nicht erforderlich.
