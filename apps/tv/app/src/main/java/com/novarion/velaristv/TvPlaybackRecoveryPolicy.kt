@@ -69,6 +69,10 @@ internal object TvPlaybackRecoveryPolicy {
  *
  * A rejected sample means "do not write this position to Jellyfin", never
  * "pause", "correct", "restart" or "hide controls". Media3 owns playback.
+ *
+ * The protection is temporary. Once the viewer has watched SETTLE_PLAYED_MS
+ * from the actual position, that position is the progress to save; otherwise
+ * one unreachable target would discard the progress of the whole title.
  */
 internal class TvPlaybackCheckpoint {
     var itemId: String = ""
@@ -81,6 +85,8 @@ internal class TvPlaybackCheckpoint {
     private var nearbySince: Long? = null
     private var adjustedMs: Long? = null
     private var zeroResetSeen = false
+    private var mismatchPlayedMs = 0L
+    private var lastPlayingAt: Long? = null
 
     /** For an explicitly requested reopen/retry; not a playback position. */
     val resumeMs: Long get() = pendingMs ?: confirmedMs ?: 0L
@@ -100,6 +106,8 @@ internal class TvPlaybackCheckpoint {
         nearbySince = null
         adjustedMs = null
         zeroResetSeen = false
+        mismatchPlayedMs = 0L
+        lastPlayingAt = null
     }
 
     /** Accept normal Media3 keyframe adjustments; never bless a reset to zero
@@ -112,11 +120,12 @@ internal class TvPlaybackCheckpoint {
     }
 
     /** True means the observed position can be used in a progress report.
-     * False only withholds that report; no timeout changes playback behavior. */
+     * False only withholds that report and never changes playback behavior. */
     fun acceptSample(actualMs: Long, readyAndRendered: Boolean, now: Long,
                      playing: Boolean = false): Boolean {
         if (!readyAndRendered || actualMs < 0L) {
             nearbySince = null
+            lastPlayingAt = null
             return false
         }
         val expected = pendingMs
@@ -137,7 +146,13 @@ internal class TvPlaybackCheckpoint {
                 nearbySince=null
                 false
             }
-            if (!reset && (nearTarget || advancing && !zeroResetSeen || safeNearby)) {
+            // Count observed playback only: not pauses, buffering or gaps.
+            if (playing) {
+                lastPlayingAt?.let { mismatchPlayedMs += (now-it).coerceIn(0L,MAX_SAMPLE_GAP_MS) }
+                lastPlayingAt = now
+            } else lastPlayingAt = null
+            val settled = mismatchPlayedMs >= SETTLE_PLAYED_MS
+            if (settled || !reset && (nearTarget || advancing && !zeroResetSeen || safeNearby)) {
                 pendingMs=null
                 nearbySince=null
                 adjustedMs=null
@@ -156,5 +171,10 @@ internal class TvPlaybackCheckpoint {
         }
         confirmedMs=actualMs
         return true
+    }
+
+    companion object {
+        const val SETTLE_PLAYED_MS = 30_000L
+        private const val MAX_SAMPLE_GAP_MS = 1_000L
     }
 }

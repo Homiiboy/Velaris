@@ -56,4 +56,22 @@ internal object PlaybackSegmentPolicy {
             ((remaining + 999L) / 1000L).toInt() else null
         return NextOffer(visible, countdown)
     }
+
+    /**
+     * Automatic skipping and manual rewinding otherwise cancel each other out:
+     * jumping back into an intro would immediately jump out of it again.
+     * Segments entered by a backward seek stay exempt until playback leaves them.
+     */
+    class AutoSkipGate {
+        private var rewound = false
+        private var exempt: Set<Segment> = emptySet()
+
+        fun onBackwardSeek() { rewound = true }
+        fun onPosition(active: Collection<Segment>) {
+            exempt = if (rewound) active.toSet() else exempt.intersect(active.toSet())
+            rewound = false
+        }
+        fun allows(segment: Segment): Boolean = segment !in exempt
+        fun reset() { rewound = false; exempt = emptySet() }
+    }
 }

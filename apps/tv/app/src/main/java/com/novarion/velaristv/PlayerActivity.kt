@@ -92,7 +92,13 @@ class PlayerActivity : Activity() {
     private var lastPlaybackLabel = "Auto"
     private var triedCompatibleFallback = false
     private var triedSeekableFallback = false
+    // "Tried" limits the attempts, "active" names the stream in use. A failed
+    // attempt must never make a later reopen depend on the failing stream.
+    private var seekableStreamActive = false
+    private var seekableNegotiating = false
+    private var seekableTargetMs:Long? = null
     private var nonSeekableReadySince:Long? = null
+    private val autoSkipGate = PlaybackSegmentPolicy.AutoSkipGate()
     private var playbackRequestSerial = 0
     private var preloadOfferedFor = ""
     private var prepareStartedAt = 0L
@@ -111,6 +117,7 @@ class PlayerActivity : Activity() {
     private var errorDialog:AlertDialog?=null
     private var trackDialog:AlertDialog?=null
     private var episodeDialog:AlertDialog?=null
+    private var qualityDialog:AlertDialog?=null
     private var episodePickerLoading=false
     private val episodeIo=Executors.newSingleThreadExecutor()
     private var cachedEpisodeSeries=""
@@ -123,6 +130,7 @@ class PlayerActivity : Activity() {
     private val introUiTick = object : Runnable {
         override fun run() {
             observePlayback()
+            updateKeepScreenOn()
             applyTimelineFocusRequest()
             updatePlaybackTime()
             updateEpisodeActions()
@@ -144,7 +152,8 @@ class PlayerActivity : Activity() {
             nextItemId=savedInstanceState.getString("active_next_id",nextItemId)
             releasedPlayWhenReady=savedInstanceState.getBoolean("active_play",true)
             triedCompatibleFallback=savedInstanceState.getBoolean("active_compatible",false)
-            triedSeekableFallback=savedInstanceState.getBoolean("active_seekable",false)
+            triedSeekableFallback=savedInstanceState.getBoolean("active_seekable_tried",false)
+            seekableStreamActive=savedInstanceState.getBoolean("active_seekable",false)
         }
         autoNextEnabled=getSharedPreferences("velaris_tv",MODE_PRIVATE).getBoolean("auto_next",true)
         if (server.isBlank() || token.isBlank() || userId.isBlank() || itemId.isBlank()) {
@@ -375,7 +384,7 @@ class PlayerActivity : Activity() {
         player = exo
         playerView.player = exo
         attachPlayerListener(exo)
-        preparePlayback(exo,itemId,startTicks,forceCompatible=triedCompatibleFallback,forceSeekable=triedSeekableFallback,
+        preparePlayback(exo,itemId,startTicks,forceCompatible=triedCompatibleFallback,forceSeekable=seekableStreamActive,
             refreshResume=savedInstanceState==null && (intent.getBooleanExtra("resumeFromLibrary",false) || startTicks>0L),
             playWhenReady=releasedPlayWhenReady)
         introUiHandler.removeCallbacks(introUiTick)
@@ -622,15 +631,14 @@ class PlayerActivity : Activity() {
                     playbackCheckpoint.noteAdjustment(newPosition.positionMs)
                     return
                 }
-                if(explicitSeekDispatch || reason!=Player.DISCONTINUITY_REASON_SEEK)return
-                val scrub=scrubPositionMs
-                if(scrub!=null && playbackCheckpoint.pendingMs!=scrub)playbackCheckpoint.request(scrub,elapsed())
-                else if(playbackCheckpoint.pendingMs==null){
-                    val target=newPosition.positionMs
-                    if(target>0L || oldPosition.positionMs<=TvTransportPolicy.JUMP_STEP_MS)
-                        playbackCheckpoint.request(target,elapsed())
-                    else playbackCheckpoint.request(oldPosition.positionMs,elapsed())
-                }
+                if(reason!=Player.DISCONTINUITY_REASON_SEEK)return
+                if(newPosition.positionMs<oldPosition.positionMs)autoSkipGate.onBackwardSeek()
+                // Media3 reports SEEK only for a requested seek, including the
+                // native "previous" button that restarts at zero. Always
+                // follow it: keeping the old position would hold back every
+                // later progress report.
+                if(!explicitSeekDispatch)
+                    playbackCheckpoint.request(scrubPositionMs ?: newPosition.positionMs,elapsed())
             }
             override fun onPlaybackStateChanged(state:Int) {
                 if (state == Player.STATE_ENDED) observePlayback()
@@ -642,7 +650,20 @@ class PlayerActivity : Activity() {
                     logPosition(exo,"first frame")
                 }
             }
-            override fun onTracksChanged(tracks:Tracks) {availableTracks=tracks}
+            override fun onTracksChanged(tracks:Tracks) {
+                availableTracks=tracks
+                // Without any decodable video track Media3 plays only the sound
+                // and raises no error, so request the compatible stream here.
+                if(player===exo && playbackReadyForActions && exo.currentMediaItem?.mediaId==itemId &&
+                    !triedCompatibleFallback && tracks.containsType(C.TRACK_TYPE_VIDEO) &&
+                    !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO,true)) {
+                    val serial=playbackRequestSerial
+                    playerViewRef?.post {
+                        if(player===exo && serial==playbackRequestSerial && !triedCompatibleFallback &&
+                            !isFinishing && !isDestroyed)switchToCompatibleStream(exo)
+                    }
+                }
+            }
             override fun onPlayerError(error:PlaybackException) {
                 if (player !== exo || exo.currentMediaItem?.mediaId != itemId || !playbackReadyForActions) return
                 Log.w("VelarisPlayback","Player error ${error.errorCodeName}",error)
@@ -650,19 +671,45 @@ class PlayerActivity : Activity() {
                     error.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                 // A real decoder/HTTP error can still require the original
                 // H.264/AAC compatibility fallback. Routine seeks never do.
-                if(!triedCompatibleFallback && retriable) {
-                    triedCompatibleFallback=true
-                    manualSeekStartedAt=null
-                    val ticks=TvPlaybackRecoveryPolicy.ticks(playbackCheckpoint.resumeMs)
-                    android.widget.Toast.makeText(this@PlayerActivity,"Versuche kompatiblen H.264/AAC-Stream …",android.widget.Toast.LENGTH_SHORT).show()
-                    preparePlayback(exo,itemId,ticks,forceCompatible=true,playWhenReady=exo.playWhenReady)
-                } else {
+                if(seekableStreamActive && !triedCompatibleFallback && !firstFrameLogged) {
+                    // The optional seekable stream never started. The direct
+                    // source it replaced was already playing; return to it.
+                    returnToDirectStream(exo)
+                } else if(!triedCompatibleFallback && retriable) switchToCompatibleStream(exo)
+                else {
                     playbackFailed = true
+                    val network=error.errorCode in 2000..2999 &&
+                        error.errorCode!=PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
                     showPlaybackError("Playerfehler: ${error.errorCodeName}. "+
-                        "Prüfe in Jellyfin, ob Transcoding für deinen Benutzer erlaubt ist.")
+                        (if(network)"Prüfe die Verbindung zu deinem Jellyfin-Server."
+                        else "Prüfe in Jellyfin, ob Transcoding für deinen Benutzer erlaubt ist."),keepStream=network)
                 }
             }
         })
+    }
+
+    private fun switchToCompatibleStream(exo:ExoPlayer) {
+        triedCompatibleFallback=true
+        seekableStreamActive=false
+        android.widget.Toast.makeText(this,"Versuche kompatiblen H.264/AAC-Stream …",android.widget.Toast.LENGTH_SHORT).show()
+        preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(playbackCheckpoint.resumeMs),
+            forceCompatible=true,playWhenReady=exo.playWhenReady)
+    }
+
+    /** triedSeekableFallback stays set, so this cannot alternate between the
+     * direct source and a server stream that does not work. */
+    private fun returnToDirectStream(exo:ExoPlayer) {
+        seekableStreamActive=false
+        android.widget.Toast.makeText(this,"Der Server kann diesen Titel nicht spulbar bereitstellen.",android.widget.Toast.LENGTH_LONG).show()
+        preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(playbackCheckpoint.resumeMs),
+            playWhenReady=exo.playWhenReady)
+    }
+
+    /** A paused title may still let the TV enter its screensaver. */
+    private fun updateKeepScreenOn() {
+        val exo=player
+        playerViewRef?.keepScreenOn=exo!=null && exo.playWhenReady && !playbackFailed &&
+            (exo.playbackState==Player.STATE_READY || exo.playbackState==Player.STATE_BUFFERING)
     }
 
     private fun logPosition(exo:ExoPlayer,event:String) {
@@ -683,16 +730,44 @@ class PlayerActivity : Activity() {
 
     /** Restore the server-stream route available in 5.0.0 only when a finite
      * Direct Play source cannot actually seek. Prefer stream copy; never
-     * restart a normal buffering/seek operation. One attempt per item. */
-    private fun requestSeekableStream(exo:ExoPlayer,targetMs:Long,reason:String):Boolean {
+     * restart a normal buffering/seek operation. One attempt per item.
+     *
+     * The running source keeps playing until the server has actually offered
+     * a replacement: a refused stream must not stop a title that plays.
+     * targetMs is null when the user has not asked for a position. */
+    private fun requestSeekableStream(exo:ExoPlayer,targetMs:Long?,reason:String):Boolean {
+        if(seekableNegotiating) {
+            if(targetMs!=null)seekableTargetMs=targetMs
+            return true
+        }
         if(!canRequestSeekableStream(exo))return false
+        val source=activePlayback ?: return false
         triedSeekableFallback=true
-        val duration=activePlayback?.runtimeMs ?: exo.duration
-        val target=if(duration>0L)targetMs.coerceIn(0L,duration) else targetMs.coerceAtLeast(0L)
-        logPosition(exo,"Requesting seekable server stream ($reason), requestedMs=$target")
-        val play=exo.playWhenReady
-        preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(target),forceSeekable=true,playWhenReady=play,
-            preferredSourceId=activePlayback?.sourceId)
+        seekableNegotiating=true
+        seekableTargetMs=targetMs
+        logPosition(exo,"Requesting seekable server stream ($reason), requestedMs=$targetMs")
+        val id=itemId
+        val request=playbackRequestSerial
+        io.execute {
+            val result=runCatching{resolvePlaybackUrl(id,forceSeekable=true,preferredSourceId=source.sourceId)}
+            runOnUiThread {
+                if(isFinishing||isDestroyed||player!==exo||itemId!=id||request!=playbackRequestSerial)return@runOnUiThread
+                val explicit=seekableTargetMs
+                seekableNegotiating=false
+                seekableTargetMs=null
+                result.onSuccess{ negotiated ->
+                    val wanted=(explicit ?: playbackCheckpoint.pendingMs ?: exo.currentPosition).coerceAtLeast(0L)
+                    val duration=source.runtimeMs ?: exo.duration
+                    seekableStreamActive=true
+                    preparePlayback(exo,id,TvPlaybackRecoveryPolicy.ticks(if(duration>0L)wanted.coerceAtMost(duration) else wanted),
+                        forceSeekable=true,playWhenReady=exo.playWhenReady,negotiated=negotiated)
+                }.onFailure{ err ->
+                    Log.w("VelarisPlayback","No seekable server stream; keeping the running source",err)
+                    if(explicit!=null || playbackCheckpoint.pendingMs!=null)
+                        android.widget.Toast.makeText(this,"Der Server kann diesen Titel nicht spulbar bereitstellen.",android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         return true
     }
 
@@ -708,8 +783,8 @@ class PlayerActivity : Activity() {
         if (ready && exo.playbackState==Player.STATE_READY && !exo.isCurrentMediaItemSeekable &&
             canRequestSeekableStream(exo)) {
             val since=nonSeekableReadySince ?: elapsed().also{nonSeekableReadySince=it}
-            if(elapsed()-since>=1250L && requestSeekableStream(exo,playbackCheckpoint.pendingMs ?: exo.currentPosition,
-                    "nonseekable ready timeline")) return
+            if(elapsed()-since>=1250L && requestSeekableStream(exo,null,"nonseekable ready timeline"))
+                nonSeekableReadySince=null
         } else nonSeekableReadySince=null
         // A native READY notification is enough to complete transport
         // timing. Checkpoint rejection must not block playback or UI.
@@ -739,19 +814,26 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun showPlaybackError(message:String) {
+    /** keepStream: a connection problem says nothing about the stream, so a
+     * retry reopens the same one instead of repeating every fallback. */
+    private fun showPlaybackError(message:String,keepStream:Boolean=false) {
         if(isFinishing||isDestroyed||errorDialog?.isShowing==true)return
         errorDialog=AlertDialog.Builder(this).setTitle("Wiedergabe fehlgeschlagen")
             .setMessage(message)
             .setPositiveButton("Erneut versuchen"){_,_->
-                triedCompatibleFallback=false
-                triedSeekableFallback=false
+                if(!keepStream) {
+                    triedCompatibleFallback=false
+                    seekableStreamActive=false
+                }
                 player?.let{
                     val target = playbackCheckpoint.resumeMs
-                    preparePlayback(it,itemId,TvPlaybackRecoveryPolicy.ticks(target))
+                    preparePlayback(it,itemId,TvPlaybackRecoveryPolicy.ticks(target),
+                        forceCompatible=triedCompatibleFallback,forceSeekable=seekableStreamActive)
                 }
             }
             .setNegativeButton("Schließen"){_,_->finish()}
+            // Back would otherwise leave a black screen without a player.
+            .setOnCancelListener{finish()}
             .show()
     }
 
@@ -771,7 +853,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun preparePlayback(exo:ExoPlayer,id:String,resumeTicks:Long,forceCompatible:Boolean=false,
-                                refreshResume:Boolean=false,playWhenReady:Boolean=true,forceSeekable:Boolean=false,preferredSourceId:String?=null) {
+                                refreshResume:Boolean=false,playWhenReady:Boolean=true,forceSeekable:Boolean=false,negotiated:TvNegotiatedPlayback?=null) {
         reportStoppedOnce()
         playbackReadyForActions = false
         sessionStarted = false
@@ -783,6 +865,11 @@ class PlayerActivity : Activity() {
         availableTracks=null
         playbackCheckpoint.prepare(id,TvPlaybackRecoveryPolicy.ms(resumeTicks),elapsed())
         exo.stop()
+        // Set now, not after negotiation: Pause must also work while loading.
+        exo.playWhenReady=playWhenReady
+        seekableNegotiating=false
+        seekableTargetMs=null
+        autoSkipGate.reset()
         prepareStartedAt=android.os.SystemClock.elapsedRealtime()
         firstFrameLogged=false
         nonSeekableReadySince=null
@@ -805,24 +892,24 @@ class PlayerActivity : Activity() {
                 resumeTicks,parsePlayedAt(intent.getStringExtra("resumeAt").takeIf{intent.getStringExtra("itemId")==id}),readFreshResume(id),
                 TvPlaybackReporter.pending(applicationContext,preloadAccount(),id),System.currentTimeMillis())
                 else resumeTicks
-            val result=runCatching { resolvePlaybackUrl(id, forceCompatible, forceSeekable, preferredSourceId) }
+            val result=runCatching { negotiated ?: resolvePlaybackUrl(id, forceCompatible, forceSeekable) }
             runOnUiThread {
                 if(isFinishing||isDestroyed||player!==exo||request!=playbackRequestSerial)return@runOnUiThread
                 playbackCheckpoint.prepare(id,TvPlaybackRecoveryPolicy.ms(selectedTicks),elapsed())
-                result.onSuccess { negotiated ->
+                result.onSuccess { playback ->
                     val requestedMs=TvPlaybackRecoveryPolicy.ms(selectedTicks)
-                    val runtimeMs=negotiated.runtimeMs
+                    val runtimeMs=playback.runtimeMs
                     val resolvedMs=if(runtimeMs!=null && (requestedMs>runtimeMs || refreshResume && requestedMs>=runtimeMs))
                         (runtimeMs-15_000L).coerceAtLeast(0L) else requestedMs
                     if(resolvedMs!=requestedMs)android.widget.Toast.makeText(this,"Gespeicherte Position lag außerhalb der Laufzeit.",android.widget.Toast.LENGTH_SHORT).show()
                     playbackCheckpoint.prepare(id,resolvedMs,elapsed())
-                    activePlayback = negotiated
-                    lastPlaybackLabel = if (negotiated.method == "DirectPlay") "Direct Play" else if(forceSeekable && !forceCompatible) "Server-Stream (HLS)" else "Transcoding (H.264/AAC)"
-                    Log.i("VelarisPlayback","Prepared source method=${negotiated.method} targetMs=$resolvedMs runtimeMs=$runtimeMs seekableFallback=$forceSeekable compatibleFallback=$forceCompatible")
-                    lastMediaInfo = negotiated.mediaInfo
-                    val url = negotiated.url
-                    val sourceId = negotiated.sourceId
-                    val direct = negotiated.method == "DirectPlay"
+                    activePlayback = playback
+                    lastPlaybackLabel = if (playback.method == "DirectPlay") "Direct Play" else if(forceSeekable && !forceCompatible) "Server-Stream (HLS)" else "Transcoding (H.264/AAC)"
+                    Log.i("VelarisPlayback","Prepared source method=${playback.method} targetMs=$resolvedMs runtimeMs=$runtimeMs seekableFallback=$forceSeekable compatibleFallback=$forceCompatible")
+                    lastMediaInfo = playback.mediaInfo
+                    val url = playback.url
+                    val sourceId = playback.sourceId
+                    val direct = playback.method == "DirectPlay"
                     // Chapters must belong to the selected media source, not a
                     // possibly different edition sharing the library entry.
                     loadCreditChapters(id, sourceId, request)
@@ -844,12 +931,13 @@ class PlayerActivity : Activity() {
                     if(resolvedMs>0L)exo.seekTo(resolvedMs)
                     playbackReadyForActions = true
                     exo.prepare()
-                    exo.playWhenReady=playWhenReady
                 }.onFailure { err ->
                     Log.w("VelarisPlayback","Unable to resolve playback stream",err)
-                    showPlaybackError("Jellyfin konnte keinen kompatiblen Videostream bereitstellen. "+
+                    val network=err is java.io.IOException
+                    if(forceSeekable && !forceCompatible && !network)returnToDirectStream(exo)
+                    else showPlaybackError("Jellyfin konnte keinen kompatiblen Videostream bereitstellen. "+
                         (err.message?:"Unbekannter Serverfehler")+
-                        "\nPrüfe die Jellyfin-Transcoding-Berechtigung und FFmpeg.")
+                        "\nPrüfe die Jellyfin-Transcoding-Berechtigung und FFmpeg.",keepStream=network)
                 }
             }
         }
@@ -871,11 +959,14 @@ class PlayerActivity : Activity() {
         playbackReadyForActions = false
         hideEpisodeActions()
         exo.stop()
+        // Play during loading must not restart the previous episode.
+        exo.clearMediaItems()
         itemId = target
         stoppedReported = false
         sessionStarted = false
         triedCompatibleFallback = false
         triedSeekableFallback = false
+        seekableStreamActive = false
         loadFollowingEpisodeAndPlay(exo,target,refreshResume)
     }
 
@@ -970,8 +1061,12 @@ class PlayerActivity : Activity() {
         if (pendingCreditTarget?.let {
                 position >= it || android.os.SystemClock.elapsedRealtime() - creditSeekStartedAt > 2500L
             } == true) pendingCreditTarget = null
+        // Automatic skips follow confirmed playback only, and never undo a
+        // deliberate jump back into an intro. The skip button stays available.
+        autoSkipGate.onPosition(active.values)
         val auto = active.values.filter { segment ->
-            segment.kind.autoPref?.let { prefs.getBoolean(it, false) } == true &&
+            playbackCheckpoint.pendingMs == null && autoSkipGate.allows(segment) &&
+                segment.kind.autoPref?.let { prefs.getBoolean(it, false) } == true &&
                 allowSegmentSkip(exo, segment, decision)
         }.maxByOrNull { it.endMs }
         if (seekable && auto != null && auto != lastSkippedSegment) {
@@ -1342,7 +1437,7 @@ class PlayerActivity : Activity() {
                 timelineFocusRequested = false
             }
             when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player?.isPlaying == true) player?.pause() else player?.play(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player?.playWhenReady == true) player?.pause() else player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { player?.play(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { player?.pause(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { jumpPlayback(true); return true }
@@ -1368,7 +1463,8 @@ class PlayerActivity : Activity() {
             "Hoch · 12 Mbit/s","Maximum · 20 Mbit/s")
         val current=getSharedPreferences("velaris_tv",MODE_PRIVATE).getInt("max_video_bitrate",8_000_000)
         val selected=values.indexOf(current).coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("Streamingqualität")
+        if(qualityDialog?.isShowing==true)return
+        qualityDialog=AlertDialog.Builder(this).setTitle("Streamingqualität")
             .setSingleChoiceItems(labels,selected) { dialog,index ->
                 if(player!==currentPlayer || itemId!=selectedId){dialog.dismiss();return@setSingleChoiceItems}
                 getSharedPreferences("velaris_tv",MODE_PRIVATE).edit()
@@ -1380,8 +1476,7 @@ class PlayerActivity : Activity() {
                     val position=TvPlaybackRecoveryPolicy.ticks(
                         if(hasReadyPlayback(exo))exo.currentPosition else playbackCheckpoint.resumeMs)
                     triedCompatibleFallback=false
-                    triedSeekableFallback=false
-                    preparePlayback(exo,itemId,position,playWhenReady=exo.playWhenReady)
+                    preparePlayback(exo,itemId,position,playWhenReady=exo.playWhenReady,forceSeekable=seekableStreamActive)
                 }
             }.setNegativeButton("Abbrechen",null).show()
     }
@@ -1493,11 +1588,12 @@ class PlayerActivity : Activity() {
         outState.putString("active_next_id",nextItemId)
         outState.putBoolean("active_play",player?.playWhenReady ?: releasedPlayWhenReady)
         outState.putBoolean("active_compatible",triedCompatibleFallback)
-        outState.putBoolean("active_seekable",triedSeekableFallback)
+        outState.putBoolean("active_seekable",seekableStreamActive)
+        outState.putBoolean("active_seekable_tried",triedSeekableFallback)
     }
 
     override fun onStop() {
-        trackDialog?.dismiss();episodeDialog?.dismiss();errorDialog?.dismiss()
+        trackDialog?.dismiss();episodeDialog?.dismiss();errorDialog?.dismiss();qualityDialog?.dismiss()
         TvPlaybackPreloader.invalidate(this)
         introUiHandler.removeCallbacks(introUiTick)
         scrubPositionMs = null
@@ -1506,6 +1602,7 @@ class PlayerActivity : Activity() {
         if(p!=null) { releasedPositionMs=playbackCheckpoint.resumeMs; releasedPlayWhenReady=p.playWhenReady; shouldResumeAfterStop=!isFinishing }
         playbackReadyForActions = false
         hideEpisodeActions()
+        playerViewRef?.keepScreenOn=false
         playerViewRef?.player=null
         player=null
         p?.release()
@@ -1519,7 +1616,7 @@ class PlayerActivity : Activity() {
             player=exo;playerViewRef?.player=exo
             attachPlayerListener(exo)
             stoppedReported=false; sessionStarted=false; shouldResumeAfterStop=false
-            preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(releasedPositionMs),forceCompatible=triedCompatibleFallback,playWhenReady=releasedPlayWhenReady,forceSeekable=triedSeekableFallback)
+            preparePlayback(exo,itemId,TvPlaybackRecoveryPolicy.ticks(releasedPositionMs),forceCompatible=triedCompatibleFallback,playWhenReady=releasedPlayWhenReady,forceSeekable=seekableStreamActive)
             introUiHandler.removeCallbacks(introUiTick)
             introUiHandler.post(introUiTick)
         }

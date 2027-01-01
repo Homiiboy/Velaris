@@ -155,6 +155,31 @@ class TvPlaybackRecoveryPolicyTest {
         assertTrue(g.acceptSample(120_100,true,601_250))
         assertEquals(120_100L,g.confirmedMs)
     }
+    @Test fun watchedPlaybackEventuallyReplacesAnUnreachableTarget() {
+        val g=TvPlaybackCheckpoint()
+        g.prepare("episode1",90_000,0)
+        // Paused at the wrong position for minutes: nothing is concluded.
+        for(t in 0L..300_000L step 250L)assertFalse(g.acceptSample(0,true,t,false))
+        var now=300_250L
+        var position=0L
+        while(!g.acceptSample(position,true,now,true)) {
+            assertEquals(90_000L,g.resumeMs)
+            assertTrue("Progress would be withheld forever",position<=31_000L)
+            now+=250L;position+=250L
+        }
+        assertTrue("Protection ended too early",position>=29_000L)
+        assertEquals(position,g.confirmedMs)
+        assertEquals(position,g.resumeMs)
+        assertTrue(g.acceptSample(position+250L,true,now+250L,true))
+    }
+    @Test fun newSeekRestartsTheProtectionWindow() {
+        val g=TvPlaybackCheckpoint()
+        g.prepare("episode1",90_000,0)
+        for(t in 0L..25_000L step 250L)assertFalse(g.acceptSample(t,true,t,true))
+        g.request(200_000,25_100)
+        for(t in 25_250L..50_000L step 250L)assertFalse(g.acceptSample(t,true,t,true))
+        assertEquals(200_000L,g.resumeMs)
+    }
     @Test fun unconfirmedSeekPreservesConfirmedProgressOnStop() {
         val g=TvPlaybackCheckpoint()
         g.prepare("episode",40_000,0)
