@@ -110,6 +110,9 @@ internal object TvLayoutPolicy {
         maxOf(minimumPx,kotlin.math.ceil(textWidthPx.coerceAtLeast(0f)).toInt()+paddingPx.coerceAtLeast(0))
     fun heroCopyWidth(width:Int, inset:Int=52, preferred:Int=750):Int =
         minOf(preferred, (width-2*inset).coerceAtLeast(1))
+    /** Fixed text lines grow with the system font; smaller fonts keep the base size. */
+    fun textExtraDp(lineDp:Int,fontScale:Float):Int =
+        kotlin.math.ceil(lineDp*(fontScale.coerceIn(1f,2f)-1f)).toInt()
     fun searchLeftWidth(width:Int):Int = (width*.44f).toInt().coerceIn(250,500)
         .coerceAtMost((width-200).coerceAtLeast(1))
     fun searchFilterColumns(leftWidth:Int):Int = if(leftWidth<465)2 else 4

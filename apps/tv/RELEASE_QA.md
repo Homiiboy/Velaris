@@ -31,6 +31,10 @@
 - Diagnostik protokolliert erste Videoframe-Position, Ziel, Dauer, Playerzustand, Timeline-/Seek-Command-Fähigkeit und Grund des begrenzten Fallbacks ohne URL/Token. Kein Rückgriff auf Transcoding bei normalem Puffern.
 - Physische TV-Abnahme mit der konkret betroffenen MP4-Episode bleibt erforderlich.
 
+## Automatische Prüfung aller Menüs
+
+`TvUiAuditTest` öffnet im Emulator Profilauswahl, Startseite, Bibliotheken, Sammlungen, Detailseiten, Suche, alle Einstellungen und die Anmeldung mit langen Titeln, scrollt durch jede Seite und meldet abgeschnittene Texte, Elemente außerhalb des Bildschirms und Überlappungen. Die Funde stehen als Fehlermeldung direkt am Pull Request und in `build/release-ui/ui-audit.txt`.
+
 ## Player-Engine (6.2.3)
 
 - Gegenstand der Rückkehr zur Wiedergabe-Engine aus 5.0.0: Standard-LoadControl, native Seek- und Resume-Reihenfolge; die UI aus 6.2.2 bleibt.

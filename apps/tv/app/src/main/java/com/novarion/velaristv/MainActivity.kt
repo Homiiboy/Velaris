@@ -358,6 +358,22 @@ class MainActivity : Activity() {
         }
     }
 
+    /** One look for all text fields, with a clearly visible remote focus. */
+    private fun styleTvInput(field:EditText) {
+        fun surface(focused:Boolean)=GradientDrawable().apply {
+            setColor(VelarisDesign.color("surfaceAlt",0xFF202026.toInt()))
+            cornerRadius=dp(12).toFloat()
+            setStroke(dp(if(focused)2 else 1),if(focused)Color.WHITE else VelarisDesign.color("border",0x40FFFFFF))
+        }
+        field.textSize=18f
+        field.includeFontPadding=false
+        field.setTextColor(Color.WHITE)
+        field.setHintTextColor(VelarisDesign.color("muted",Color.LTGRAY))
+        field.background=surface(false)
+        field.setPadding(dp(18),0,dp(18),0)
+        field.setOnFocusChangeListener{_,focused->field.background=surface(focused)}
+    }
+
     private fun configureTvInput(field:EditText,next:View,done:Boolean=false) {
         field.imeOptions=if(done) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
         field.setOnEditorActionListener { _,action,event->
@@ -379,9 +395,9 @@ class MainActivity : Activity() {
     private fun showServer() {
         val input = EditText(this).apply {
             hint = VelarisDesign.defaultServerUrl()
-            setText(server.ifBlank { VelarisDesign.defaultServerUrl() });setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY); textSize = 18f; setSingleLine()
+            setText(server.ifBlank { VelarisDesign.defaultServerUrl() }); setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            styleTvInput(this)
         }
         val root = setupPage("Velaris verbinden", "Adresse deines Jellyfin-Servers", input)
         val connectButton=button("Verbinden") {
@@ -398,10 +414,11 @@ class MainActivity : Activity() {
     }
 
     private fun showLogin() {
-        val user = EditText(this).apply { hint="Benutzername"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setSingleLine() }
+        val user = EditText(this).apply { hint="Benutzername"; setSingleLine(); styleTvInput(this) }
         val pass = EditText(this).apply {
-            hint="Passwort"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); setSingleLine()
+            hint="Passwort"; setSingleLine()
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            styleTvInput(this)
         }
         val root = setupPage("Willkommen bei Velaris", "Mit deinem Jellyfin-Konto anmelden", user)
         root.addView(pass, params(formWidth(600), 62, 12))
@@ -583,7 +600,7 @@ class MainActivity : Activity() {
     }
 
     /** A single pulsing placeholder scene with automatically cancelled animation. */
-    private fun premiumLoadingScene(home:Boolean=false):LinearLayout {
+    private fun premiumLoadingScene(home:Boolean=false,heroOnly:Boolean=false):LinearLayout {
         val shell=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(if(home)dp(52)else 0,dp(18),dp(48),dp(34))
@@ -597,17 +614,18 @@ class MainActivity : Activity() {
             }
             layoutParams=LinearLayout.LayoutParams(if(w<0)w else dp(w),dp(h))
         }
-        shell.addView(bar(if(home)-1 else 370,if(home)330 else 30))
+        // heroOnly fills exactly the hero slot; the rows below have their own skeletons.
+        shell.addView(bar(if(home)-1 else 370,if(heroOnly)(heroHeight()-87).coerceAtLeast(80) else if(home)330 else 30))
         shell.addView(bar(230,15),LinearLayout.LayoutParams(dp(230),dp(15)).apply{
             topMargin=dp(20)
         })
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-        repeat(5){
+        if(!heroOnly)repeat(5){
             row.addView(bar(140,203),LinearLayout.LayoutParams(0,dp(203),1f).apply{
                 marginEnd=dp(12)
             })
         }
-        shell.addView(row,LinearLayout.LayoutParams(-1,dp(203)).apply{topMargin=dp(25)})
+        if(!heroOnly)shell.addView(row,LinearLayout.LayoutParams(-1,dp(203)).apply{topMargin=dp(25)})
         val pulse=android.animation.ValueAnimator.ofFloat(0.55f,0.95f).apply {
             duration=850
             repeatCount=android.animation.ValueAnimator.INFINITE
@@ -693,7 +711,7 @@ class MainActivity : Activity() {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(sectionTitle(homeRowKeys().firstOrNull { it.first == key }?.second.orEmpty()))
         val normalWidth = TvLayoutPolicy.normalRailCardWidth(viewportWidth()).coerceAtLeast(80)
-        val height = when(key) { "resume" -> 343; "topTen" -> 332; else -> ((normalWidth-8)*3)/2 + 132 }
+        val height = when(key) { "resume" -> 343+textExtra(85); "topTen" -> 332; else -> ((normalWidth-8)*3)/2 + 132 + textExtra(33) }
         val tileW = when(key) { "resume" -> 310; "topTen" -> 160; else -> normalWidth-8 }
         val tileH = when(key) { "resume" -> 174; "topTen" -> 234; else -> (tileW*3)/2 }
         addView(LinearLayout(this@MainActivity).apply {
@@ -725,7 +743,7 @@ class MainActivity : Activity() {
         val failed = mutableSetOf<String>()
         val rendered = mutableSetOf<String>()
         val slots = linkedMapOf<String,LinearLayout>()
-        val loading = premiumLoadingScene(home=true)
+        val loading = premiumLoadingScene(home=true,heroOnly=true)
         val heroSlot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false }
         val footer = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         var heroReady = false
@@ -1037,13 +1055,13 @@ class MainActivity : Activity() {
      * when scrolling through a page and lighter again at the top. */
     private fun updateTvHeaderAtmosphere(header:View,scrolled:Boolean) {
         val top=header as? LinearLayout ?: return
-        val flag=if(scrolled)1 else 0
-        if(top.tag==flag)return
-        top.tag=flag
+        // Only the background changes. Different paddings would resize the
+        // category strip and move every tab while the page is scrolling.
+        if(top.isActivated==scrolled)return
+        top.isActivated=scrolled
         top.background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            if(scrolled)intArrayOf(0xFA08080D.toInt(),0xE408080D.toInt(),0xB008080D.toInt())
+            if(scrolled)intArrayOf(VelarisDesign.alpha("background",0xFA),VelarisDesign.alpha("background",0xE4),VelarisDesign.alpha("background",0xB0))
             else intArrayOf(VelarisDesign.alpha("background",0xE6),VelarisDesign.alpha("background",0x99),VelarisDesign.alpha("background",0x00)))
-        top.setPadding(dp(48),dp(if(scrolled)10 else 16),dp(48),dp(if(scrolled)6 else 8))
     }
 
     /** Identical cinematic shading for home, movie and series backdrops. */
@@ -1051,12 +1069,12 @@ class MainActivity : Activity() {
         hero.addView(View(this).apply {
             isFocusable=false
             background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFB08080D.toInt(),0xE608080D.toInt(),0xA008080D.toInt(),0x1208080D))
+                intArrayOf(VelarisDesign.alpha("background",0xFB),VelarisDesign.alpha("background",0xE6),VelarisDesign.alpha("background",0xA0),VelarisDesign.alpha("background",0x12)))
         },FrameLayout.LayoutParams(-1,-1))
         hero.addView(View(this).apply {
             isFocusable=false
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x0008080D,0x3008080D,0xF008080D.toInt()))
+                intArrayOf(VelarisDesign.alpha("background",0),VelarisDesign.alpha("background",0x30),VelarisDesign.alpha("background",0xF0)))
         },FrameLayout.LayoutParams(-1,dp(320),Gravity.BOTTOM))
     }
 
@@ -1100,7 +1118,7 @@ class MainActivity : Activity() {
 
         val hero=FrameLayout(this).apply {
             minimumHeight=dp(heroHeight())
-            setBackgroundColor(Color.rgb(12,12,18))
+            setBackgroundColor(VelarisDesign.color("background",0xFF0C0C12.toInt()))
         }
         val image=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
         hero.addView(image, FrameLayout.LayoutParams(-1,-1))
@@ -1139,7 +1157,7 @@ class MainActivity : Activity() {
         }
         if(overview.isNotBlank()) info.addView(TextView(this).apply {
             text=overview;textSize=17f;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()))
-            maxLines=if(heroHeight()<520)2 else 3;ellipsize=android.text.TextUtils.TruncateAt.END;setLineSpacing(dp(2).toFloat(),1.06f)
+            maxLines=if(heroHeight()<480)1 else if(heroHeight()<520)2 else 3;ellipsize=android.text.TextUtils.TruncateAt.END;setLineSpacing(dp(2).toFloat(),1.06f)
             setPadding(0,dp(12),0,0)
         },LinearLayout.LayoutParams(heroCopyWidth(650),-2))
 
@@ -1309,7 +1327,7 @@ class MainActivity : Activity() {
         homeRoot?.addView(sectionTitle(VelarisDesign.homeRow("resume","Weiterschauen")))
         val valid=visible.filter{it.optString("Id").isNotBlank()}
         if(valid.isEmpty())return
-        homeRoot?.addView(virtualMediaRail(valid,326,280,16,343,34) { _,item ->
+        homeRoot?.addView(virtualMediaRail(valid,326,280+textExtra(85),16,343+textExtra(85),34) { _,item ->
             val id=item.optString("Id")
             val progressTicks=item.optJSONObject("UserData")?.optLong("PlaybackPositionTicks",0L)?:0L
             val total=item.optLong("RunTimeTicks",0L)
@@ -1377,7 +1395,7 @@ class MainActivity : Activity() {
                 typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
                 setPadding(dp(4),dp(8),0,0)
                 ellipsize=android.text.TextUtils.TruncateAt.END
-            },LinearLayout.LayoutParams(dp(310),dp(34)))
+            },LinearLayout.LayoutParams(dp(310),dp(34+textExtra(34))))
             val episode=item.optInt("IndexNumber",0)
             val season=item.optInt("ParentIndexNumber",0)
             val series=if(item.optString("Type")=="Episode")
@@ -1385,14 +1403,14 @@ class MainActivity : Activity() {
             val episodeCode=if(episode>0)"S$season:E$episode" else null
             val description=listOfNotNull(series,episodeCode).joinToString("   ·   ")
             if(description.isNotBlank())card.addView(TextView(this).apply{
-                text=description;textSize=13f;maxLines=1;setTextColor(VelarisDesign.color("muted",0xFFD5D0E3.toInt()))
+                text=description;textSize=13f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(VelarisDesign.color("muted",0xFFD5D0E3.toInt()))
                 setPadding(dp(4),0,0,0)
-            },LinearLayout.LayoutParams(dp(310),dp(26)))
+            },LinearLayout.LayoutParams(dp(310),dp(26+textExtra(26))))
             if(remaining!=null)card.addView(TextView(this).apply{
                 text="Noch $remaining Min.";textSize=13f
                 typeface=Typeface.DEFAULT_BOLD;setTextColor(VelarisDesign.color("focus",0xFFDCCFFF.toInt()))
                 setPadding(dp(4),0,0,0)
-            },LinearLayout.LayoutParams(dp(310),dp(25)))
+            },LinearLayout.LayoutParams(dp(310),dp(25+textExtra(25))))
             preloadOnFocus(card,id,progressTicks)
         })
     }
@@ -1516,7 +1534,11 @@ class MainActivity : Activity() {
                 tag="velaris_media_${item.optString("Id")}"
             }
             wrap.addView(TextView(this).apply {
-                text="${index+1}";textSize=137f
+                text="${index+1}";maxLines=1
+                // The number fills a fixed area, so it must not follow the font
+                // scale. "10" needs narrower digits to stay left of the poster.
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,if(index>=9)88f else 137f)
+                if(index>=9)letterSpacing=-0.12f
                 includeFontPadding=false
                 typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
                 setTextColor(VelarisDesign.color("onAccent",0xFF0B1017.toInt()))
@@ -1608,7 +1630,7 @@ class MainActivity : Activity() {
         val cardWidth=TvLayoutPolicy.normalRailCardWidth(screenWidthDp).coerceAtLeast(80)
         val posterWidth=cardWidth-8
         val posterHeight=(posterWidth*3)/2
-        val rowHeight=posterHeight+84
+        val rowHeight=posterHeight+84+textExtra(33)
         val valid=data.filter{it.optString("Id").isNotBlank()}
         homeRoot?.addView(virtualMediaRail(valid,cardWidth,rowHeight,cardGap,rowHeight+48,26) { _,item ->
             val id=item.optString("Id")
@@ -1639,7 +1661,7 @@ class MainActivity : Activity() {
                 maxLines=1
                 ellipsize=android.text.TextUtils.TruncateAt.END
                 setPadding(dp(2),dp(9),dp(2),0)
-            },LinearLayout.LayoutParams(dp(posterWidth),dp(33)))
+            },LinearLayout.LayoutParams(dp(posterWidth),dp(33+textExtra(33))))
             card
         })
     }
@@ -1655,7 +1677,7 @@ class MainActivity : Activity() {
         val gridCardWidth=TvLayoutPolicy.gridCardWidth(viewportWidth())
         val gridPosterWidth=(gridCardWidth-16).coerceAtLeast(1)
         val gridPosterHeight=(gridPosterWidth*276/196).coerceAtLeast(1)
-        val gridCardHeight=gridPosterHeight+50
+        val gridCardHeight=gridPosterHeight+50+textExtra(30)
         val pageSize=columns*20
         val pages=(data.size-1)/pageSize+1
         val requestedFocus=restoreMediaFocusId
@@ -1698,7 +1720,7 @@ class MainActivity : Activity() {
                             applyCardFocus(this,cover)
                         }
                         card.addView(cover,LinearLayout.LayoutParams(dp(gridPosterWidth),dp(gridPosterHeight)))
-                        card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(gridPosterWidth),dp(30)))
+                        card.addView(TextView(this).apply { text=item.optString("Name");textSize=15f;setTextColor(Color.WHITE);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(dp(4),dp(7),dp(4),0) },LinearLayout.LayoutParams(dp(gridPosterWidth),dp(30+textExtra(30))))
                         row.addView(card,LinearLayout.LayoutParams(dp(gridCardWidth),dp(gridCardHeight)).apply { marginEnd=dp(16);bottomMargin=dp(18) })
                     }
                 }
@@ -2138,9 +2160,7 @@ class MainActivity : Activity() {
             textSize=36f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD
         })
         val input=EditText(this).apply{
-            hint="Titel suchen…";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);textSize=20f;setSingleLine()
-            background=GradientDrawable().apply{setColor(VelarisDesign.color("surfaceAlt",0xFF202026.toInt()));cornerRadius=dp(10).toFloat()}
-            setPadding(dp(18),0,dp(18),0)
+            hint="Titel suchen…";setSingleLine();styleTvInput(this)
             setOnEditorActionListener{_,_,_->val q=text.toString().trim();if(q.isNotBlank())search(q);true}
         }
         left.addView(input,LinearLayout.LayoutParams(-1,dp(64)).apply{topMargin=dp(24)})
@@ -3051,12 +3071,12 @@ class MainActivity : Activity() {
                         hero.addView(View(this).apply {
                             background=GradientDrawable(
                                 GradientDrawable.Orientation.LEFT_RIGHT,
-                                intArrayOf(0xD808080D.toInt(),0x4808080D,0x1808080D))
+                                intArrayOf(VelarisDesign.alpha("background",0xD8),VelarisDesign.alpha("background",0x48),VelarisDesign.alpha("background",0x18)))
                         },FrameLayout.LayoutParams(-1,-1))
                         hero.addView(View(this).apply {
                             background=GradientDrawable(
                                 GradientDrawable.Orientation.TOP_BOTTOM,
-                                intArrayOf(0x0808080D,0x0808080D,0xE808080D.toInt()))
+                                intArrayOf(VelarisDesign.alpha("background",0x08),VelarisDesign.alpha("background",0x08),VelarisDesign.alpha("background",0xE8)))
                         },FrameLayout.LayoutParams(-1,-1))
                         val info=LinearLayout(this).apply {
                             orientation=LinearLayout.VERTICAL
@@ -3198,8 +3218,10 @@ class MainActivity : Activity() {
         val rail=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(42),dp(46),dp(22),dp(34))
-            setBackgroundColor(0xEE0D0D14.toInt())
-            clipChildren=false;clipToPadding=false
+            setBackgroundColor(VelarisDesign.alpha("background",0xEE))
+            // Clip the scrolling list, otherwise profiles are drawn over the
+            // heading and the edit button as soon as the list scrolls.
+            clipChildren=true;clipToPadding=false
         }
         columns.addView(rail,LinearLayout.LayoutParams(dp(TvLayoutPolicy.profileRailWidth(viewportWidth())),-1))
         val hero=FrameLayout(this).apply {
@@ -3365,13 +3387,12 @@ class MainActivity : Activity() {
             textSize=16f;setTextColor(Color.LTGRAY)
         },params(-2,-2,14))
         val user=EditText(this).apply {
-            hint="Jellyfin-Benutzername";setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY);setSingleLine()
+            hint="Jellyfin-Benutzername";setSingleLine();styleTvInput(this)
         }
         val pass=EditText(this).apply {
-            hint="Passwort";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY)
-            setSingleLine()
+            hint="Passwort";setSingleLine()
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            styleTvInput(this)
         }
         root.addView(user,params(formWidth(520),62,22))
         root.addView(pass,params(formWidth(520),62,12))
@@ -3608,7 +3629,7 @@ class MainActivity : Activity() {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(22),0,dp(22),0);isFocusable=true;isClickable=true
         background=GradientDrawable().apply{setColor(VelarisDesign.color("surface",0xFF18181E.toInt()));cornerRadius=dp(12).toFloat()}
         addView(TextView(this@MainActivity).apply{text=icon;textSize=26f;setTextColor(Color.WHITE);gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(54),dp(54)))
-        addView(LinearLayout(this@MainActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,0,0);addView(TextView(this@MainActivity).apply{text=title;textSize=20f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD});addView(TextView(this@MainActivity).apply{text=sub;textSize=14f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.GRAY)})},LinearLayout.LayoutParams(0,-2,1f))
+        addView(LinearLayout(this@MainActivity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,0,0);addView(TextView(this@MainActivity).apply{text=title;textSize=20f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD});addView(TextView(this@MainActivity).apply{text=sub;textSize=14f;maxLines=if(resources.configuration.fontScale>1.1f)1 else 2;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(Color.GRAY)})},LinearLayout.LayoutParams(0,-2,1f))
         addView(glassArrow("right","Öffnen"){click()}.apply{isFocusable=false;isClickable=false},LinearLayout.LayoutParams(dp(40),dp(40)))
         stateListAnimator=null
         setOnClickListener{click()}
@@ -3673,9 +3694,9 @@ class MainActivity : Activity() {
                 setOnFocusChangeListener { _,focused -> style(focused) }
                 setOnClickListener { VelarisDesign.setPalette(this@MainActivity,key);showAppearanceSettings() }
             }
-            choices.addView(card,LinearLayout.LayoutParams(0,dp(118),1f).apply{marginEnd=dp(8)})
+            choices.addView(card,LinearLayout.LayoutParams(0,dp(118+textExtra(56)),1f).apply{marginEnd=dp(8)})
         }
-        root.addView(choices,LinearLayout.LayoutParams(-1,dp(118)).apply { bottomMargin=dp(16) })
+        root.addView(choices,LinearLayout.LayoutParams(-1,dp(118+textExtra(56))).apply { bottomMargin=dp(16) })
         root.addView(settingsCard("◉","Akzentfarbe individuell anpassen",VelarisDesign.accents[VelarisDesign.selectedAccent(this)]?.first ?: "Palette") {
             val options=VelarisDesign.accents.toList()
             val current=options.indexOfFirst { it.first==VelarisDesign.selectedAccent(this) }
@@ -3939,6 +3960,8 @@ class MainActivity : Activity() {
     private fun normalize(raw:String):String? { var v=raw.trim();if(v.isBlank())return null;if(!v.contains("://"))v="http://$v";val u=runCatching{Uri.parse(v)}.getOrNull()?:return null;return if(u.host.isNullOrBlank() || (u.scheme!="http" && u.scheme!="https"))null else v.trimEnd('/') }
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    /** Additional dp a fixed text line needs when Android enlarges the font. */
+    private fun textExtra(lineDp:Int)=TvLayoutPolicy.textExtraDp(lineDp,resources.configuration.fontScale)
     private fun viewportWidth()=resources.configuration.screenWidthDp.coerceAtLeast(1)
     private fun heroHeight()=TvLayoutPolicy.heroHeight(resources.configuration.screenHeightDp,resources.configuration.fontScale)
     private fun heroCopyWidth(preferred:Int,inset:Int=52)=dp(TvLayoutPolicy.heroCopyWidth(viewportWidth(),inset,preferred))

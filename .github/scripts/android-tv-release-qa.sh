@@ -13,11 +13,22 @@ adb shell settings put system screen_off_timeout 1800000
 test "$(adb shell settings get secure immersive_mode_confirmations | tr -d '\r')" = confirmed
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../apps/tv"
-adb shell rm -f /data/local/tmp/velaris-release-ui-*.png
+adb shell rm -f /data/local/tmp/velaris-release-ui-*.png /data/local/tmp/velaris-ui-audit.txt
 result=0
 gradle :app:connectedDebugAndroidTest --stacktrace || result=$?
 
 mkdir -p build/release-ui
+# Cut-off text and overlaps found by TvUiAuditTest, shown directly on the PR.
+audit=build/release-ui/ui-audit.txt
+if adb pull /data/local/tmp/velaris-ui-audit.txt "$audit"; then
+  if [[ "$(cat "$audit")" != OK ]]; then
+    printf '::error title=TV-UI %s (Schrift %s)::%s\n' "$1" "$2" \
+      "$(head -c 12000 "$audit" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
+  fi
+else
+  echo "::error title=TV-UI::Kein Ergebnis von TvUiAuditTest"
+  if [[ "$result" == 0 ]]; then result=1; fi
+fi
 for screen in login home header series season player timeline; do
   output="build/release-ui/$screen.png"
   # Gradle removes the app after connected tests; screenshots were copied by
