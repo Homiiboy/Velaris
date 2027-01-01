@@ -21,12 +21,23 @@ mkdir -p build/release-ui
 # Name the failed tests and their reason in the log, not only in the artifact.
 python3 - <<'PY'
 import glob
+import re
 import xml.etree.ElementTree as ET
+# What the player and the activity did, enough to explain a rare failure.
+relevant = re.compile(r"Velaris|PlayerActivity|ExoPlayer|PlaybackException|MediaCodecVideoRenderer|CodecException|Caused by|FATAL|ANR in")
 for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
     for case in ET.parse(path).iter("testcase"):
         for failure in case.findall("failure"):
             print("FAILED TEST", case.get("classname"), case.get("name"))
             print("\n".join((failure.text or "").splitlines()[:25]))
+            pattern = f"app/build/outputs/androidTest-results/**/logcat-{case.get('classname')}-{case.get('name')}.txt"
+            logs = glob.glob(pattern, recursive=True)
+            if not logs:
+                print("No device log found for this test")
+            for log in logs:
+                with open(log, errors="replace") as lines:
+                    print("DEVICE LOG", log)
+                    print("\n".join([line.rstrip()[:300] for line in lines if relevant.search(line)][-200:]))
 PY
 # Cut-off text and overlaps found by TvUiAuditTest, shown directly on the PR.
 audit=build/release-ui/ui-audit.txt

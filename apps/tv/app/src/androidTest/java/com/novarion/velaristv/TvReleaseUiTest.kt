@@ -91,6 +91,20 @@ class TvReleaseUiTest {
         fail(message)
     }
 
+    /** Name every request in the failure: one direct, one seekable and then a
+     * compatible request is a player error, a repeated one a restarted screen. */
+    private fun assertNegotiations(message:String,expected:Int,id:String) {
+        val seen=fixture.negotiations.filter{it.first==id}.map{JSONObject(it.second)}
+        val kinds=seen.map{
+            when {
+                it.getBoolean("EnableDirectPlay")->"direct"
+                it.getBoolean("AllowVideoStreamCopy")->"seekable"
+                else->"compatible"
+            }
+        }
+        assertEquals("$message $kinds",expected,seen.size)
+    }
+
     private fun bounds(view:View):Rect {
         val point=IntArray(2)
         view.getLocationInWindow(point)
@@ -430,7 +444,7 @@ class TvReleaseUiTest {
                 val exo=playerView(it).player!!
                 exo.isPlaying && exo.currentPosition in (before+10_000L)..(before+15_000L)
             }
-            assertEquals("Unconfirmed checkpoint initiated a new source",1,fixture.negotiations.count{it.first==id})
+            assertNegotiations("Unconfirmed checkpoint initiated a new source",1,id)
             assertFalse("Unconfirmed playback position was sent to Jellyfin",
                 fixture.reports.any{(_,ticks)->ticks in ((before+4_000L)*10_000L)..((before+16_000L)*10_000L)})
             scenario.onActivity{a->playerView(a).showController()}
@@ -457,7 +471,7 @@ class TvReleaseUiTest {
                 fixture.reports.any{(path,ticks)->path.endsWith("/Progress") &&
                     ticks in ((expected-1_000L)*10_000L)..((expected+4_000L)*10_000L)}
             }
-            assertEquals("Native jump renegotiated the playback session",1,fixture.negotiations.count{it.first==id})
+            assertNegotiations("Native jump renegotiated the playback session",1,id)
         }
     }
 
@@ -479,7 +493,7 @@ class TvReleaseUiTest {
             }
             assertTrue("Direct MP4 was not attempted",fixture.paths.any{it.contains("/$id/stream.mp4")})
             val requests=fixture.negotiations.filter{it.first==id}.map{JSONObject(it.second)}
-            assertEquals("Expected one direct and one server-stream negotiation",2,requests.size)
+            assertNegotiations("Expected one direct and one server-stream negotiation",2,id)
             assertTrue(requests.first().getBoolean("EnableDirectPlay"))
             assertFalse(requests.last().getBoolean("EnableDirectPlay"))
             assertEquals(id,requests.last().getString("MediaSourceId"))
@@ -500,7 +514,7 @@ class TvReleaseUiTest {
                 waitFor(scenario,"Fallback seek progress not confirmed"){
                     fixture.reports.any{(path,ticks)->path.endsWith("/Progress") && ticks in ((expected-1_000L)*10_000L)..((expected+4_000L)*10_000L)}
                 }
-                assertEquals("Routine seek renegotiated the stream",2,fixture.negotiations.count{it.first==id})
+                assertNegotiations("Routine seek renegotiated the stream",2,id)
             }
             assertFalse("Unconfirmed zero position was reported",fixture.reports.any{it.second<160_000_000L})
         }
@@ -525,7 +539,7 @@ class TvReleaseUiTest {
             dismissFullscreenTutorial()
             waitFor(scenario,"An error dialog covers working playback"){it.window.decorView.hasWindowFocus()}
             scenario.onActivity{assertTrue("Screen may sleep during playback",playerView(it).keepScreenOn)}
-            assertEquals("Fallback was requested repeatedly",2,fixture.negotiations.count{it.first==id})
+            assertNegotiations("Fallback was requested repeatedly",2,id)
             assertFalse("Unexpected stopped session",fixture.reports.any{it.first.endsWith("/Stopped")})
         }
     }
