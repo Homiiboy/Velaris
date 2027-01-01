@@ -66,7 +66,7 @@ export function MediaRow({ title, items, session, continueWatching=false, topTen
         data={topTen?items.slice(0,10):items} keyExtractor={item=>item.Id} initialNumToRender={4} maxToRenderPerBatch={4} windowSize={3}
         renderItem={({item,index})=>continueWatching
           ? <ContinueCard key={item.Id} item={item} session={session} onHide={onHide}/>
-          : topTen ? <View key={item.Id} style={styles.topTenCard}><Text style={[styles.rank,{textShadowColor:accentColor}]}>{index+1}</Text><MediaCard item={item} session={session} width={116} showFavorite={false}/></View>
+          : topTen ? <View key={item.Id} style={styles.topTenCard}><Text numberOfLines={1} allowFontScaling={false} style={[styles.rank,index>=9&&styles.rankWide,{textShadowColor:accentColor}]}>{index+1}</Text><MediaCard item={item} session={session} width={116} showFavorite={false}/></View>
           : <MediaCard item={item} session={session} />}/>
     </View>
   );
@@ -94,5 +94,7 @@ const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
   continueMeta:{color:colors.muted,fontSize:11,marginTop:4},
   remainingText:{color:'#DCCFFF',fontSize:11,fontWeight:'700',marginTop:4},
   topTenCard:{width:187,minHeight:218,flexDirection:'row',alignItems:'flex-start',paddingTop:2},
-  rank:{width:67,color:colors.background,fontSize:110,lineHeight:174,fontWeight:'900',letterSpacing:-9,textShadowColor:'rgba(255,255,255,0.95)',textShadowRadius:2,textShadowOffset:{width:0,height:0},marginRight:0}
+  rank:{width:67,color:colors.background,fontSize:110,lineHeight:174,fontWeight:'900',letterSpacing:-9,textShadowColor:'rgba(255,255,255,0.95)',textShadowRadius:2,textShadowOffset:{width:0,height:0},marginRight:0},
+  // Two digits do not fit the 67 px column at full size.
+  rankWide:{fontSize:62,letterSpacing:-5}
 });

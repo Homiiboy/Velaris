@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { getPrimaryImageUrl, setFavorite } from '@/services/jellyfin';
 import type { JellyfinItem, Session } from '@/types/jellyfin';
@@ -14,6 +14,8 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
   const {accentColor,display}=useVelarisTheme();
   const [imageFailed,setImageFailed]=useState(false);
   const [favorite,setFavoriteState]=useState(!!item.UserData?.IsFavorite);
+  // Lists reuse a card by id, so follow changes made on other screens.
+  useEffect(()=>setFavoriteState(!!item.UserData?.IsFavorite),[item]);
   const [saving,setSaving]=useState(false);
   const [highlighted,setHighlighted]=useState(false);
   const [pressedState,setPressedState]=useState(false);
@@ -54,12 +56,13 @@ export function MediaCard({ item, session, width = 128, showMeta = false, showFa
         Alert.alert(item.Name,
           [item.ProductionYear, item.Genres?.slice(0,2).join(' · '),item.RunTimeTicks?`${Math.round(item.RunTimeTicks/600_000_000)} Min.`:null]
             .filter(Boolean).join('   ·   ')||'Mehr Informationen zu diesem Titel',
-          [{text:'Abbrechen',style:'cancel' as const},
+          // Android shows three buttons at most; there, Back or a tap outside cancels.
+          [...(Platform.OS==='android'&&item.Type!=='BoxSet'?[]:[{text:'Abbrechen',style:'cancel' as const}]),
            {text:'Details',onPress:()=>router.push({pathname:item.Type==='BoxSet'?'/collection/[id]':'/details/[id]',params:{id:item.Id}})},
            ...(item.Type==='BoxSet'?[]:[
              {text:'Abspielen',onPress:()=>router.push({pathname:'/player/[id]',params:{id:item.Id}})},
              {text:favorite?'Aus Liste':'Meine Liste',onPress:()=>{void toggleFavorite()}}
-           ])]);
+           ])],{cancelable:true});
       }}
       accessibilityRole="button"
       accessibilityLabel={item.Name}

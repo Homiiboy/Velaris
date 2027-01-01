@@ -39,6 +39,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
   const [logoFailed,setLogoFailed]=useState(false);
+  const [logoRatio,setLogoRatio]=useState(0);
   const heroOpacity = useRef(new Animated.Value(1)).current;
   const [initialLoading, setInitialLoading] = useState(true);
   const [hasLoadError, setHasLoadError] = useState(false);
@@ -104,7 +105,7 @@ export default function HomeScreen() {
     }, 9000);
     return () => clearInterval(timer);
   }, [heroItems.length,display.autoHero]);
-  useEffect(()=>{setLogoFailed(false)},[hero?.Id]);
+  useEffect(()=>{setLogoFailed(false);setLogoRatio(0)},[hero?.Id]);
   useEffect(() => {
     heroOpacity.setValue(display.animations ? 0 : 1);
     const animation = Animated.timing(heroOpacity, {
@@ -137,7 +138,9 @@ export default function HomeScreen() {
                 source={{uri:getLogoUrl(session,hero)!}}
                 resizeMode="contain"
                 onError={()=>setLogoFailed(true)}
-                style={styles.heroLogo}
+                onLoad={({nativeEvent})=>{const size=nativeEvent.source;if(size?.width&&size.height)setLogoRatio(size.width/size.height)}}
+                // Hug the artwork so it lines up with the text below instead of floating centered.
+                style={[styles.heroLogo,logoRatio>0&&{width:Math.min((width-44)*.9,430,92*logoRatio)}]}
                 accessibilityLabel={hero.Name}
               />:<Text style={styles.heroTitle} numberOfLines={3}>{hero.Name}</Text>}
               <Text style={styles.heroMeta}>{[

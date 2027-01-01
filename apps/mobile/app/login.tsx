@@ -1,13 +1,15 @@
 import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
 import { colors } from '@/theme';
 
 export default function LoginScreen() {
  const colors=useVelarisTheme().colors;
  const styles=usePaletteStyles(makeStyles);
+ const insets=useSafeAreaInsets();
 
   const params = useLocalSearchParams<{ serverUrl: string; serverName?: string; addingProfile?: string }>();
   const { signIn } = useAuth();
@@ -32,7 +34,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.page} behavior="padding"><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,{paddingTop:insets.top+24,paddingBottom:insets.bottom+24}]}>
       <View style={styles.header}>
         <Text style={styles.eyebrow}>{params.addingProfile==='1'?'NEUES PROFIL AUF':'VERBUNDEN MIT'}</Text>
         <Text style={styles.title}>{params.addingProfile==='1'?'Profil hinzufügen':(params.serverName || 'Jellyfin')}</Text>
@@ -56,12 +58,13 @@ export default function LoginScreen() {
           </Pressable>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </ScrollView></KeyboardAvoidingView>
   );
 }
 
 const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
-  page: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: colors.background },
+  page: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, width: '100%', maxWidth: 620, alignSelf: 'center' },
   header: { marginBottom: 28 },
   eyebrow: { color: colors.muted, fontSize: 12, fontWeight: '800', letterSpacing: 2 },
   title: { color: colors.text, fontSize: 34, fontWeight: '800', marginTop: 8 },

@@ -2,6 +2,13 @@ import { design, colors as baseColors } from '@/theme';
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
+/** Readable text color on top of an accent surface. */
+export function onAccent(color:string):string{
+ const value=/^#([0-9a-f]{6})/i.exec(color)?.[1];
+ if(!value)return '#FFFFFF';
+ const [r,g,b]=[0,2,4].map(i=>parseInt(value.slice(i,i+2),16));
+ return r*.299+g*.587+b*.114>150?'#101016':'#FFFFFF';
+}
 export type PaletteKey = keyof typeof design.palettes;
 export type AccentKey = keyof typeof design.accentOptions;
 export const paletteOptions = Object.entries(design.palettes).map(([key, palette])=>({key:key as PaletteKey,...palette}));

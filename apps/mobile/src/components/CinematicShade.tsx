@@ -1,26 +1,22 @@
-import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
+import { useVelarisTheme } from '@/context/ThemeContext';
 import { StyleSheet, View } from 'react-native';
 
+const STEPS=96;
+const hex=(alpha:number)=>Math.round(Math.max(0,Math.min(1,alpha))*255).toString(16).padStart(2,'0');
+
 /**
- * Shared multi-layer cinema scrim for both the home hero and media details.
- * Uses core React Native views, so it renders on Android, iOS and Expo Go
- * without introducing a native gradient dependency.
+ * Shared cinema scrim for the home hero, details and collections.
+ * Many thin steps read as a smooth gradient; a few large layers left visible
+ * hard edges running through the title. Core views only, no gradient dependency.
  */
 export function CinematicShade({variant='home'}:{variant?:'home'|'details'}){
- const colors=useVelarisTheme().colors;
- const styles=usePaletteStyles(makeStyles);
-
+ const {colors}=useVelarisTheme();
+ const top=variant==='details'?.34:.4;
  return <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
-  <View style={[styles.top,variant==='details'&&styles.detailsTop]}/>
-  <View style={styles.middle}/>
-  <View style={styles.lower}/>
-  <View style={styles.bottom}/>
+  {Array.from({length:STEPS},(_,i)=>{
+   const y=i/(STEPS-1);
+   const alpha=Math.max(top*(1-y/.4),y<.25?0:.92*Math.pow((y-.25)/.75,1.15),.14);
+   return <View key={i} style={{flex:1,backgroundColor:colors.background+hex(alpha)}}/>;
+  })}
  </View>;
 }
-const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
- top:{position:'absolute',top:0,left:0,right:0,height:'36%',backgroundColor:colors.background+'66'},
- detailsTop:{backgroundColor:colors.background+'57'},
- middle:{position:'absolute',bottom:0,left:0,right:0,height:'74%',backgroundColor:colors.background+'2E'},
- lower:{position:'absolute',bottom:0,left:0,right:0,height:'49%',backgroundColor:colors.background+'61'},
- bottom:{position:'absolute',bottom:0,left:0,right:0,height:'25%',backgroundColor:colors.background+'BD'}
-});

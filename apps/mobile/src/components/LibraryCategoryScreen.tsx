@@ -1,9 +1,10 @@
 import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { getLibraryItems, type MediaLibraryKind } from '@/services/jellyfin';
+import { usePosterGrid } from '@/hooks/usePosterGrid';
 import { MediaCard } from '@/components/MediaCard';
 import type { JellyfinItem } from '@/types/jellyfin';
 import { colors, design } from '@/theme';
@@ -18,9 +19,7 @@ export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibrar
  const {session}=useAuth();
  const accentKey = kind;
  const accent = colors.accent;
- const {width:screenWidth}=useWindowDimensions();
- const columns=screenWidth<350?2:screenWidth>=700?5:3;
- const cardWidth=Math.floor((screenWidth-24-(columns-1)*9)/columns);
+ const {columns,cardWidth}=usePosterGrid();
  const [items,setItems]=useState<JellyfinItem[]>([]);
  const [loading,setLoading]=useState(true);
  const [loadError,setLoadError]=useState(false);
@@ -51,7 +50,7 @@ export function LibraryCategoryScreen({kind,title,description}:{kind:MediaLibrar
 }
 const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:30},
- row:{justifyContent:'space-between',marginBottom:17},header:{marginBottom:22},
+ row:{gap:9,marginBottom:17},header:{marginBottom:22},
  eyebrow:{color:colors.muted,fontSize:9,fontWeight:'900',letterSpacing:2.5,marginBottom:4},
  titleRow:{flexDirection:'row',alignItems:'center',gap:9},
  title:{color:colors.text,flex:1,minWidth:0,fontSize:24,fontWeight:'900',letterSpacing:-.5},
