@@ -1,6 +1,6 @@
-# Velaris TV – Release-Gate 6.2.6
+# Velaris TV – Release-Gate 6.2.7
 
-**Prüfstand: 6.2.6 (versionCode 35).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
+**Prüfstand: 6.2.7 (versionCode 36).** Kein Stable-Tag. Die Liste beschreibt den Code-Audit, die eingerichteten Prüfungen und die noch erforderliche Abnahme – nicht einen garantierten fehlerfreien Release.
 
 ## Behobene Code-Risiken
 
@@ -19,7 +19,13 @@
 | Performance | Temporäre Bildfehler bleiben leer | Ein begrenzter Wiederholversuch, weiterhin größenbegrenzter Bildercache. |
 | Sitzung | Token und lokales Profil in Android-Backup | Systembackup deaktiviert; kein Export der Zugangsdaten über den regulären Backup-Pfad. |
 
-## Begrenzter Fortschrittsschutz (6.2.6)
+## Deutsche Forced-Untertitel (6.2.7)
+
+- Unit-Tests: deutsche Sprachcodes und Labels, Forced-Flag, Ausschluss von Volluntertiteln und anderen Sprachen, Filter und URL der SRT-Spuren.
+- Instrumentation: native MP4-Wiedergabe mit drei SRT-Spuren (Deutsch komplett, Englisch Forced, Deutsch Forced), automatische Auswahl, manuelles Aus und erneute Automatik ohne neues PlaybackInfo. 404 auf dem Untertitel-Endpunkt darf den Film nicht unterbrechen.
+- Geräteabnahme: Film mit deutschem Forced-Track (z. B. District 9), interner MKV-Track und externe SRT, Untertitel aus/ein, ±15 Sekunden, Weiterschauen, HLS-Fallback. Prüfen, dass weder vollständige Untertitel fälschlich als erzwungen ausgewählt noch Dialoge doppelt angezeigt werden.
+
+## Begrenzter Fortschrittsschutz (6.2.6, historisch)
 
 - Unit-Tests: Freigabe nach 30 Sekunden echter Wiedergabe (Pausen zählen nicht), neues Schutzfenster nach einem Seek, Zurückspulen in ein Intro.
 - Instrumentation: abgelehnter Server-Stream lässt Direct Play weiterlaufen; nativer Neustart wird als neuer Fortschritt gemeldet; Bildschirm bleibt an.
@@ -81,4 +87,4 @@ Die Android TV CI veröffentlicht die versionierte Debug-APK erst, nachdem beide
 | UI | 720p, 1080p und 4K auf realem TV; unterschiedliche Android-TV-Dichte/Schriftgröße, Overscan, Fernbedienung. Keine abgeschnittenen Steuerungen, Texte, Focus-Ringe; Player-Aktionen dürfen weder Zeit-/Transportleiste noch andere Aktionen überlagern. |
 | Performance | Mindestens 30 Minuten Nutzung, schnelle Navigation, lange Serien, Offline-/Online-Wechsel, Speicher- und Frametime-Vergleich (PERFORMANCE.md). |
 
-**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.6 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.
+**Gate:** Erst wenn Build, Lint, Regressionen, Emulator-Berichte/Screenshots und reale TV-/Jellyfin-Abnahme bestanden sind, 6.2.7 als Stable freigeben. Der Emulator ist ein Android-Layout-/Media3-Test, kein Ersatz für die konkrete TV-Firmware, Hardwaredecoder, D-Pad und Jellyfin-Transcoding.

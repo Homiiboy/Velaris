@@ -4,7 +4,15 @@
   <img src="../../assets/logos/VelarisWordmark.svg" alt="Velaris – Cinema" width="480" />
 </p>
 
-Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.6**, versionCode 35.
+Native Android-TV-/Google-TV-App für Jellyfin. **Version 6.2.7**, versionCode 36.
+
+## 6.2.7 – Deutsche Forced-Untertitel
+
+- Im Automatikmodus wird eine unterstützte deutsche Forced-Spur bevorzugt (Media3-Forced-Flag oder eindeutige Titelkennzeichnung). Ohne passende Spur bleibt die native Media3-Standardauswahl bestehen. Vollständige deutsche Spuren werden nicht als Forced behandelt.
+- Das Menü unterscheidet Automatik, Untertitel aus und manuell gewählte Audio-/Textspuren. Eine manuelle Textwahl bzw. Aus bleibt innerhalb des Titels erhalten; beim Titelwechsel gilt wieder Automatik.
+- Externe SRT/SubRip-Dateien werden aus den PlaybackInfo-Medienstreams der ausgewählten Jellyfin-Quelle mit korrektem Index als native Media3-Textspuren eingebunden. Andere externe Formate werden nicht zusätzlich geladen. Fehlende/unerreichbare SRT-Dateien liefern keine Cues, statt einen Streamwechsel auszulösen.
+- Keine Änderung an Seek, Resume, PlaybackInfo-Fallback oder der permanenten APK-Signatur. Für Titel mit externen SRT-Spuren wird der spekulative Progressive-Preload nicht konsumiert, damit Media3 die Textspuren zusammen mit dem Video laden kann.
+- Voraussetzung: Jellyfin muss eine passende Forced-Spur bereitstellen; die App übersetzt keine Dialoge automatisch. Reale Geräteabnahme mit Direct Play und Transcoding steht aus.
 
 ## 6.2.6 – Widersprüche nach dem PositionGuard bereinigt
 
@@ -120,7 +128,7 @@ cd apps/tv
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.6-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. Alternativ die versionierte Debug-APK `velaris-tv-6.2.7-debug.apk` aus [GitHub Actions](https://github.com/Homiiboy/Velaris/actions) beziehen.
 
 Mit installiertem ADB, aktiviertem Netzwerk-Debugging und der tatsächlichen TV-Adresse:
 
@@ -175,7 +183,7 @@ Metadatenanbieter und Trakt arbeiten serverseitig. Wiedergabe-Diagnose über die
 | Eigenschaft | Wert |
 | --- | --- |
 | Application ID | `com.novarion.velaristv` |
-| Version / Code | 6.2.6 / 35 |
+| Version / Code | 6.2.7 / 36 |
 | Android API | min. 26, target 34, compile 36 |
 | Player | AndroidX Media3 1.8.0 |
 

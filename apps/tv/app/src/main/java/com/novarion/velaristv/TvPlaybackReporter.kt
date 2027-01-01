@@ -24,7 +24,8 @@ internal object TvPlaybackDevice {
 
 internal data class TvNegotiatedPlayback(val itemId: String, val url: String,
     val sourceId: String, val playSessionId: String, val method: String,
-    val mediaInfo: String, val infinite: Boolean, val runtimeMs:Long?=null)
+    val mediaInfo: String, val infinite: Boolean, val runtimeMs:Long?=null,
+    val externalSubtitles:List<TvSubtitlePolicy.External> = emptyList())
 
 /** One process-wide ordered reporter. The Activity can close before the final
  * network write completes. Queued progress for the same session is coalesced;

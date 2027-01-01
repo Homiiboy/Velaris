@@ -16,6 +16,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.TimeBar
 import androidx.media3.common.Player
+import androidx.media3.common.C
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -506,6 +507,66 @@ class TvReleaseUiTest {
         }
     }
 
+    /** Real MP4 plus Jellyfin SRT sidecars: only German Forced is automatic.
+     * Off and Auto change native tracks without restarting the video source. */
+    @Test fun germanForcedSubtitleIsSelectedAndManualOffIsRespected() {
+        fixture.withSubtitles=true
+        val id=Fixture.MOVIE
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            fun selectedGermanForced(a:PlayerActivity):Boolean {
+                val exo=playerView(a).player!!
+                return exo.currentTracks.groups.any{g->g.type==C.TRACK_TYPE_TEXT &&
+                    (0 until g.length).any{i->g.isTrackSelected(i) &&
+                        TvSubtitlePolicy.german(g.getTrackFormat(i).language,g.getTrackFormat(i).label) &&
+                        TvSubtitlePolicy.forced(g.getTrackFormat(i).selectionFlags and C.SELECTION_FLAG_FORCED!=0,g.getTrackFormat(i).label)}}
+            }
+            waitFor(scenario,"German forced SRT not selected during playback"){
+                playerView(it).player!!.isPlaying && selectedGermanForced(it)
+            }
+            waitFor(scenario,"German forced subtitle was selected but not rendered"){
+                playerView(it).player!!.currentCues.cues.any{cue->cue.text?.toString()=="Deutscher Forced-Test"}
+            }
+            assertTrue("Wrong source-specific SRT URL",fixture.paths.any{it.contains("/$id/$id/Subtitles/4/Stream.srt")})
+            fun selectMenu(index:Int) {
+                scenario.onActivity{a->
+                    PlayerActivity::class.java.getDeclaredMethod("showTrackMenu").apply{isAccessible=true}.invoke(a)
+                    val dialog=PlayerActivity::class.java.getDeclaredField("trackDialog").apply{isAccessible=true}.get(a) as android.app.AlertDialog
+                    val list=dialog.listView
+                    list.performItemClick(list.getChildAt(index),index,list.adapter.getItemId(index))
+                    dialog.dismiss()
+                }
+            }
+            selectMenu(1)
+            waitFor(scenario,"Manual subtitles off was overridden"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && !exo.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)
+            }
+            selectMenu(0)
+            waitFor(scenario,"Automatic German forced selection was not restored"){selectedGermanForced(it)}
+            assertEquals("Subtitle selection renegotiated the video",1,fixture.negotiations.count{it.first==id})
+        }
+    }
+
+    @Test fun missingExternalSrtDoesNotInterruptVideo() {
+        fixture.withSubtitles=true
+        fixture.refuseSubtitle=true
+        val id=Fixture.MOVIE
+        val intent=Intent(context,PlayerActivity::class.java)
+            .putExtra("server",fixture.url).putExtra("userId",Fixture.USER).putExtra("token","test-token")
+            .putExtra("itemId",id)
+        ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+            waitFor(scenario,"Missing external subtitle stalled the video"){
+                val exo=playerView(it).player!!
+                exo.isPlaying && exo.currentPosition>=3_000L
+            }
+            assertTrue(fixture.paths.any{it.contains("/Subtitles/")})
+            assertEquals("Missing subtitle caused new PlaybackInfo",1,fixture.negotiations.count{it.first==id})
+        }
+    }
+
     /** The server may refuse a transcode. The unindexed file still plays, so
      * neither its position nor its source may be lost over the attempt. */
     @Test fun refusedSeekableStreamKeepsDirectPlaybackRunning() {
@@ -650,6 +711,8 @@ class TvReleaseUiTest {
         @Volatile var resumeId=""
         @Volatile var resumeMs=8_000L
         @Volatile var refuseSeekable=false
+        @Volatile var withSubtitles=false
+        @Volatile var refuseSubtitle=false
         init {
             worker.execute {
                 while(!server.isClosed) {
@@ -682,6 +745,12 @@ class TvReleaseUiTest {
                 val data=seekMedia[path.removePrefix("/")]
                 if(data==null){write(socket,404,byteArrayOf(),"application/octet-stream");return}
                 write(socket,200,data,if(path.endsWith(".m3u8"))"application/vnd.apple.mpegurl" else "video/mp2t");return
+            }
+            if(path.contains("/Subtitles/") && path.endsWith("/Stream.srt")){
+                if(refuseSubtitle){write(socket,404,byteArrayOf(),"text/plain");return}
+                val cue=if(path.endsWith("/4/Stream.srt"))"Deutscher Forced-Test" else "Andere Spur"
+                val subtitle="1\n00:00:00,000 --> 00:00:12,000\n$cue\n\n"
+                write(socket,200,subtitle.toByteArray(Charsets.UTF_8),"application/x-subrip");return
             }
             if(path.startsWith("/Videos/") && path.contains("/stream.")){
                 val bytes=when {
@@ -732,6 +801,15 @@ class TvReleaseUiTest {
                         .put("Container",if(playing==EPISODE2)"mkv" else "mp4")
                         .put("SupportsDirectPlay",playing!=EPISODE && !unindexedFallback)
                         .put("RunTimeTicks",if(playing==MP4_EPISODE)1_200_000_000L else 600_000_000L).put("IsInfiniteStream",false)
+                    if(playing==MOVIE && withSubtitles) {
+                        fun subtitle(index:Int,language:String,forced:Boolean,title:String)=JSONObject()
+                            .put("Type","Subtitle").put("Codec","subrip").put("Index",index)
+                            .put("Language",language).put("IsExternal",true).put("IsForced",forced).put("Title",title)
+                        source.put("MediaStreams",JSONArray()
+                            .put(subtitle(2,"deu",false,"Deutsch komplett"))
+                            .put(subtitle(3,"eng",true,"English Forced"))
+                            .put(subtitle(4,"deu",true,"Deutsch Forced")))
+                    }
                     if(playing==EPISODE || playing==EPISODE2 || unindexedFallback)
                         source.put("TranscodingUrl","/hls/stream.m3u8")
                     JSONObject().put("PlaySessionId","fixture-session").put("MediaSources",JSONArray().put(source))

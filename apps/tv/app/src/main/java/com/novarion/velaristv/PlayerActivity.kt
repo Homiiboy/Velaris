@@ -63,6 +63,11 @@ class PlayerActivity : Activity() {
     private var explicitSeekDispatch = false
     private fun elapsed() = android.os.SystemClock.elapsedRealtime()
     private var availableTracks: Tracks? = null
+    private enum class SubtitleMode { AUTO, OFF, MANUAL }
+    private var subtitleMode=SubtitleMode.AUTO
+    private var subtitleItemId=""
+    private var manualSubtitle:TvSubtitlePolicy.Track?=null
+    private data class TextTrack(val group:Tracks.Group,val index:Int,val track:TvSubtitlePolicy.Track)
     // Segment data and views are owned by the main thread.
     private var mediaSegments: List<Segment> = emptyList()
     private val skipButtons = mutableMapOf<Kind, Button>()
@@ -603,13 +608,13 @@ class PlayerActivity : Activity() {
 
     private fun createPlayer():ExoPlayer {
         // Authenticate HLS playlists and their segments, not just the metadata call.
-        val http=DefaultHttpDataSource.Factory().setDefaultRequestProperties(
-            mapOf("X-Emby-Token" to token,"Authorization" to authorizationHeader().trim())
-        )
+        val headers=mapOf("X-Emby-Token" to token,"Authorization" to authorizationHeader().trim())
+        val http=DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val mediaData=TvOptionalSubtitleDataSource.Factory(http,server,headers)
         // Restore the proven 5.0.0 Media3 loading/buffering engine.
         // No custom LoadControl or forced rebuffer after a routine seek.
         return ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaData))
             .setSeekBackIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
             .setSeekForwardIncrementMs(TvTransportPolicy.JUMP_STEP_MS)
             .build()
@@ -651,7 +656,9 @@ class PlayerActivity : Activity() {
                 }
             }
             override fun onTracksChanged(tracks:Tracks) {
+                if(player!==exo || !playbackReadyForActions || exo.currentMediaItem?.mediaId!=itemId)return
                 availableTracks=tracks
+                applySubtitleMode(exo,tracks)
                 // Without any decodable video track Media3 plays only the sound
                 // and raises no error, so request the compatible stream here.
                 if(player===exo && playbackReadyForActions && exo.currentMediaItem?.mediaId==itemId &&
@@ -863,6 +870,16 @@ class PlayerActivity : Activity() {
         lastReportAt = 0L
         playbackFailed = false
         availableTracks=null
+        if(subtitleItemId!=id) {
+            subtitleItemId=id
+            subtitleMode=SubtitleMode.AUTO
+            manualSubtitle=null
+        }
+        // Track groups belong to a source, not a title. Drop the old override
+        // before loading; match manual choices again when native tracks arrive.
+        exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,subtitleMode==SubtitleMode.OFF).build()
         playbackCheckpoint.prepare(id,TvPlaybackRecoveryPolicy.ms(resumeTicks),elapsed())
         exo.stop()
         // Set now, not after negotiation: Pause must also work while loading.
@@ -914,8 +931,21 @@ class PlayerActivity : Activity() {
                     // possibly different edition sharing the library entry.
                     loadCreditChapters(id, sourceId, request)
                     CreditChapterPolicy.normalizeId(sourceId)?.let { loadMediaSegments(id, it, request) }
-                    val warm=TvPlaybackPreloader.take(this,preloadAccount(),id,TvPlaybackRecoveryPolicy.ticks(resolvedMs),url,sourceId,direct && !forceCompatible)
+                    val subtitles=playback.externalSubtitles.mapNotNull { track ->
+                        val subtitleUrl=TvSubtitlePolicy.url(server,id,sourceId,track.index) ?: return@mapNotNull null
+                        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(subtitleUrl))
+                            .setId("jellyfin-srt-${track.index}")
+                            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                            .setLanguage(track.language)
+                            .setLabel(track.title)
+                            .setSelectionFlags(if(track.forced)C.SELECTION_FLAG_FORCED else 0)
+                            .build()
+                    }
+                    // The hand-built ProgressiveMediaSource bypasses Media3's
+                    // subtitle merging. Only use it if there are no sidecars.
+                    val warm=TvPlaybackPreloader.take(this,preloadAccount(),id,TvPlaybackRecoveryPolicy.ticks(resolvedMs),url,sourceId,direct && !forceCompatible && subtitles.isEmpty())
                     val media=MediaItem.Builder().setMediaId(id).setUri(url).apply {
+                        if(subtitles.isNotEmpty())setSubtitleConfigurations(subtitles)
                         if(warm!=null)setCustomCacheKey(warm.key)
                         if(url.substringBefore('?').contains(".m3u8",ignoreCase=true))
                             setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -1334,6 +1364,7 @@ class PlayerActivity : Activity() {
             val mediaSourceId=source.optString("Id")
             val playSessionId=json.optString("PlaySessionId").takeUnless{it.equals("null",true)}.orEmpty()
             val streams=source.optJSONArray("MediaStreams")
+            val externalSubtitles=TvSubtitlePolicy.externalSrt(streams)
             var video:JSONObject?=null
             if(streams!=null)for(i in 0 until streams.length()){
                 val candidate=streams.getJSONObject(i)
@@ -1350,7 +1381,7 @@ class PlayerActivity : Activity() {
             val directAllowed=source.optBoolean("SupportsDirectPlay",false)
             val runtimeMs=source.optLong("RunTimeTicks",-1L).takeIf{it>0L}?.let{TvPlaybackRecoveryPolicy.ms(it)}?.takeIf{it>0L}
             fun direct()=TvNegotiatedPlayback(id,TvPreloadPolicy.directUrl(preloadAccount(),id,mediaSourceId,container),
-                mediaSourceId,playSessionId,"DirectPlay",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs)
+                mediaSourceId,playSessionId,"DirectPlay",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs,externalSubtitles)
             if (!forceCompatible && !forceSeekable && directAllowed && !source.optBoolean("RequiresOpening",false) &&
                 !source.optBoolean("IsInfiniteStream",false) && mediaSourceId.isNotBlank() &&
                 TvPreloadPolicy.isPlaybackDirectContainer(container)) return direct()
@@ -1363,7 +1394,7 @@ class PlayerActivity : Activity() {
                     "Jellyfin lieferte eine unerwartete Stream-Adresse."
                 }
                 return TvNegotiatedPlayback(id,TvPlaybackRecoveryPolicy.fullTimelineUrl(absolute),
-                    mediaSourceId,playSessionId,"Transcode",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs)
+                    mediaSourceId,playSessionId,"Transcode",mediaInfo,source.optBoolean("IsInfiniteStream",false),runtimeMs,externalSubtitles)
             }
             if(forceCompatible || forceSeekable)throw IllegalStateException("Der Server hat keinen spulbaren HLS-Stream geliefert.")
             if(!directAllowed)throw IllegalStateException("Jellyfin erlaubt für diesen Titel weder Direct Play noch Transcoding.")
@@ -1549,6 +1580,35 @@ class PlayerActivity : Activity() {
         }finally{connection.disconnect()}
     }
 
+    private fun subtitleTrack(group:Tracks.Group,index:Int):TvSubtitlePolicy.Track {
+        val format=group.getTrackFormat(index)
+        return TvSubtitlePolicy.Track(format.id,format.language,format.label,
+            TvSubtitlePolicy.forced(format.selectionFlags and C.SELECTION_FLAG_FORCED != 0,format.label))
+    }
+
+    private fun textTracks(tracks:Tracks):List<TextTrack> = tracks.groups
+        .filter{it.type==C.TRACK_TYPE_TEXT}
+        .flatMap{group->(0 until group.length).filter{group.isTrackSupported(it)}
+            .map{TextTrack(group,it,subtitleTrack(group,it))}}
+
+    /** Only change text track parameters. No seek, prepare, source switch or
+     * PlaybackInfo request. Comparing parameters prevents callback loops. */
+    private fun applySubtitleMode(exo:ExoPlayer,tracks:Tracks) {
+        val candidates=textTracks(tracks)
+        val selected=when(subtitleMode){
+            SubtitleMode.AUTO -> candidates.getOrNull(TvSubtitlePolicy.preferred(candidates.map{it.track}))
+            SubtitleMode.OFF -> null
+            SubtitleMode.MANUAL -> candidates.firstOrNull{it.track==manualSubtitle}
+        }
+        val old=exo.trackSelectionParameters
+        val builder=old.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,subtitleMode==SubtitleMode.OFF ||
+                (subtitleMode==SubtitleMode.MANUAL && selected==null))
+        if(selected!=null)builder.setOverrideForType(TrackSelectionOverride(selected.group.mediaTrackGroup,selected.index))
+        val next=builder.build()
+        if(next!=old)exo.trackSelectionParameters=next
+    }
+
     private fun showTrackMenu() {
         val exo=player ?: return
         val tracks=availableTracks ?: return
@@ -1561,22 +1621,34 @@ class PlayerActivity : Activity() {
                 if(!group.isTrackSupported(i)) continue
                 val format=group.getTrackFormat(i)
                 val kind=if(group.type==C.TRACK_TYPE_AUDIO) "Audio" else "Untertitel"
-                val label=format.label ?: format.language ?: "Spur ${i+1}"
-                choices.add("$kind: $label" to (group to i))
+                val label=if(group.type==C.TRACK_TYPE_TEXT)
+                    TvSubtitlePolicy.display(subtitleTrack(group,i),"Spur ${i+1}")
+                else format.label ?: format.language ?: "Spur ${i+1}"
+                val isSelected=group.isTrackSelected(i)
+                choices.add((if(isSelected)"✓ $kind: $label" else "$kind: $label") to (group to i))
             }
         }
-        val labels=mutableListOf("Untertitel aus")
+        val labels=mutableListOf(
+            if(subtitleMode==SubtitleMode.AUTO)"✓ Untertitel automatisch (Deutsch Forced)" else "Untertitel automatisch (Deutsch Forced)",
+            if(subtitleMode==SubtitleMode.OFF)"✓ Untertitel aus" else "Untertitel aus")
         labels.addAll(choices.map{it.first})
         trackDialog=AlertDialog.Builder(this).setTitle("Audio & Untertitel").setItems(labels.toTypedArray()) { _,which ->
             if(player!==exo || itemId!=selectedId || availableTracks!==tracks)return@setItems
-            if(which==0) {
-                exo.trackSelectionParameters=exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-            } else {
-                val (group,index)=choices[which-1].second
-                val builder=exo.trackSelectionParameters.buildUpon()
-                if(group.type==C.TRACK_TYPE_TEXT) builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
-                builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,index))
-                exo.trackSelectionParameters=builder.build()
+            when(which) {
+                0 -> { subtitleMode=SubtitleMode.AUTO;manualSubtitle=null;applySubtitleMode(exo,tracks) }
+                1 -> { subtitleMode=SubtitleMode.OFF;manualSubtitle=null;applySubtitleMode(exo,tracks) }
+                else -> {
+                    val (group,index)=choices[which-2].second
+                    if(group.type==C.TRACK_TYPE_TEXT) {
+                        subtitleMode=SubtitleMode.MANUAL
+                        manualSubtitle=subtitleTrack(group,index)
+                        applySubtitleMode(exo,tracks)
+                    } else {
+                        val builder=exo.trackSelectionParameters.buildUpon()
+                        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,index))
+                        exo.trackSelectionParameters=builder.build()
+                    }
+                }
             }
         }.setNegativeButton("Schließen",null).show()
     }
