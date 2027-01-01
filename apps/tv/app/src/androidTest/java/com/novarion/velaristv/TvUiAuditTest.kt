@@ -18,7 +18,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -122,7 +121,8 @@ class TvUiAuditTest {
             if(done)return
             SystemClock.sleep(120)
         }
-        fail(message)
+        // Keep going, so that one run reports every page that has a problem.
+        findings.add("Seite nicht geladen: $message")
     }
 
     private fun hasText(activity:MainActivity,text:String)=
@@ -153,7 +153,7 @@ class TvUiAuditTest {
     private fun open(scenario:ActivityScenario<MainActivity>,method:String,vararg args:Any) = scenario.onActivity{activity->
         val target=MainActivity::class.java.declaredMethods.first{it.name==method && it.parameterTypes.size>=args.size}
         target.isAccessible=true
-        target.invoke(activity,*(args.toList()+List(target.parameterTypes.size-args.size){false}).toTypedArray())
+        target.invoke(activity,*(args.toList()+target.parameterTypes.drop(args.size).map{if(it==Boolean::class.javaPrimitiveType)false else null}).toTypedArray())
     }
 
     private fun publish() {

@@ -1146,7 +1146,7 @@ class MainActivity : Activity() {
         })
         val genres=heroGenres(item)
         if(genres.isNotBlank())info.addView(TextView(this).apply{
-            text=genres;textSize=14f;maxLines=1
+            text=genres;textSize=14f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
             setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
         },LinearLayout.LayoutParams(heroCopyWidth(650),-2))
         watchedLabel(item)?.let { label ->
@@ -1391,7 +1391,7 @@ class MainActivity : Activity() {
             }
             card.addView(thumb,LinearLayout.LayoutParams(dp(310),dp(174)))
             card.addView(TextView(this).apply{
-                text=if(item.optString("Type")=="Episode")episodeTitle(item) else item.optString("Name");textSize=17f;maxLines=1
+                text=if(item.optString("Type")=="Episode")episodeTitle(item) else item.optString("Name");textSize=17f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                 typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
                 setPadding(dp(4),dp(8),0,0)
                 ellipsize=android.text.TextUtils.TruncateAt.END
@@ -1557,7 +1557,7 @@ class MainActivity : Activity() {
         typeface=Typeface.DEFAULT_BOLD
         setTextColor(VelarisDesign.color("accent",0xFF7C5CFC.toInt()))
         setPadding(0,0,0,dp(14))
-        maxLines=2
+        maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
     }
 
     private fun sectionTitle(label:String)=TextView(this).apply {
@@ -1857,13 +1857,13 @@ class MainActivity : Activity() {
                     copy.addView(heroEyebrow("VELARIS KOLLEKTION"))
                     copy.addView(TextView(this).apply{
                         text=collection.optString("Name","Sammlung")
-                        textSize=49f;maxLines=2
+                        textSize=49f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                         typeface=Typeface.DEFAULT_BOLD;setTextColor(Color.WHITE)
                     })
                     val overview=collection.optString("Overview")
                     if(overview.isNotBlank())copy.addView(TextView(this).apply{
                         text=overview;setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));textSize=16f
-                        maxLines=3;setPadding(0,dp(10),0,0)
+                        maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END;setPadding(0,dp(10),0,0)
                     })
                     copy.addView(TextView(this).apply{
                         text="${children.size} Titel · Nach Erscheinungsjahr"
@@ -2522,7 +2522,7 @@ class MainActivity : Activity() {
                     })
                     val seriesGenres=heroGenres(series)
                     if(seriesGenres.isNotBlank())info.addView(TextView(this).apply{
-                        text=seriesGenres;textSize=14f;maxLines=1
+                        text=seriesGenres;textSize=14f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                         setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
                     })
                     if(seriesComplete)info.addView(TextView(this).apply {
@@ -2533,7 +2533,7 @@ class MainActivity : Activity() {
                     })
                     if(series.optString("Overview").isNotBlank())
                         info.addView(TextView(this).apply{
-                            text=series.optString("Overview");textSize=16f;maxLines=2
+                            text=series.optString("Overview");textSize=16f;maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                             setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.04f)
                             setPadding(0,dp(11),0,0)
                         },LinearLayout.LayoutParams(heroCopyWidth(740,54),-2))
@@ -2777,7 +2777,7 @@ class MainActivity : Activity() {
                         },params(-1,-2,4))
                         val runtime=ep.optLong("RunTimeTicks",0L)/600_000_000L
                         if(runtime>0) info.addView(TextView(this).apply { text="$runtime Min."; textSize=13f; setTextColor(Color.GRAY) },params(-1,-2,3))
-                        info.addView(TextView(this).apply { text=ep.optString("Overview"); textSize=14f; setTextColor(Color.LTGRAY); maxLines=2 },params(-1,-2,5))
+                        info.addView(TextView(this).apply { text=ep.optString("Overview"); textSize=14f; setTextColor(Color.LTGRAY); maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END },params(-1,-2,5))
                         card.addView(info,LinearLayout.LayoutParams(0,-2,1f))
                         preloadOnFocus(card,eid,ticks)
                         }
@@ -2857,7 +2857,7 @@ class MainActivity : Activity() {
                     },params(-1,-2,10))
                     val detailGenres=heroGenres(x)
                     if(detailGenres.isNotBlank())info.addView(TextView(this).apply{
-                        text=detailGenres;textSize=14f;maxLines=1
+                        text=detailGenres;textSize=14f;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
                         setTextColor(VelarisDesign.color("muted",0xFFC5BFDB.toInt()));setPadding(0,dp(7),0,0)
                     })
                     watchedLabel(x)?.let { label ->
@@ -2868,7 +2868,7 @@ class MainActivity : Activity() {
                     }
                     if(x.optString("Overview").isNotBlank())
                         info.addView(TextView(this).apply{
-                            text=x.optString("Overview");textSize=16f;maxLines=3
+                            text=x.optString("Overview");textSize=16f;maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END
                             setTextColor(VelarisDesign.color("muted",0xFFE6E3ED.toInt()));setLineSpacing(dp(2).toFloat(),1.06f)
                             setPadding(0,dp(12),0,0)
                         },LinearLayout.LayoutParams(heroCopyWidth(750,54),-2))
@@ -3092,7 +3092,7 @@ class MainActivity : Activity() {
                         info.addView(TextView(this).apply {
                             text=item.optString("Name")
                             textSize=39f;typeface=Typeface.DEFAULT_BOLD
-                            setTextColor(Color.WHITE);maxLines=2
+                            setTextColor(Color.WHITE);maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                         },params(-1,-2,9))
                         val year=item.optInt("ProductionYear",0)
                         if(year>0)info.addView(TextView(this).apply {
@@ -3102,7 +3102,7 @@ class MainActivity : Activity() {
                         val overview=item.optString("Overview")
                             .replace(Regex("<[^>]+>")," ").trim()
                         if(overview.isNotBlank())info.addView(TextView(this).apply {
-                            text=overview;textSize=16f;maxLines=3
+                            text=overview;textSize=16f;maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END
                             setTextColor(0xFFE2E2E7.toInt())
                         },params(-1,-2,20))
                         info.addView(TextView(this).apply {
