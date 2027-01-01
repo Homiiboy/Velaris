@@ -18,6 +18,16 @@ result=0
 gradle :app:connectedDebugAndroidTest --stacktrace || result=$?
 
 mkdir -p build/release-ui
+# Name the failed tests and their reason in the log, not only in the artifact.
+python3 - <<'PY'
+import glob
+import xml.etree.ElementTree as ET
+for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True):
+    for case in ET.parse(path).iter("testcase"):
+        for failure in case.findall("failure"):
+            print("FAILED TEST", case.get("classname"), case.get("name"))
+            print("\n".join((failure.text or "").splitlines()[:25]))
+PY
 # Cut-off text and overlaps found by TvUiAuditTest, shown directly on the PR.
 audit=build/release-ui/ui-audit.txt
 if adb pull /data/local/tmp/velaris-ui-audit.txt "$audit"; then

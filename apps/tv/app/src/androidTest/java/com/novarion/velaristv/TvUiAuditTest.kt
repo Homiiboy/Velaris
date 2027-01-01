@@ -165,6 +165,15 @@ class TvUiAuditTest {
     }
 
     @Test fun everyMenuShowsCompleteAndSeparatedContent() {
+        // Publish what was found so far even if a later page does not open.
+        try {walkThroughMenus()} catch(error:Throwable) {
+            findings.add("Prüfung abgebrochen: $error (${error.stackTrace.filter{it.className.contains("velaris")}.take(3).joinToString()})")
+            throw error
+        } finally {publish()}
+        assertTrue(findings.joinToString("\n"),findings.isEmpty())
+    }
+
+    private fun walkThroughMenus() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitFor(scenario,"Profiles did not load"){hasText(it,"Maximilian-Alexander")}
             audit(scenario,"Profilauswahl")
@@ -207,8 +216,6 @@ class TvUiAuditTest {
                 audit(scenario,label)
             }
         }
-        publish()
-        assertTrue(findings.joinToString("\n"),findings.isEmpty())
     }
 
     companion object {
