@@ -1,4 +1,4 @@
-import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
+import { onAccent, useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme';
 
@@ -28,6 +28,6 @@ const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  description:{color:colors.muted,fontSize:13,lineHeight:20,textAlign:'center',marginTop:10,maxWidth:320},
  retry:{height:43,marginTop:23,paddingHorizontal:22,borderRadius:10,backgroundColor:colors.accent,
   justifyContent:'center',alignItems:'center',minWidth:175},
- retryText:{color:colors.text,fontSize:13,fontWeight:'800'},
+ retryText:{color:onAccent(colors.accent),fontSize:13,fontWeight:'800'},
  pressed:{opacity:.82,transform:[{scale:.985}]}
 });

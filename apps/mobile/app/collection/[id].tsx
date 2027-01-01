@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, ImageBackground, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { getBackdropUrl, getCollectionItems, getItem, getPrimaryImageUrl } from '@/services/jellyfin';
+import { usePosterGrid } from '@/hooks/usePosterGrid';
 import { MediaCard } from '@/components/MediaCard';
 import type { JellyfinItem } from '@/types/jellyfin';
 import { colors } from '@/theme';
@@ -18,7 +19,7 @@ export default function CollectionScreen(){
 
  const {id}=useLocalSearchParams<{id:string}>(); const {session}=useAuth();
  const {accentColor}=useVelarisTheme();
- const {width:screenWidth}=useWindowDimensions(); const cardWidth=Math.floor((screenWidth-48)/3);
+ const {columns,cardWidth}=usePosterGrid();
  const [error,setError]=useState('');
  const [retryKey,setRetryKey]=useState(0);
  const [collection,setCollection]=useState<JellyfinItem|null>(null),[items,setItems]=useState<JellyfinItem[]>([]),[loading,setLoading]=useState(true);
@@ -47,7 +48,7 @@ export default function CollectionScreen(){
   </View>
  </ImageBackground>}
  {!collection&&<View style={styles.heading}><Text numberOfLines={1} style={styles.title}>Sammlung</Text></View>}
-  {loading?<LoadingSkeleton variant="library" columns={3}/>:<FlatList data={items} numColumns={3}
+  {loading?<LoadingSkeleton variant="library" columns={columns}/>:<FlatList data={items} key={columns} numColumns={columns}
     contentContainerStyle={styles.content} columnWrapperStyle={styles.row}
     ListEmptyComponent={<EmptyState
       title={error?'Sammlung nicht erreichbar':'Diese Sammlung ist leer'}
@@ -56,4 +57,4 @@ export default function CollectionScreen(){
     renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth}/>} keyExtractor={i=>i.Id}/>}
  </View>;
 }
-const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({collectionHero:{minHeight:235,backgroundColor:colors.surface,justifyContent:'flex-end'},heroCopy:{paddingHorizontal:22,paddingTop:45,paddingBottom:22},heroEyebrow:{fontSize:11,fontWeight:'900',letterSpacing:2,marginBottom:8},heroName:{fontSize:29,fontWeight:'900',color:colors.text},heroOverview:{fontSize:12,lineHeight:19,color:'#E6E3ED',marginTop:7},heroCount:{fontSize:12,color:colors.muted,marginTop:9,fontWeight:'800'},page:{flex:1,backgroundColor:colors.background},header:{paddingTop:50,height:105,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},back:{color:'#fff',fontSize:36,lineHeight:38},heading:{alignItems:'flex-start',paddingHorizontal:20,marginTop:20,marginBottom:12},title:{color:colors.text,fontSize:24,fontWeight:'900',letterSpacing:-.4},count:{color:colors.muted,fontSize:11,marginTop:3},content:{padding:12,paddingBottom:40},row:{justifyContent:'space-between',marginBottom:18},empty:{color:colors.muted,textAlign:'center',marginTop:40,paddingHorizontal:22}});
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({collectionHero:{minHeight:235,backgroundColor:colors.surface,justifyContent:'flex-end'},heroCopy:{paddingHorizontal:22,paddingTop:45,paddingBottom:22},heroEyebrow:{fontSize:11,fontWeight:'900',letterSpacing:2,marginBottom:8},heroName:{fontSize:29,fontWeight:'900',color:colors.text},heroOverview:{fontSize:12,lineHeight:19,color:'#E6E3ED',marginTop:7},heroCount:{fontSize:12,color:colors.muted,marginTop:9,fontWeight:'800'},page:{flex:1,backgroundColor:colors.background},header:{paddingTop:50,height:105,paddingHorizontal:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},back:{color:'#fff',fontSize:36,lineHeight:38},heading:{alignItems:'flex-start',paddingHorizontal:20,marginTop:20,marginBottom:12},title:{color:colors.text,fontSize:24,fontWeight:'900',letterSpacing:-.4},count:{color:colors.muted,fontSize:11,marginTop:3},content:{padding:12,paddingBottom:40},row:{gap:9,marginBottom:18},empty:{color:colors.muted,textAlign:'center',marginTop:40,paddingHorizontal:22}});

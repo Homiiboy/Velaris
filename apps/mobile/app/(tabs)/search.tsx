@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { getCollectionItems, getLatest, getLibraryItems, getCollections, searchInArea, getPersonItems, type SearchArea } from '@/services/jellyfin';
 import { VelarisHeader } from '@/components/VelarisHeader';
+import { usePosterGrid } from '@/hooks/usePosterGrid';
 import { MediaCard } from '@/components/MediaCard';
 import type { JellyfinItem } from '@/types/jellyfin';
 import { colors, design } from '@/theme';
-import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
+import { onAccent, useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 
 export default function SearchScreen(){
  const colors=useVelarisTheme().colors;
  const styles=usePaletteStyles(makeStyles);
 
  const {session}=useAuth(); const {accentColor}=useVelarisTheme();
- const {width:screenWidth}=useWindowDimensions(); const cardWidth=Math.floor((screenWidth-48)/3);
+ const {columns,cardWidth}=usePosterGrid();
  const {scope:rawScope,collectionId,term:initialTerm,person}=useLocalSearchParams<{scope?:string;collectionId?:string;term?:string;person?:string}>();
  const scopes:SearchArea[]=['home','movies','series','anime','animeMovies','animation','cartoons','collections'];
  const scope:SearchArea=scopes.includes(rawScope as SearchArea)?rawScope as SearchArea:'home';
@@ -63,7 +64,7 @@ export default function SearchScreen(){
  const shown=candidates.filter(item=>
    (filter==='all'||filter==='movies'&&item.Type==='Movie'||filter==='series'&&item.Type==='Series'||filter==='unwatched'&&!item.UserData?.Played) &&
    (year===null||item.ProductionYear===year));
- return <View style={{flex:1,backgroundColor:colors.background}}><VelarisHeader scope={scope} collectionId={collectionId} back/><FlatList style={styles.page} contentContainerStyle={styles.content} data={shown} numColumns={3} columnWrapperStyle={styles.row}
+ return <View style={{flex:1,backgroundColor:colors.background}}><VelarisHeader scope={scope} collectionId={collectionId} back/><FlatList style={styles.page} contentContainerStyle={styles.content} data={shown} key={columns} numColumns={columns} columnWrapperStyle={styles.row}
  ListHeaderComponent={<View><Text style={styles.title}>{person&&term.trim()===person?`Filme mit ${person}`:scope==='home'?'Suche':`Suche in ${design.navigation[scope]}`}</Text><TextInput value={term} onChangeText={setTerm} returnKeyType="search"
    onSubmitEditing={()=>remember(term.trim())}
    placeholder="Serien, Filme, Anime …" placeholderTextColor={colors.muted} style={[styles.input,{borderColor:accentColor}]}/>
@@ -78,7 +79,7 @@ export default function SearchScreen(){
   {([['all','Alle'],['movies','Filme'],['series','Serien'],['unwatched','Ungesehen']] as const).map(([key,label])=>
    <Pressable key={key} accessibilityRole="button" accessibilityState={{selected:filter===key}}
     onPress={()=>setFilter(key)} style={[styles.filter,filter===key&&{backgroundColor:accentColor,borderColor:accentColor}]}>
-    <Text style={styles.filterText}>{label}</Text>
+    <Text style={[styles.filterText,filter===key&&{color:onAccent(accentColor)}]}>{label}</Text>
    </Pressable>)}
  </ScrollView>
  {!!availableYears.length&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
@@ -89,4 +90,4 @@ export default function SearchScreen(){
  <Text style={styles.count}>{term.length>=2 ? `${shown.length} Ergebnisse` : 'Neu auf Velaris'}</Text></View>}
  renderItem={({item})=><MediaCard item={item} session={session} width={cardWidth}/>} keyExtractor={i=>i.Id}/></View>;
 }
-const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:130},title:{color:colors.text,fontSize:30,fontWeight:'900',marginBottom:20},input:{height:52,borderRadius:16,backgroundColor:'rgba(35,32,50,.9)',borderWidth:1,borderColor:colors.border,color:colors.text,paddingHorizontal:16,fontSize:16},count:{color:colors.muted,fontSize:12,marginVertical:18},recentGroup:{marginTop:13},recentTitle:{color:colors.muted,fontSize:11,fontWeight:'900',letterSpacing:1.2},filters:{gap:8,paddingVertical:10},filter:{backgroundColor:colors.surfaceAlt,borderColor:colors.border,borderWidth:1,borderRadius:20,paddingHorizontal:14,paddingVertical:9},filterText:{color:colors.text,fontSize:12,fontWeight:'800'},yearChip:{backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1,borderRadius:15,paddingHorizontal:12,paddingVertical:7},row:{justifyContent:'space-between',marginBottom:14}});
+const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({page:{backgroundColor:colors.background},content:{padding:12,paddingTop:10,paddingBottom:130},title:{color:colors.text,fontSize:30,fontWeight:'900',marginBottom:20},input:{height:52,borderRadius:16,backgroundColor:'rgba(35,32,50,.9)',borderWidth:1,borderColor:colors.border,color:colors.text,paddingHorizontal:16,fontSize:16},count:{color:colors.muted,fontSize:12,marginVertical:18},recentGroup:{marginTop:13},recentTitle:{color:colors.muted,fontSize:11,fontWeight:'900',letterSpacing:1.2},filters:{gap:8,paddingVertical:10},filter:{backgroundColor:colors.surfaceAlt,borderColor:colors.border,borderWidth:1,borderRadius:20,paddingHorizontal:14,paddingVertical:9},filterText:{color:colors.text,fontSize:12,fontWeight:'800'},yearChip:{backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1,borderRadius:15,paddingHorizontal:12,paddingVertical:7},row:{gap:9,marginBottom:14}});

@@ -5,8 +5,7 @@ import { VideoAirPlayButton } from 'expo-video';
 import type { VideoPlayer } from 'expo-video';
 import type { JellyfinItem, JellyfinMediaSource, JellyfinPlaybackInfo, Session } from '@/types/jellyfin';
 import { getPrimaryImageUrl } from '@/services/jellyfin';
-import { colors } from '@/theme';
-import { useVelarisTheme } from '@/context/ThemeContext';
+import { usePaletteStyles, useVelarisTheme } from '@/context/ThemeContext';
 
 
 type Props={
@@ -16,6 +15,7 @@ type Props={
 
 export function CastControls({session,item,source,info,playbackUrl,player}:Props){
  const {accent,accentColor}=useVelarisTheme();
+ const styles=usePaletteStyles(makeStyles);
  const client=useRemoteMediaClient(); const status=useMediaStatus(); const position=useStreamPosition(5); const loaded=useRef('');
  const [error,setError]=useState('');
  const [trackMenu,setTrackMenu]=useState<'audio'|'text'|null>(null);
@@ -79,8 +79,8 @@ export function CastControls({session,item,source,info,playbackUrl,player}:Props
     {remoteTracks.filter(t=>String(t.type).toLowerCase()===trackMenu).map(t=><Pressable key={t.id} accessibilityRole="button" onPress={()=>void chooseTrack(trackMenu,t.id)}><Text style={[styles.name,activeIds.includes(t.id)&&{color:accentColor}]}>{t.name||t.language||String(t.id)}</Text></Pressable>)}
     {!remoteTracks.some(t=>String(t.type).toLowerCase()===trackMenu)&&<Text style={styles.hint}>Keine separat auswählbare Cast-Spur verfügbar.</Text>}
    </View>}
-   <View style={styles.option}><CastButton style={styles.cast}/><View><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
-   {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
+   <View style={styles.option}><CastButton style={styles.cast}/><View style={{flex:1}}><Text style={styles.name}>Chromecast / Google TV</Text><Text style={styles.hint}>{client?'Verbunden – Wiedergabe wird am TV gesteuert':'Tippen, um ein Cast-Gerät auszuwählen'}</Text></View></View>
+   {Platform.OS==='ios'&&<View style={styles.option}><VideoAirPlayButton style={styles.airplay} tint="#fff" activeTint="#fff"/><View style={{flex:1}}><Text style={styles.name}>AirPlay</Text><Text style={styles.hint}>{player.isExternalPlaybackActive?'AirPlay ist aktiv':'Apple TV oder AirPlay-Fernseher auswählen'}</Text></View></View>}
  </View>;
 }
-const styles=StyleSheet.create({wrap:{gap:10,marginTop:24},option:{minHeight:58,backgroundColor:'transparent',borderWidth:0,flexDirection:'row',alignItems:'center',paddingHorizontal:14,gap:13},cast:{width:44,height:44,tintColor:'#fff',backgroundColor:'transparent'},airplay:{width:44,height:44,backgroundColor:'transparent'},name:{color:colors.text,fontWeight:'800',fontSize:14},hint:{color:colors.muted,fontSize:11,marginTop:3}});
+const makeStyles=(colors:typeof import('@/theme').colors)=>StyleSheet.create({wrap:{gap:10,marginTop:24},option:{minHeight:58,backgroundColor:'transparent',borderWidth:0,flexDirection:'row',alignItems:'center',paddingHorizontal:14,gap:13},cast:{width:44,height:44,tintColor:'#fff',backgroundColor:'transparent'},airplay:{width:44,height:44,backgroundColor:'transparent'},name:{color:colors.text,fontWeight:'800',fontSize:14},hint:{color:colors.muted,fontSize:11,marginTop:3}});

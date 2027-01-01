@@ -147,6 +147,13 @@ internal class TvMediaRecycler(context:Context, private val ids:List<String>,
                                cardWidth:Int,cardHeight:Int,gap:Int,
                                private val factory:(Int)->View):RecyclerView(context) {
     private class Holder(val frame:FrameLayout):RecyclerView.ViewHolder(frame)
+    /** Cards may grow upwards and downwards on focus, but must not slide
+     * below the arrow buttons at both ends of the row. */
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        clipBounds=android.graphics.Rect(0,-h,w,2*h)
+    }
+
     init {
         layoutManager=LinearLayoutManager(context,HORIZONTAL,false).apply{initialPrefetchItemCount=2}
         itemAnimator=null

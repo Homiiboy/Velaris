@@ -1,11 +1,11 @@
 import { BrandWordmark } from '@/components/BrandWordmark';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { colors, profileLimit } from '@/theme';
-import { useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
+import { onAccent, useVelarisTheme, usePaletteStyles } from '@/context/ThemeContext';
 import { getBackdropUrl, getLatest } from '@/services/jellyfin';
 import { updateProfileAvatar, updateProfileAccent, updateProfileName, type VelarisProfile } from '@/services/session';
 
@@ -25,6 +25,7 @@ export default function ProfilesScreen(){
 
  const {session,profiles,switchProfile,refreshProfiles}=useAuth();
  const insets=useSafeAreaInsets();
+ const {height:windowHeight}=useWindowDimensions();
  const {accentColor,display}=useVelarisTheme();
  const [heroes,setHeroes]=useState<Hero[]>([]);
  const [slide,setSlide]=useState(0);
@@ -79,13 +80,6 @@ export default function ProfilesScreen(){
    {hero&&<Animated.Image source={{uri:hero.image}} resizeMode="cover" style={[styles.heroImage,{opacity:fade}]}/>}
    <View style={styles.heroShade}/>
    <View style={styles.heroBottomShade}/>
-   {hero&&<Animated.View style={[styles.heroCaption,{opacity:fade}]}>
-    <Text style={[styles.eyebrow,{color:accentColor}]}>JETZT AUF VELARIS</Text>
-    <Text numberOfLines={2} style={styles.heroTitle}>{hero.name}</Text>
-    {!!hero.year&&<Text style={styles.heroYear}>{hero.year}</Text>}
-    <Text numberOfLines={3} style={styles.heroDescription}>{hero.description??''}</Text>
-    <Text style={styles.dots}>{heroes.map((_,i)=>i===slide?'●':'○').join('  ')}</Text>
-   </Animated.View>}
   </View>
   <View style={[styles.rail,{paddingTop:insets.top+24,paddingBottom:insets.bottom+12}]}>
    <BrandWordmark style={{fontSize:30,marginBottom:28}}/>
@@ -114,6 +108,13 @@ export default function ProfilesScreen(){
       <Text style={styles.name}>Profil hinzufügen</Text>
     </Pressable>}
    </ScrollView>
+   {hero&&windowHeight>=700&&<Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.heroCaption,{opacity:Animated.multiply(fade,.6)}]}>
+    <Text style={[styles.eyebrow,{color:accentColor}]}>JETZT AUF VELARIS</Text>
+    <Text numberOfLines={2} style={styles.heroTitle}>{hero.name}</Text>
+    {!!hero.year&&<Text style={styles.heroYear}>{hero.year}</Text>}
+    <Text numberOfLines={3} style={styles.heroDescription}>{hero.description??''}</Text>
+    <Text style={styles.dots}>{heroes.map((_,i)=>i===slide?'●':'○').join('  ')}</Text>
+   </Animated.View>}
    <Pressable style={styles.manage} onPress={()=>setEditing(v=>!v)}>
     <Text style={styles.manageText}>{editing?'✓  Fertig':'✎  Profile bearbeiten'}</Text>
    </Pressable>
@@ -123,7 +124,7 @@ export default function ProfilesScreen(){
     <Text style={styles.editorHeading}>Profil bearbeiten</Text>
     <Text style={styles.editorSubtitle}>Name und Farbe bleiben lokal. Profilbilder werden in Jellyfin gespeichert.</Text>
     <TextInput value={draftName} onChangeText={setDraftName} maxLength={30} placeholder="Profilname" placeholderTextColor={colors.muted} style={styles.nameInput}/>
-    <Pressable disabled={saving||!draftName.trim()} style={[styles.saveName,{backgroundColor:accentColor}]} onPress={async()=>{setSaving(true);try{await updateProfileName(selected.id,draftName);await refreshProfiles();setSelected(null)}catch{Alert.alert('Fehler','Profilname konnte nicht gespeichert werden.')}finally{setSaving(false)}}}><Text style={styles.saveNameText}>Namen speichern</Text></Pressable>
+    <Pressable disabled={saving||!draftName.trim()} style={[styles.saveName,{backgroundColor:accentColor}]} onPress={async()=>{setSaving(true);try{await updateProfileName(selected.id,draftName);await refreshProfiles();setSelected(null)}catch{Alert.alert('Fehler','Profilname konnte nicht gespeichert werden.')}finally{setSaving(false)}}}><Text style={[styles.saveNameText,{color:onAccent(accentColor)}]}>Namen speichern</Text></Pressable>
     <Text style={styles.editorSection}>Profilfarbe</Text>
     <View style={styles.colorChoices}>{PROFILE_COLORS.map(color=><Pressable key={color} disabled={saving} accessibilityLabel={'Profilfarbe '+color} onPress={async()=>{setSaving(true);try{await updateProfileAccent(selected.id,color);await refreshProfiles();setSelected(null)}catch{Alert.alert('Fehler','Farbe konnte nicht gespeichert werden.')}finally{setSaving(false)}}} style={[styles.colorDot,{backgroundColor:color},selected.accentColor===color&&styles.colorSelected]}/>)}</View>
     <Text style={styles.editorSection}>Avatar auswählen</Text>
@@ -147,7 +148,7 @@ const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  heroImage:{width:'100%',height:'100%'},
  heroShade:{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:colors.background+'AB'},
  heroBottomShade:{position:'absolute',left:0,right:0,bottom:0,height:'35%',backgroundColor:colors.background+'99'},
- heroCaption:{position:'absolute',left:24,right:24,bottom:28,opacity:0.5},
+ heroCaption:{marginTop:14,marginBottom:6},
  eyebrow:{fontSize:10,color:colors.accent,fontWeight:'900',letterSpacing:1.1,marginBottom:7},
  heroTitle:{color:colors.text,fontSize:22,fontWeight:'900',marginBottom:5},
  heroYear:{color:colors.muted,fontSize:12,marginBottom:4},
@@ -180,7 +181,7 @@ const makeStyles= (colors: typeof import("@/theme").colors)=>StyleSheet.create({
  choiceName:{color:colors.muted,marginTop:7,fontSize:12,fontWeight:'700',textAlign:'center'},
  uploadButton:{marginTop:22,paddingVertical:13,alignItems:'center',backgroundColor:colors.accent+'47',borderColor:colors.accent,borderWidth:1,borderRadius:28},
  uploadText:{color:colors.text,fontWeight:'800'},
- cancel:{paddingVertical:14,alignItems:'center',backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
+ cancel:{marginTop:16,paddingVertical:14,alignItems:'center',backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.24)',borderWidth:1,borderRadius:28},
  cancelText:{color:colors.muted,fontWeight:'700'},
  nameInput:{height:47,borderRadius:13,backgroundColor:'#292735',color:'#fff',paddingHorizontal:14,borderWidth:1,borderColor:'#ffffff29',marginTop:17},
  saveName:{height:43,alignItems:'center',justifyContent:'center',marginTop:9,backgroundColor:colors.accent+'47',borderColor:colors.accent,borderWidth:1,borderRadius:28},

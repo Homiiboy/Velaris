@@ -96,6 +96,13 @@ class TvReleasePolicyTest {
         assertEquals(1,TvLayoutPolicy.detailHeroMinHeight(82,440))
     }
 
+    @Test fun fixedTextLinesGrowWithTheSystemFont() {
+        assertEquals(0,TvLayoutPolicy.textExtraDp(33,1f))
+        assertEquals(0,TvLayoutPolicy.textExtraDp(33,0.85f))
+        assertEquals(9,TvLayoutPolicy.textExtraDp(33,1.25f))
+        assertEquals(33,TvLayoutPolicy.textExtraDp(33,3f))
+    }
+
     @Test fun headerChipReservesFullScaledLabelAndPadding() {
         assertEquals(82,TvLayoutPolicy.headerChipWidthPx(39.1f,82,36))
         assertEquals(83,TvLayoutPolicy.headerChipWidthPx(46.1f,82,36))

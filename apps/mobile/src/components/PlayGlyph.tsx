@@ -16,7 +16,7 @@ export function PlayGlyph({size=18,color='#FFFFFF'}:{size?:number;color?:string}
    borderLeftWidth:triangleWidth,
    borderTopColor:'transparent',borderBottomColor:'transparent',
    borderLeftColor:color,
-   transform:[{translateX:-triangleWidth/3}]
+   transform:[{translateX:triangleWidth/6}]
   }}/>
  </View>;
 }
